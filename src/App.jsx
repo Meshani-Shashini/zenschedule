@@ -28,6 +28,7 @@ import { ChecklistSheet } from "./components/ChecklistSheet";
 import { HabitsGoalsSheet } from "./components/HabitsGoalsSheet";
 import { NotificationsSheet } from "./components/NotificationsSheet";
 import { DriveBackupSheet } from "./components/DriveBackupSheet";
+import { MedicationSheet } from "./components/MedicationSheet";
 import { loadTesseract } from "./lib/ocr";
 import { loadGoogleIdentity } from "./lib/drive";
 import { useSecurity } from "./hooks/useSecurity";
@@ -1062,23 +1063,16 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
   onClose={() => setDOpen(false)}
 />
 
-{medSheet && <Sheet title={medEdit ? "Edit medication" : "Add medication"} onClose={() => { setMedSheet(false); setMedEdit(null); setMedForm(emptyMedForm()); }}>
-<div className="space-y-3">
-<label className="text-xs block" style={{ color: C.t2 }}>Name *<input value={medForm.name} maxLength={60} onChange={(e) => setMedForm({ ...medForm, name: e.target.value })} placeholder="e.g. Metformin" aria-label="Medication name" className="w-full h-11 rounded-xl px-3 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }} /></label>
-<label className="text-xs block" style={{ color: C.t2 }}>Dose<input value={medForm.dose} maxLength={30} onChange={(e) => setMedForm({ ...medForm, dose: e.target.value })} placeholder="e.g. 500 mg" aria-label="Medication dose" className="w-full h-11 rounded-xl px-3 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }} /></label>
-<div className="grid grid-cols-2 gap-2">
-<label className="text-xs block" style={{ color: C.t2 }}>Meal anchor<select value={medForm.meal} onChange={(e) => setMedForm({ ...medForm, meal: e.target.value })} aria-label="Meal anchor" className="w-full h-11 rounded-xl px-3 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }}>{MEALS.map(([meal]) => <option key={meal}>{meal}</option>)}</select></label>
-<label className="text-xs block" style={{ color: C.t2 }}>Offset (minutes)<input type="number" value={medForm.off} onChange={(e) => setMedForm({ ...medForm, off: e.target.value })} aria-label="Offset in minutes" className="w-full h-11 rounded-xl px-3 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }} /></label>
-</div>
-<div><p className="text-xs mb-2" style={{ color: C.t2 }}>Days of week</p><div className="grid grid-cols-7 gap-1">{DAYS.map((day, i) => <button key={day} onClick={() => setMedForm((form) => { const days = [...form.days]; days[i] = days[i] ? 0 : 1; return { ...form, days }; })} aria-pressed={!!medForm.days[i]} aria-label={day} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: medForm.days[i] ? C.blue : C.line, color: medForm.days[i] ? "#fff" : C.t2 }}>{day}</button>)}</div></div>
-<div className="grid grid-cols-2 gap-2">
-<label className="text-xs block" style={{ color: C.t2 }}>Supply total (days)<input type="number" min="0" value={medForm.total} onChange={(e) => setMedForm({ ...medForm, total: e.target.value })} aria-label="Supply total" className="w-full h-11 rounded-xl px-3 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }} /></label>
-<label className="text-xs block" style={{ color: C.t2 }}>Current day count<input type="number" min="0" value={medForm.day} onChange={(e) => setMedForm({ ...medForm, day: e.target.value })} aria-label="Current day count" className="w-full h-11 rounded-xl px-3 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }} /></label>
-</div>
-<label className="h-11 flex items-center justify-between gap-3 text-sm"><span>Fasting flag</span><input type="checkbox" checked={medForm.fasting} onChange={(e) => setMedForm({ ...medForm, fasting: e.target.checked })} aria-label="Fasting flag" className="w-5 h-5" /></label>
-<button onClick={saveMedication} className="w-full h-11 rounded-xl text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>{medEdit ? "Save changes" : "Add medication"}</button>
-</div>
-</Sheet>}
+<MedicationSheet
+  open={medSheet}
+  editing={!!medEdit}
+  form={medForm}
+  setForm={setMedForm}
+  meals={MEALS}
+  days={DAYS}
+  onSave={saveMedication}
+  onClose={() => { setMedSheet(false); setMedEdit(null); setMedForm(emptyMedForm()); }}
+/>
 {locked && LoginScreen}
 {emgO && <EmergencySheet emergency={emg} onChange={setEmg} onClose={() => setEmgO(false)} />}
 <VitalsSheet

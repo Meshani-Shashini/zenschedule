@@ -23,6 +23,7 @@ import { Err } from "./components/Err";
 import { Sheet } from "./components/Sheet";
 import { TaskRow } from "./components/TaskRow";
 import { Dash as DashboardView } from "./views/Dash";
+import { ChartsView as ChartsViewComponent } from "./views/ChartsView";
 
 const mkIcon = (d) => ({ size = 24, color = "currentColor" }) => React.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", style: { stroke: color }, strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", dangerouslySetInnerHTML: { __html: d } });
 const CalendarClock = mkIcon('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><circle cx="12" cy="16" r="3"/><path d="M12 15v1.5l1 .5"/>');
@@ -958,14 +959,6 @@ const doneRate = monthCounts.done + monthCounts.denominator ? Math.round((monthC
 const bestStreak = Math.max(0, ...habits.map((h) => streakOf(h.log, todayNow)));
 const dashItems = tasks.filter((t) => t.date === todayNow && !done[t.id] && !skipped[t.id] && t.t != null).sort(byPriority).slice(0, 5);
 const wst = whStats(tasks.filter((t) => t.date === todayNow && t.cat === "Official"), effWH);
-const ChartsView = (<div className="space-y-4"><h2 className="text-lg font-bold">Charts & Analytics</h2>
-<div className="grid grid-cols-3 gap-2">{[["Tasks done", doneRate + "%"], ["Budget used", (budget > 0 ? Math.round((totExp / budget) * 100) : 0) + "%"], ["Best streak", bestStreak + "d"]].map(([l, v]) => <Card key={l} className="text-center"><p className="text-base font-bold tabular-nums">{v}</p><p className="text-[10px]" style={{ color: C.t2 }}>{l}</p></Card>)}</div>
-<p className="text-sm font-semibold">Expenses by item ({monthKey})</p>
-{totExp > 0 ? <div className="flex items-center gap-4"><div role="img" aria-label="Expense pie chart" className="w-28 h-28 rounded-full shrink-0" style={{ background: "conic-gradient(" + pie + ")" }} /><ul className="flex-1 min-w-0 text-xs space-y-1">{expBy.map(([n, v], i) => <li key={n} className="flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: PAL[i % 7] }} /><span className="truncate">{n}</span><span className="ml-auto tabular-nums">{Math.round((v / totExp) * 100)}%</span></li>)}</ul></div> : <Empty>No expenses this month.</Empty>}
-<p className="text-sm font-semibold">Tasks per category</p>
-{catBy.length ? catBy.map(([c, n]) => <div key={c}><div className="flex justify-between text-xs mb-1"><span>{c}</span><span>{n}</span></div><Bar pct={Math.round((n / catBy[0][1]) * 100)} color={C.blue} /></div>) : <Empty>No tasks this month.</Empty>}
-<p className="text-sm font-semibold">Habit streaks</p>{habits.map((h) => <div key={h.id}><div className="flex justify-between text-xs mb-1"><span>{h.name}</span><span>{"\ud83d\udd25"} {streakOf(h.log, todayNow)}d</span></div><Bar pct={Math.min(100, streakOf(h.log, todayNow) * 10)} color={C.am} /></div>)}
-<p className="text-sm font-semibold">Savings goals</p>{goals.map((g) => { const pc = Math.min(100, Math.round((g.saved / g.target) * 100)); return <div key={g.id}><div className="flex justify-between text-xs mb-1"><span>{g.name}</span><span>{pc}%</span></div><Bar pct={pc} color={pc >= 100 ? C.em : C.blue} /></div>; })}</div>);
 const repCats = ["All", ...new Set(tasks.map((t) => t.cat))], repRows = tasks.filter((t) => (repF.p === "all" || (t.date || "").startsWith(monthKey)) && (repF.c === "All" || t.cat === repF.c)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || a.t - b.t).slice(0, 60);
 const ReportsView = !hasReportAccess ? unlockPanel("reports") : (<div className="space-y-4"><h2 className="text-lg font-bold">Reports</h2>
 <div className="flex gap-2 items-center flex-wrap"><Chip on={repF.p === "month"} onClick={() => setRepF({ ...repF, p: "month" })}>This month</Chip><Chip on={repF.p === "all"} onClick={() => setRepF({ ...repF, p: "all" })}>All time</Chip><select aria-label="Category filter" value={repF.c} onChange={(e) => setRepF({ ...repF, c: e.target.value })} className="rounded-xl px-2 py-1.5 text-sm outline-none ml-auto" style={{ background: C.card, color: C.t1 }}>{repCats.map((c) => <option key={c}>{c}</option>)}</select></div>
@@ -1174,7 +1167,7 @@ return (
 {tab === "agenda" && <div className="px-4">{agendaChips}</div>}
 {tab === "areas" && <div className="px-4 pt-1">{areaControls}</div>}
 </div>
-<main className="flex-1 min-h-0 overflow-y-auto px-4 pt-3" style={{ paddingBottom: "calc(var(--nh) + var(--sab) + 16px)" }}>{tab === "dash" ? <DashboardView data={{ C, baseCur, dDone, dTot, dSkipped, dOverdue, net, fm, finAllPend, monthDone, monthSkipped, monthOverdue, effWH, isOverridden, wst, effSpan, hm, dashItems, fmt, priBadge }} actions={{ openHabits: () => setHgO(true), openChecklist: () => setChkO(true) }} /> : tab === "charts" ? ChartsView : tab === "reports" ? ReportsView : tab === "settings" ? SettingsView : tab === "agenda" ? Agenda : tab === "cli" ? Cli : tab === "health" ? Health : Areas}</main>
+<main className="flex-1 min-h-0 overflow-y-auto px-4 pt-3" style={{ paddingBottom: "calc(var(--nh) + var(--sab) + 16px)" }}>{tab === "dash" ? <DashboardView data={{ C, baseCur, dDone, dTot, dSkipped, dOverdue, net, fm, finAllPend, monthDone, monthSkipped, monthOverdue, effWH, isOverridden, wst, effSpan, hm, dashItems, fmt, priBadge }} actions={{ openHabits: () => setHgO(true), openChecklist: () => setChkO(true) }} /> : tab === "charts" ? <ChartsViewComponent data={{ C, PAL, doneRate, budget, totExp, bestStreak, monthKey, pie, expBy, catBy, habits, todayNow, goals }} /> : tab === "reports" ? ReportsView : tab === "settings" ? SettingsView : tab === "agenda" ? Agenda : tab === "cli" ? Cli : tab === "health" ? Health : Areas}</main>
 <nav className="absolute bottom-0 left-0 right-0 flex items-start px-2" style={navBar}>
 {navs.map(([k, l, I]) => { const on = tab === k; return (
 <button key={k} onClick={() => setTab(k)} className="flex-1 flex flex-col items-center gap-0.5 pt-2 font-medium" style={{ color: on ? C.blue : C.t3, fontSize: ios ? 10 : 12 }}>

@@ -29,6 +29,7 @@ import { HabitsGoalsSheet } from "./components/HabitsGoalsSheet";
 import { NotificationsSheet } from "./components/NotificationsSheet";
 import { DriveBackupSheet } from "./components/DriveBackupSheet";
 import { MedicationSheet } from "./components/MedicationSheet";
+import { MissedRemindersSheet } from "./components/MissedRemindersSheet";
 import { loadTesseract } from "./lib/ocr";
 import { loadGoogleIdentity } from "./lib/drive";
 import { useSecurity } from "./hooks/useSecurity";
@@ -1106,13 +1107,17 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
   }}
   onClose={() => setChkO(false)}
 />
-{missedOpen && <Sheet title="Missed reminders" onClose={() => { setMissedOpen(false); try { localStorage.removeItem(MISSED_PENDING_KEY); } catch (error) { flash("Missed reminders could not be dismissed: " + (error.message || "storage unavailable")); } }}>
-<p className="text-xs" style={{ color: C.t2 }}>These reminders were due while ZenSchedule was closed. A browser trigger may also have delivered one; the app cannot confirm delivery.</p>
-{missedList.map((event) => <div key={event.key} className="border-t pt-2" style={{ borderColor: C.line }}>
-<p className="text-sm font-semibold">{event.title}</p>
-<p className="text-xs" style={{ color: C.t2 }}>{event.kind} {"\u00b7"} {isoToFmt(event.date, "DMY")} {fmt(event.minutes)}</p>
-</div>)}
-</Sheet>}
+<MissedRemindersSheet
+  open={missedOpen}
+  reminders={missedList}
+  formatDate={isoToFmt}
+  formatTime={fmt}
+  onClose={() => {
+    setMissedOpen(false);
+    try { localStorage.removeItem(MISSED_PENDING_KEY); }
+    catch (error) { flash("Missed reminders could not be dismissed: " + (error.message || "storage unavailable")); }
+  }}
+/>
 {notifO && <NotificationsSheet
   data={{
     cmdIn, cmdLog, date: nfDate, dateValid: !!parseDateS(nfDate, "DMY"), formatDate: isoToFmt,

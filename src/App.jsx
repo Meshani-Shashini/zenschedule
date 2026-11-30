@@ -25,6 +25,7 @@ import { loadGoogleIdentity } from "./lib/drive";
 import { useSecurity } from "./hooks/useSecurity";
 import { useHealth } from "./hooks/useHealth";
 import { useNotifications } from "./hooks/useNotifications";
+import { useFinance } from "./hooks/useFinance";
 import { Card } from "./components/Card";
 import { Chip } from "./components/Chip";
 import { Empty } from "./components/Empty";
@@ -254,17 +255,13 @@ const [histO, setHistO] = useState(false), [histF, setHistF] = useState("y"), [c
 useEffect(() => { if (!snack) return; setSnackSec(5); const i = setInterval(() => setSnackSec((x) => Math.max(0, x - 1)), 1000), t = setTimeout(() => setSnack(null), 5000); return () => { clearInterval(i); clearTimeout(t); }; }, [snack]);
 useEffect(() => { setMEndS(""); }, [mCode]);
 const [touched, setTouched] = useState(SAVED.touched || []), [skipped, setSkipped] = useState(SAVED.skipped || {});
-const [creditPaid, setCreditPaid] = useState(SAVED.creditPaid || 0), [cpAmt, setCpAmt] = useState(""), [smallText, setSmallText] = useState(!!SAVED.smallText);
+const [smallText, setSmallText] = useState(!!SAVED.smallText);
 const [unl, setUnl] = useState(""), [pinIn, setPinIn] = useState(""), [mRepM, setMRepM] = useState(false);
 const [updateAvailable, setUpdateAvailable] = useState(false);
 useEffect(() => { document.documentElement.classList.toggle("compact-mode", smallText); }, [smallText]);
 useEffect(() => { const q = new URLSearchParams(location.search); if (q.get("add")) setManual(true); }, []);
-const [habits, setHabits] = useState(() => SAVED.habits || [{ id: "h1", name: "Drink water", log: [] }, { id: "h2", name: "Workout", log: [] }, { id: "h3", name: "Read", log: [] }]);
-const [goals, setGoals] = useState(() => (SAVED.goals || [{ id: "g1", name: "Buy Laptop", target: 150000, saved: 0 }]).map((g) => ({ ...g, saved: Math.min(g.saved, g.target) })));
-const [surplus, setSurplus] = useState(() => (SAVED.surplus || 0) + (SAVED.goals || []).reduce((a, g) => a + Math.max(0, g.saved - g.target), 0));
-const [repO, setRepO] = useState(false), [hgO, setHgO] = useState(false), [rcView, setRcView] = useState(""), [mRc, setMRc] = useState(""), [hName, setHName] = useState(""), [gForm, setGForm] = useState({ name: "", target: "" }), [gAdd, setGAdd] = useState({});
-const [ledger, setLedger] = useState(() => SAVED.ledger || []);
-const [budget, setBudget] = useState(SAVED.budget ?? 0), [creditOpen, setCreditOpen] = useState(SAVED.creditOpen ?? 0), [budEdit, setBudEdit] = useState(false), [mCredit, setMCredit] = useState(false), [txf, setTxf] = useState({ name: "", amt: "", inc: false, credit: false });
+
+const [repO, setRepO] = useState(false), [hgO, setHgO] = useState(false), [rcView, setRcView] = useState(""), [mRc, setMRc] = useState("");
 const [mPay, setMPay] = useState("Pending"), [micHelp, setMicHelp] = useState(false), [mDur, setMDur] = useState(""), [mHeavy, setMHeavy] = useState(true), [mRep, setMRep] = useState("once"), [restS, setRestS] = useState(SAVED.restS ?? 22), [restE, setRestE] = useState(SAVED.restE ?? 6);
 const [vp, setVp] = useState(null), [mRem, setMRem] = useState("default"), [mRemC, setMRemC] = useState(""), [mAmt, setMAmt] = useState(""), [mCur, setMCur] = useState(SAVED.baseCur || detectCur()), [mRate, setMRate] = useState("");
 const [selDate, setSelDate] = useState(todayNow);
@@ -283,6 +280,11 @@ const {
   setMissedOpen, setNfDate, setNfTime, setNfTitle, setNfTried, setNotifLog, setNotifO,
   setNotifOn, setNotifs, setPerm, setTestRes, setTriggerStatus, testRes, triggerStatus,
 } = useNotifications(SAVED);
+const {
+  budEdit, budget, creditOpen, creditPaid, cpAmt, gAdd, gForm, goals, hName, habits, ledger,
+  mCredit, setBudEdit, setBudget, setCreditOpen, setCreditPaid, setCpAmt, setGAdd, setGForm,
+  setGoals, setHName, setHabits, setLedger, setMCredit, setSurplus, setTxf, surplus, txf,
+} = useFinance(SAVED);
 const tok = useRef(null), snap = useRef({}), savedAt = useRef(0), first = useRef(true), recRef = useRef(null);
 const patchDv = (p) => setDv((v) => { const n = { ...v, ...p }; try { localStorage.setItem("zs_drive", JSON.stringify(n)); } catch (e) {} return n; });
 const {

@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
+import { Agenda as AgendaView } from "./views/Agenda";
 import { fmt, maskDate, p2, parseTimeS } from "./lib/time";
 import { addDays, addMon, isoOf, parseDateS, streakOf } from "./lib/dates";
 import { nextId, parse, parseNotifArgs } from "./lib/parse";
@@ -1014,27 +1015,10 @@ const SettingsView = !hasSettingsAccess ? unlockPanel("settings") : (<div classN
 </div>
 </div>);
 const Agenda = (
-<div className="space-y-4">
-{shown.length === 0 && extras.length === 0 && backlog.length === 0 && <Card className="space-y-2"><p className="text-sm font-semibold">Welcome to ZenSchedule</p><p className="text-xs" style={{ color: C.t2 }}>Tap + Add to create your first task, or open Health to add medications.</p></Card>}
-<Card className="space-y-1.5"><div className="flex justify-between text-xs"><span className="font-semibold">{dDone}/{dTot} Completed {"\u2022"} {dPct}%</span><span className="flex items-center gap-3"><button onClick={() => setSortPri(!sortPri)} className="underline font-semibold" style={{ color: C.blue }} aria-label="Toggle sort order">Sort: {sortPri ? "Priority" : "Time"}</button><span style={{ color: C.t2 }}>{selDate === todayNow ? "Today" : isoToFmt(selDate, "DMY")}</span></span></div><Bar pct={dPct} color={dPct === 100 ? C.em : C.blue} /><p className="text-xs" style={{ color: C.t2 }}>{dSkipped} skipped {"\u00b7"} {dOverdue} overdue {"\u00b7"} skipped excluded</p>{(finTotal.n > 0 || finAllPend > 0) && <div className="text-xs space-y-0.5" style={{ color: C.t2 }}>{finTotal.n > 0 && <p>Bills this day: <b style={{ color: C.t1 }}>{baseCur} {fm(finTotal.sum)}</b> {"\u00b7"} Paid {fm(finTotal.paid)} {"\u00b7"} Pending {fm(finTotal.pend)}</p>}<p>All pending bills: <b style={{ color: C.am }}>{baseCur} {fm(finAllPend)}</b></p></div>}</Card>
-{shown.length > 0 ? agendaDates.map((d) => (
-<div key={d}>
-<h3 className="text-sm font-semibold mb-2">{d === todayNow ? "Today" : d === addDays(todayNow, 1) ? "Tomorrow" : new Date(d + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long" })} <span className="font-normal text-xs" style={{ color: C.t2 }}>{"\u00b7"} {d}</span></h3>
-<div className="space-y-2">{shown.filter((t) => t.date === d).map((t) => <TaskRow key={t.id} t={t} done={done} C={C} fmt={fmt} BADGES={BADGES} priBadge={priBadge} openEd={openEd} toggleDone={toggleDone} Check={Check} />)}</div>
-</div>
-)) : <Empty>Nothing scheduled for {selDate === todayNow ? "today" : selDate}.</Empty>}
-{vBacklog.length > 0 && (
-<Card className="border" style={{ background: C.card, borderColor: C.line }}>
-<button onClick={() => setDrawer(!drawer)} className="w-full flex justify-between items-center text-sm font-semibold">Unassigned backlog ({vBacklog.length}){drawer ? <ChevronDown size={16} /> : <ChevronUp size={16} />}</button>
-{drawer && vBacklog.map((b) => (
-<div key={b.id} className="flex items-center gap-2 pt-3">
-{b.img && <img src={b.img} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />}<div className="flex-1 min-w-0" onClick={() => b.text && setOpenB(openB === b.id ? null : b.id)}><span className="text-[10px] font-semibold" style={{ color: C.am }}>{b.id}</span><p className="text-sm truncate">{b.title}</p>{b.notes && <p className="text-xs" style={{ color: C.t2, display: "-webkit-box", WebkitLineClamp: openB === b.id ? 99 : 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{b.notes}</p>}{openB === b.id && b.text && <pre className="text-[11px] whitespace-pre-wrap mt-1 p-2 rounded-lg" style={{ background: C.bg, color: C.t2 }}>{b.text}</pre>}{b.text && openB !== b.id && <span className="text-[10px]" style={{ color: C.blue }}>Tap to view full text</span>}</div>
-<div className="flex items-center gap-1 shrink-0"><button onClick={() => schedule(b)} aria-label={"Schedule " + b.title} className="h-11 px-3 text-xs font-semibold rounded-lg" style={{ background: "#0084FF22", color: C.blue }}>+ Schedule</button><button onClick={() => openDeleteChoice(b)} aria-label={"Delete " + b.title} className="w-11 h-11 text-sm rounded-lg" style={{ background: C.line, color: C.red }}>{"\u2715"}</button></div>
-</div>
-))}
-</Card>
-)}
-</div>
+  <AgendaView
+    data={{ C, agendaDates, backlog, dDone, dOverdue, dPct, dSkipped, dTot, done, extras, finAllPend, finTotal, fmt, isoToFmt, openB, priBadge, selDate, shown, todayNow, vBacklog, drawer }}
+    actions={{ addDays, openDeleteChoice, openEd, schedule, setDrawer, setOpenB, toggleDone, setSortPri, sortPri, ChevronDown, ChevronUp, Check, fm }}
+  />
 );
 
 const Cli = (

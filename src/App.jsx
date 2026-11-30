@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { Agenda as AgendaView } from "./views/Agenda";
 import { Cli as CliView } from "./views/Cli";
+import { Health as HealthView } from "./views/Health";
 import { fmt, maskDate, p2, parseTimeS } from "./lib/time";
 import { addDays, addMon, isoOf, parseDateS, streakOf } from "./lib/dates";
 import { nextId, parse, parseNotifArgs } from "./lib/parse";
@@ -1030,43 +1031,10 @@ const Cli = (
 );
 
 const Health = (
-<div className="space-y-4">
-<div className="flex items-center justify-between gap-2"><div><p className="text-sm font-semibold">Medications</p><p className="text-xs" style={{ color: C.t2 }}>{medications.length} saved</p></div><button onClick={() => openMedForm()} aria-label="Add medication" className="h-11 rounded-xl px-4 text-sm font-semibold flex items-center gap-2" style={{ background: C.blue, color: "#fff" }}><Plus size={16} />Add medication</button></div>
-{todayDoses.length > 0 && !off.Health && (
-<Card>
-<div className="flex justify-between items-center">
-<div><p className="text-sm font-semibold">Breakfast anchor</p><p className="text-xs" style={{ color: C.t2 }}>Every dose time follows this</p></div>
-<div className="flex items-center gap-3">
-<button onClick={() => setShift((s) => s - 15)} className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: C.line }}><Minus size={16} /></button>
-<span className="text-xl font-semibold tabular-nums w-16 text-center">{fmt(anchors.Breakfast)}</span>
-<button onClick={() => setShift((s) => s + 15)} className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: C.line }}><Plus size={16} /></button>
-</div>
-</div>
-<div className="grid gap-2 mt-3 text-center" style={{ gridTemplateColumns: "repeat(" + mealCards.length + ", 1fr)" }}>{mealCards.map(({ n }) => <div key={n}><p className="text-[10px]" style={{ color: C.t3 }}>{n}</p><p className="text-xs tabular-nums">{fmt(anchors[n])}</p></div>)}</div>
-</Card>
-)}
-{off.Health && <Card className="text-center space-y-2"><p className="text-sm" style={{ color: C.t2 }}>Health is hidden.</p><button onClick={() => setOff({ ...off, Health: false })} className="rounded-xl px-4 py-2 text-sm font-semibold" style={{ background: C.blue }}>Show Health</button></Card>}
-{!off.Health && doses.map((m) => (
-<Card key={m.id} className="space-y-3">
-<div className="flex justify-between items-start">
-<div><p className="text-sm font-semibold">{m.name} <span style={{ color: C.t2 }}>{m.dose}</span></p><p className="text-xs inline-flex items-center gap-1" style={{ color: C.t2 }}><Bell size={11} color={C.am} />{m.meal} {"\u00b7"} alert {fmt(m.at - 30)}</p></div>
-<span className="text-lg font-semibold tabular-nums" style={{ color: C.blue }}>{fmt(m.at)}</span>
-</div>
-<div className="flex gap-1">
-{DAYS.map((d, i) => { const schedule = freq[m.id] || m.days; return <button key={d} onClick={() => setFreq((f) => { const next = [...(f[m.id] || m.days)]; next[i] = next[i] ? 0 : 1; return { ...f, [m.id]: next }; })} className="flex-1 h-11 rounded-lg text-[11px] font-medium" style={{ background: schedule[i] ? C.blue : C.line, color: schedule[i] ? "#fff" : C.t2 }}>{d}</button>; })}
-</div>
-<div><div className="flex justify-between text-[11px] mb-1" style={{ color: C.t2 }}><span>Day {m.day}/{m.total}</span><span>{Math.max(0, m.total - m.day)} left</span></div><Bar pct={m.total ? (m.day / m.total) * 100 : 0} color={medicationRefillNeeded(m) ? C.am : C.em} /></div>
-<div className="flex flex-wrap gap-2 items-center">
-{m.fasting && <span className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full" style={{ background: "#F59E0B22", color: C.am }}><Droplet size={11} />Fasting lab required</span>}
-{medicationRefillNeeded(m) && <span className="text-[11px] px-2 py-1 rounded-full" style={{ background: "#EF444422", color: C.red }}>Low stock · refill soon</span>}
-{consultState[m.id] && <span className="text-[11px] px-2 py-1 rounded-full" style={{ background: "#10B98122", color: C.em }}>Consult saved{consultState[m.id].follow ? " \u00b7 follow-up" : ""}</span>}
-</div>
-<div className="grid grid-cols-2 gap-2"><button onClick={() => openMedForm(m)} aria-label={"Edit " + m.name} className="h-11 rounded-xl text-sm font-semibold" style={{ background: C.card, color: C.blue }}>Edit</button><button onClick={() => deleteMedication(m)} aria-label={"Delete " + m.name} className="h-11 rounded-xl text-sm font-semibold" style={{ background: C.card, color: C.red }}>Delete</button></div>
-{selDate === todayNow && <button onClick={() => setTaken((x) => { const n = { ...x }, k = m.id + "|" + todayNow; if (n[k]) delete n[k]; else n[k] = 1; return n; })} className="w-full rounded-xl py-2 text-sm font-semibold" style={{ background: taken[m.id + "|" + todayNow] ? C.em : C.line, color: taken[m.id + "|" + todayNow] ? "#fff" : C.t1 }}>{taken[m.id + "|" + todayNow] ? "Taken today \u2713 (tap to undo)" : "Mark as taken"}</button>}
-{medicationRefillNeeded(m) && <button onClick={() => { setConsult(m); setCForm({ follow: null, note: "" }); }} className="w-full rounded-xl py-2.5 text-sm font-semibold border" style={{ borderColor: C.am, color: C.am }}>Simulate prescription refill</button>}
-</Card>
-))}
-</div>
+  <HealthView
+    data={{ C, DAYS, anchors, consultState, doses, freq, mealCards, medications, medicationRefillNeeded, off, selDate, taken, todayDoses, todayNow, fmt }}
+    actions={{ Bell, Droplet, Minus, Plus, deleteMedication, openMedForm, setCForm, setConsult, setFreq, setOff, setShift, setTaken }}
+  />
 );
 
 const areaRow = (t) => {

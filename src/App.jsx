@@ -22,6 +22,7 @@ import { Bar } from "./components/Bar";
 import { Err } from "./components/Err";
 import { Sheet } from "./components/Sheet";
 import { TaskRow } from "./components/TaskRow";
+import { Dash as DashboardView } from "./views/Dash";
 
 const mkIcon = (d) => ({ size = 24, color = "currentColor" }) => React.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", style: { stroke: color }, strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", dangerouslySetInnerHTML: { __html: d } });
 const CalendarClock = mkIcon('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><circle cx="12" cy="16" r="3"/><path d="M12 15v1.5l1 .5"/>');
@@ -957,11 +958,6 @@ const doneRate = monthCounts.done + monthCounts.denominator ? Math.round((monthC
 const bestStreak = Math.max(0, ...habits.map((h) => streakOf(h.log, todayNow)));
 const dashItems = tasks.filter((t) => t.date === todayNow && !done[t.id] && !skipped[t.id] && t.t != null).sort(byPriority).slice(0, 5);
 const wst = whStats(tasks.filter((t) => t.date === todayNow && t.cat === "Official"), effWH);
-const Dash = (<div className="space-y-4"><h2 className="text-lg font-bold">Dashboard</h2>
-<div className="grid grid-cols-2 gap-3">{[["Today", dDone + "/" + dTot + " done", dSkipped + " skipped \u00b7 " + dOverdue + " overdue", C.blue], ["Net balance", baseCur + " " + (net < 0 ? "\u2212" : "") + fm(Math.abs(net)), "this month", net >= 0 ? C.em : C.red], ["Pending bills", baseCur + " " + fm(finAllPend), "all dates", C.am], ["Month tasks", monthDone + " done", monthSkipped + " skipped \u00b7 " + monthOverdue + " overdue", C.em]].map(([l, v, sub, col]) => <Card key={l}><p className="text-xs" style={{ color: C.t2 }}>{l}</p><p className="text-base font-bold tabular-nums" style={{ color: col }}>{v}</p><p className="text-xs" style={{ color: C.t3 }}>{sub}</p></Card>)}</div>
-<Card className="space-y-1.5"><p className="text-xs" style={{ color: C.t2 }}>Working hours today {"\u00b7"} {fmt(effWH.start)}{"\u2013"}{fmt(effWH.end)} {isOverridden ? "(custom)" : "(default)"}</p><Bar pct={Math.min(100, Math.round((wst.used / effSpan) * 100))} color={C.blue} /><p className="text-xs tabular-nums">Scheduled work {hm(wst.used)} {"\u00b7"} Free {hm(wst.free)}{wst.over > 0 && <span style={{ color: C.am }}> {"\u00b7"} Overtime {hm(wst.over)}</span>}</p></Card>
-<div className="space-y-2"><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Up next today</p>{dashItems.length === 0 && <Empty>Nothing pending today.</Empty>}{dashItems.map((t) => <Card key={t.id} className="flex items-center gap-2"><span className="text-xs tabular-nums font-semibold" style={{ color: C.blue }}>{fmt(t.t)}</span><span className="flex-1 min-w-0 truncate text-sm">{t.title}</span>{priBadge(t)}</Card>)}</div>
-<div className="grid grid-cols-2 gap-2"><button onClick={() => setHgO(true)} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83d\udd25"} Habits & Goals</button><button onClick={() => setChkO(true)} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83d\uded2"} Checklist</button></div></div>);
 const ChartsView = (<div className="space-y-4"><h2 className="text-lg font-bold">Charts & Analytics</h2>
 <div className="grid grid-cols-3 gap-2">{[["Tasks done", doneRate + "%"], ["Budget used", (budget > 0 ? Math.round((totExp / budget) * 100) : 0) + "%"], ["Best streak", bestStreak + "d"]].map(([l, v]) => <Card key={l} className="text-center"><p className="text-base font-bold tabular-nums">{v}</p><p className="text-[10px]" style={{ color: C.t2 }}>{l}</p></Card>)}</div>
 <p className="text-sm font-semibold">Expenses by item ({monthKey})</p>
@@ -1178,7 +1174,7 @@ return (
 {tab === "agenda" && <div className="px-4">{agendaChips}</div>}
 {tab === "areas" && <div className="px-4 pt-1">{areaControls}</div>}
 </div>
-<main className="flex-1 min-h-0 overflow-y-auto px-4 pt-3" style={{ paddingBottom: "calc(var(--nh) + var(--sab) + 16px)" }}>{tab === "dash" ? Dash : tab === "charts" ? ChartsView : tab === "reports" ? ReportsView : tab === "settings" ? SettingsView : tab === "agenda" ? Agenda : tab === "cli" ? Cli : tab === "health" ? Health : Areas}</main>
+<main className="flex-1 min-h-0 overflow-y-auto px-4 pt-3" style={{ paddingBottom: "calc(var(--nh) + var(--sab) + 16px)" }}>{tab === "dash" ? <DashboardView data={{ C, baseCur, dDone, dTot, dSkipped, dOverdue, net, fm, finAllPend, monthDone, monthSkipped, monthOverdue, effWH, isOverridden, wst, effSpan, hm, dashItems, fmt, priBadge }} actions={{ openHabits: () => setHgO(true), openChecklist: () => setChkO(true) }} /> : tab === "charts" ? ChartsView : tab === "reports" ? ReportsView : tab === "settings" ? SettingsView : tab === "agenda" ? Agenda : tab === "cli" ? Cli : tab === "health" ? Health : Areas}</main>
 <nav className="absolute bottom-0 left-0 right-0 flex items-start px-2" style={navBar}>
 {navs.map(([k, l, I]) => { const on = tab === k; return (
 <button key={k} onClick={() => setTab(k)} className="flex-1 flex flex-col items-center gap-0.5 pt-2 font-medium" style={{ color: on ? C.blue : C.t3, fontSize: ios ? 10 : 12 }}>

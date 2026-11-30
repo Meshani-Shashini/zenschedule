@@ -18,6 +18,7 @@ import { validate } from "./lib/validate";
 import { inWH, whSpan, whStats } from "./lib/workingHours";
 import { parseVoice } from "./lib/voice";
 import { PinPad } from "./components/PinPad";
+import { DeleteSeriesSheet } from "./components/DeleteSeriesSheet";
 import { loadTesseract } from "./lib/ocr";
 import { loadGoogleIdentity } from "./lib/drive";
 import { hashPin } from "./lib/security";
@@ -1120,16 +1121,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 <div className="grid grid-cols-2 gap-2"><button onClick={() => openDeleteChoice(ed.item)} aria-label={"Delete " + ed.item.title} className="w-full h-11 rounded-xl text-sm font-semibold" style={{ background: C.card, color: C.red }}>Delete</button><button disabled={Object.keys(edErrs).length > 0} onClick={saveEdit} className="w-full h-11 rounded-xl text-sm font-semibold disabled:opacity-40" style={{ background: C.blue }}>Save changes</button></div>
 </Sheet>
 )}
-{deleteChoice && (
-<Sheet title="Delete repeating item" onClose={() => setDeleteChoice(null)}>
-<p className="text-sm">{deleteChoice.title}</p>
-<p className="text-xs" style={{ color: C.t2 }}>Choose how much of this series to delete.</p>
-<div className="grid grid-cols-2 gap-2">
-<button onClick={() => deleteTaskItems(deleteChoice, "one")} className="h-11 rounded-xl text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>This one</button>
-<button onClick={() => deleteTaskItems(deleteChoice, "future")} className="h-11 rounded-xl text-sm font-semibold" style={{ background: C.red, color: "#fff" }}>This and all future</button>
-</div>
-</Sheet>
-)}
+<DeleteSeriesSheet item={deleteChoice} onClose={() => setDeleteChoice(null)} onDelete={deleteTaskItems} />
 {scan && (
 <Sheet title="Scan document" onClose={() => setScan(null)}>
 {scan.stage === "pick" && <>

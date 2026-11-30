@@ -26,6 +26,7 @@ import { VitalsSheet } from "./components/VitalsSheet";
 import { HistorySheet } from "./components/HistorySheet";
 import { ChecklistSheet } from "./components/ChecklistSheet";
 import { HabitsGoalsSheet } from "./components/HabitsGoalsSheet";
+import { NotificationsSheet } from "./components/NotificationsSheet";
 import { loadTesseract } from "./lib/ocr";
 import { loadGoogleIdentity } from "./lib/drive";
 import { useSecurity } from "./hooks/useSecurity";
@@ -1109,15 +1110,31 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 <p className="text-xs" style={{ color: C.t2 }}>{event.kind} {"\u00b7"} {isoToFmt(event.date, "DMY")} {fmt(event.minutes)}</p>
 </div>)}
 </Sheet>}
-{notifO && <Sheet title="Notifications & Commands" onClose={() => setNotifO(false)}>
-<div className="space-y-2"><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Permission &amp; test</p><div className="flex items-center justify-between gap-2"><span className="text-sm">Device permission</span><b className="text-sm" style={{ color: perm === "granted" ? C.em : perm === "denied" ? C.red : C.am }}>{perm === "granted" ? "Allowed \u2713" : perm === "denied" ? "Blocked \u2717" : perm === "unsupported" ? "Not supported" : "Not asked yet"}</b></div>{perm === "denied" && <p className="text-xs" style={{ color: C.t2 }}>Blocked. Tap the lock icon next to the web address, open Site settings, set Notifications to Allow, then reload.</p>}<div className="grid grid-cols-2 gap-2">{perm !== "granted" && perm !== "unsupported" && <button onClick={() => { enableNotif(); setTimeout(() => setPerm(Notification.permission), 1500); }} className="rounded-xl py-2.5 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>Allow notifications</button>}<button onClick={testNotif} className="rounded-xl px-3 py-2.5 text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>{"\ud83d\udd14"} Test notification</button></div>{testRes && <p className="text-xs rounded-lg px-3 py-2" style={{ background: testRes.ok ? "#10B98122" : "#EF444422", color: testRes.ok ? C.em : C.red }}>{testRes.msg}</p>}</div>
-<div className="space-y-2 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Schedule a notification</p>
-<label className="text-xs block" style={{ color: C.t2 }}>Title *<input value={nfTitle} maxLength={40} onChange={(e) => setNfTitle(e.target.value)} placeholder="e.g. Pay electricity bill" aria-label="Notification title" className="w-full rounded-xl px-3 py-2.5 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }} /></label>{nfTried && !nfTitle.trim() && <Err m="Title is required" />}
-<div className="grid grid-cols-2 gap-2"><label className="text-xs block" style={{ color: C.t2 }}>Date * (DD/MM/YYYY)<input inputMode="numeric" maxLength={10} value={nfDate} onChange={(e) => setNfDate(maskDate(e.target.value, "DMY"))} placeholder="25/10/2026" aria-label="Date" className="w-full rounded-xl px-3 py-2.5 text-sm mt-1 outline-none tabular-nums" style={{ background: C.card, color: C.t1 }} /></label><label className="text-xs block" style={{ color: C.t2 }}>Time * (HH:mm, 24h)<input inputMode="numeric" maxLength={5} value={nfTime} onChange={(e) => setNfTime(maskTime(e.target.value))} placeholder="14:30" aria-label="Time" className="w-full rounded-xl px-3 py-2.5 text-sm mt-1 outline-none tabular-nums" style={{ background: C.card, color: C.t1 }} /></label></div>
-{nfTried && !parseDateS(nfDate, "DMY") && <Err m="Date must be in DD/MM/YYYY format" />}{nfTried && parseTimeS(nfTime) == null && <Err m="Time must be in 24-hour HH:mm format" />}
-<button onClick={() => { setNfTried(true); const err = saveNotif(nfTitle, parseDateS(nfDate, "DMY"), parseTimeS(nfTime)); if (err) { flash(err); return; } setNfTitle(""); setNfDate(""); setNfTime(""); setNfTried(false); flash("Notification scheduled \u2713"); }} className="w-full rounded-xl py-3 text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>Save notification</button></div>
-<div className="space-y-2 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Scheduled ({sortedN.length})</p>{sortedN.length === 0 && <Empty>Nothing scheduled yet.</Empty>}{sortedN.map((n) => { const past = new Date(n.date + "T00:00:00").getTime() + n.t * 60000 <= Date.now(); return <div key={n.id} className="flex items-center gap-2 border-t pt-2" style={{ borderColor: C.line }}><div className="flex-1 min-w-0"><p className="text-sm truncate">{n.title}</p><p className="text-xs tabular-nums" style={{ color: C.t2 }}>{isoToFmt(n.date, "DMY")} {fmt(n.t)} {"\u00b7"} {past ? "Due" : "Scheduled"}</p></div><button onClick={() => setNotifs((x) => x.filter((y) => y.id !== n.id))} aria-label={"Delete " + n.title} className="text-sm px-2" style={{ color: C.red }}>{"\ud83d\uddd1"}</button></div>; })}</div>
-<div className="space-y-2 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Command line</p><div className="rounded-xl p-3 font-mono text-xs space-y-2 max-h-48 overflow-y-auto" style={{ background: "#0B0F14", color: "#9AE6B4" }} role="log" aria-live="polite">{cmdLog.length === 0 && <p style={{ color: "#6B7380" }}>Type help to see commands.</p>}{cmdLog.map((l, i) => <div key={i}><p style={{ color: "#E5E7EB" }}>{"> "}{l.c}</p><pre className="whitespace-pre-wrap" style={{ color: l.ok ? "#9AE6B4" : "#FCA5A5" }}>{l.o}</pre></div>)}</div><div className="flex gap-2 items-center rounded-xl px-3 py-2 font-mono text-sm" style={{ background: "#0B0F14", color: "#9AE6B4" }}><span>{">"}</span><input value={cmdIn} onChange={(e) => setCmdIn(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") runCmd(cmdIn); }} placeholder='notify "Pay rent" 25/10/2026 09:00' aria-label="Command input" autoCapitalize="off" autoCorrect="off" spellCheck={false} className="flex-1 min-w-0 bg-transparent outline-none" style={{ color: "#E5E7EB" }} /><button onClick={() => runCmd(cmdIn)} aria-label="Run command" className="text-xs font-bold px-2 py-1 rounded-lg" style={{ background: "#1F2937", color: "#9AE6B4" }}>RUN</button></div></div></Sheet>}
+{notifO && <NotificationsSheet
+  data={{
+    cmdIn, cmdLog, date: nfDate, dateValid: !!parseDateS(nfDate, "DMY"), formatDate: isoToFmt,
+    formatTime: fmt, notifications: sortedN, permission: perm, testResult: testRes,
+    time: nfTime, timeValid: parseTimeS(nfTime) != null, title: nfTitle, tried: nfTried,
+  }}
+  actions={{
+    close: () => setNotifO(false),
+    deleteNotification: (id) => setNotifs((items) => items.filter((item) => item.id !== id)),
+    onTitleChange: setNfTitle,
+    onDateChange: (value) => setNfDate(maskDate(value, "DMY")),
+    onTimeChange: (value) => setNfTime(maskTime(value)),
+    onRunCommand: runCmd,
+    onCommandChange: setCmdIn,
+    onRequestPermission: () => { enableNotif(); setTimeout(() => setPerm(Notification.permission), 1500); },
+    onSaveNotification: () => {
+      setNfTried(true);
+      const error = saveNotif(nfTitle, parseDateS(nfDate, "DMY"), parseTimeS(nfTime));
+      if (error) { flash(error); return; }
+      setNfTitle(""); setNfDate(""); setNfTime(""); setNfTried(false);
+      flash("Notification scheduled \u2713");
+    },
+    onTestNotification: testNotif,
+  }}
+/>}
 {priSheet && (() => { const it = [...extras, ...backlog].find((x) => x.id === priSheet); if (!it) return null; const cur = it.pri || "Medium"; return <Sheet title="Set priority" onClose={() => setPriSheet(null)}><p className="text-sm truncate">{it.title}</p><div className="grid grid-cols-3 gap-2">{["High", "Medium", "Low"].map((p) => <button key={p} onClick={() => setPri(it.id, p)} aria-pressed={cur === p} className="rounded-xl py-3 text-sm font-bold" style={{ background: cur === p ? PRI_COL[p] : PRI_BG[p], color: cur === p ? (p === "Medium" && theme !== "light" ? "#1F1300" : "#fff") : PRI_COL[p] }}>{p}{cur === p ? " \u2713" : ""}</button>)}</div><p className="text-xs" style={{ color: C.t2 }}>Higher priority tasks appear first: High, then Medium, then Low.</p></Sheet>; })()}
 {navO && <div className="absolute inset-0 z-[70] flex" role="dialog" aria-label="Navigation menu"><div className="w-72 max-w-[80%] h-full flex flex-col p-4 gap-0.5 overflow-y-auto" style={{ background: C.bg, boxShadow: "4px 0 24px rgba(0,0,0,.4)" }}><p className="text-lg font-bold mb-1">ZenSchedule</p>{[["Overview", [["dash", "Dashboard", "\ud83c\udfe0"]]], ["Plan", [["agenda", "Agenda", "\ud83d\udcc5"], ["health", "Health", "\ud83d\udc8a"], ["areas", "Areas", "\ud83d\uddc2"], ["cli", "Command", "\u2328\ufe0f"]]], ["Insights", [["charts", "Charts / Analytics", "\ud83d\udcca"], ["reports", "Reports", "\ud83d\udcc4"]]], ["System", [["settings", "Settings", "\u2699\ufe0f"]]]].map(([g, items]) => <div key={g}><p className="text-[10px] font-bold uppercase tracking-wide mt-3 mb-1" style={{ color: C.t3 }}>{g}</p>{items.map(([k, l, ic]) => <button key={k} onClick={() => { setTab(k); setNavO(false); }} aria-current={tab === k ? "page" : undefined} className="w-full flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-left" style={{ background: tab === k ? "#0084FF22" : "transparent", color: tab === k ? C.blue : C.t1 }}><span aria-hidden>{ic}</span>{l}</button>)}</div>)}</div><button className="flex-1" aria-label="Close menu" onClick={() => setNavO(false)} style={{ background: "rgba(0,0,0,.5)" }} /></div>}
 {rcView && <Sheet title="Receipt" onClose={() => setRcView("")}><img src={rcView} alt="Receipt" className="w-full rounded-xl" /></Sheet>}

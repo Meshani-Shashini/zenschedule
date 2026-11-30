@@ -1,6 +1,6 @@
 # ZenSchedule System Functions
 
-This reference was regenerated from the current source tree. Runtime application code is primarily in `src/App.jsx`; reusable utilities, hooks, components, and view wrappers live under `src/`. `index.html` is the Vite entry document. The PWA plugin in `vite.config.js` generates the manifest and service worker.
+Runtime application code is orchestrated by `src/App.jsx`; feature state lives in custom hooks, screen markup in `src/views/`, and reusable UI and sheets in `src/components/`. `index.html` is the Vite entry document. The PWA plugin in `vite.config.js` generates the manifest and service worker.
 
 Function signatures below retain the source parameters and defaults. JSX event callbacks and anonymous callbacks passed to array, Promise, and React APIs are not separate named functions.
 
@@ -57,6 +57,7 @@ Function signatures below retain the source parameters and defaults. JSX event c
 |---|---|
 | `export const missedRemindersBetween = (events, after, through, seenKeys = new Set()) =>` | Returns unseen reminder events due after a saved active time and through the current time. |
 | `export const supportsNotificationTriggers = (scope, registration) =>` | Detects the browser's TimestampTrigger and service-worker notification capabilities. |
+| `export const showReminderNotification = async (registration, title, options, NotificationConstructor) =>` | Uses the service-worker notification API when available and falls back to the page Notifications API; throws when neither is available. |
 | `export const syncNotificationTriggers = async (registration, events, TimestampTrigger, now = Date.now()) =>` | Reconciles future service-worker notifications using Notification Triggers when supported. |
 
 ### `src/lib/voice.js`
@@ -128,7 +129,12 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | Module and source signature | Purpose |
 |---|---|
 | `src/hooks/useClock.js` — `export const useClock = (interval = 5000) =>` | Returns current time state and refreshes it at the supplied interval. |
+| `src/hooks/useFinance.js` — `export const useFinance = (saved) =>` | Owns budget, ledger, credit, habit, goal, and savings state. |
+| `src/hooks/useHealth.js` — `export const useHealth = ({ saved, selectedDate, today, meals, days, flash, startSnack }) =>` | Owns medication, adherence, consultation, emergency, vitals, and related actions. |
 | `src/hooks/useLocalState.js` — `export const useLocalState = (key, initialValue, migrate = (value) => value) =>` | Initializes state from local-storage JSON, applies the migration callback, and persists state changes. |
+| `src/hooks/useNotifications.js` — `export const useNotifications = (saved) =>` | Owns notification, command-line, trigger-status, and missed-reminder state. |
+| `src/hooks/useSecurity.js` — `export const useSecurity = ({ savedPin, tab, flash }) =>` | Owns PIN, biometric, lock, and protected-screen access state and actions. |
+| `src/hooks/useTasks.js` — `export const useTasks = ({ saved, selectedDate, categories, formatTime, parseCommand, defaultCurrency }) =>` | Owns task/form state and derives filtered, sorted task collections for the app. |
 
 ## `src/components/*`
 
@@ -139,29 +145,44 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `src/components/Chip.jsx` — `export const Chip = ({ on, children, style, className = "", ...props }) =>` | Renders a selectable button and forwards remaining button props. |
 | `src/components/Empty.jsx` — `export const Empty = ({ children, color = "var(--t3)" }) =>` | Renders centered empty-state text. |
 | `src/components/Err.jsx` — `export const Err = ({ m, color = "var(--red)" }) =>` | Renders an error message when `m` is truthy. |
-| `src/components/PinPad.jsx` — `export const PinPad = ({ len, padVal, padErr, lockRemain, padShake, padBusy, onDigit, onDelete, onBiometric }) =>` | Renders PIN entry indicators. The actual interactive keypad is currently the local `pinPad` function in `src/App.jsx`. |
+| `src/components/ChecklistSheet.jsx` — `export const ChecklistSheet = ({ open, checks, list, setList, input, setInput, onAdd, onToggle, onDelete, onClearCompleted, onClose }) =>` | Renders the daily tasks and grocery checklist sheet. |
+| `src/components/DeleteSeriesSheet.jsx` — `export const DeleteSeriesSheet = ({ item, onClose, onDelete }) =>` | Confirms whether one or all future occurrences of a repeating task should be deleted. |
+| `src/components/DriveBackupSheet.jsx` — `export const DriveBackupSheet = ({ open, connected, status, busy, error, linked, autoSync, onSync, onToggleAuto, onDisconnect, onClose }) =>` | Renders Google Drive backup controls. |
+| `src/components/EmergencySheet.jsx` — `export const EmergencySheet = ({ emergency, onChange, onClose }) =>` | Edits emergency profile details and contact phone numbers. |
+| `src/components/EditTaskSheet.jsx` — `export const EditTaskSheet = ({ data, actions }) =>` | Renders task edit and reschedule controls. |
+| `src/components/HabitsGoalsSheet.jsx` — `export const HabitsGoalsSheet = ({ data, actions }) =>` | Renders habit streaks and savings-goal controls. |
+| `src/components/HistorySheet.jsx` — `export const HistorySheet = ({ open, tasks, done, notifications, today, formatTime, formatDate, filter, setFilter, onDelete, onClose }) =>` | Displays prior tasks and notification events with delete/undo callbacks. |
+| `src/components/MedicationSheet.jsx` — `export const MedicationSheet = ({ open, editing, form, setForm, meals, days, onSave, onClose }) =>` | Edits medication details and schedules. |
+| `src/components/MicrophoneHelpSheet.jsx` — `export const MicrophoneHelpSheet = ({ onClose, onRetry }) =>` | Explains microphone permission setup for voice entry. |
+| `src/components/MissedRemindersSheet.jsx` — `export const MissedRemindersSheet = ({ open, reminders, formatDate, formatTime, onClose }) =>` | Lists reminders that were due while the app was closed. |
+| `src/components/NotificationsSheet.jsx` — `export const NotificationsSheet = ({ data, actions }) =>` | Renders notification permission, scheduling, and command-line controls. |
+| `src/components/PinPad.jsx` — `export const PinPad = ({ len, padVal, padErr, lockRemain, padShake, padBusy, onDigit, onDelete, onBiometric }) =>` | Renders PIN indicators and the interactive keypad. |
+| `src/components/ScanSheet.jsx` — `export const ScanSheet = ({ scan, colors, codes, codeNames, onFile, onRetry, onSave, onClose }) =>` | Renders document scanning and result review states. |
 | `src/components/Sheet.jsx` — `export const Sheet = ({ title, onClose, children }) =>` | Renders a bottom sheet with a close button. |
 | `src/components/StatusBar.jsx` — `export const StatusBar = ({ plat, time, C }) =>` | Renders a minimal platform-styled status bar. |
 | `src/components/TaskRow.jsx` — `export const TaskRow = ({ t, done, C, fmt, badges, BADGES, priorityBadge, priBadge, openEdit, openEd, toggleDone, Check }) =>` | Renders an agenda task row, status, badges, priority, and completion button. |
+| `src/components/TaskPrioritySheet.jsx` — `export const TaskPrioritySheet = ({ item, theme, priorityColors, priorityBackgrounds, onSelect, onClose }) =>` | Edits a task's priority. |
+| `src/components/VitalsSheet.jsx` — `export const VitalsSheet = ({ open, form, setForm, vitals, onAdd, onDelete, onClose }) =>` | Adds, lists, and deletes health readings. |
+| `src/components/VoiceTaskConfirmSheet.jsx` — `export const VoiceTaskConfirmSheet = ({ task, codeNames, fallbackDate, baseCurrency, exchangeRate, setExchangeRate, formatTime, onClose, onEdit, onSave }) =>` | Shows parsed voice-task details for confirmation before saving. |
 
 ## `src/views/*`
 
-These exported view components currently pass their `children` through as fragments; the active view content is assembled inside `App`.
+These view components render their screen markup from explicitly supplied data and action props.
 
 | Module and source signature | Purpose |
 |---|---|
-| `src/views/Agenda.jsx` — `export const Agenda = ({ children }) =>` | Fragment wrapper for agenda content. |
-| `src/views/Areas.jsx` — `export const Areas = ({ children }) =>` | Fragment wrapper for areas content. |
-| `src/views/ChartsView.jsx` — `export const ChartsView = ({ children }) =>` | Fragment wrapper for charts content. |
-| `src/views/Cli.jsx` — `export const Cli = ({ children }) =>` | Fragment wrapper for CLI content. |
-| `src/views/Dash.jsx` — `export const Dash = ({ children }) =>` | Fragment wrapper for dashboard content. |
-| `src/views/Health.jsx` — `export const Health = ({ children }) =>` | Fragment wrapper for health content. |
-| `src/views/ReportsView.jsx` — `export const ReportsView = ({ children }) =>` | Fragment wrapper for reports content. |
-| `src/views/SettingsView.jsx` — `export const SettingsView = ({ children }) =>` | Fragment wrapper for settings content. |
+| `src/views/Agenda.jsx` — `export const Agenda = ({ data, actions }) =>` | Renders the agenda, completion summary, scheduled tasks, and backlog. |
+| `src/views/Areas.jsx` — `export const Areas = ({ data, actions }) =>` | Exports `AreaControls` and renders searchable task areas and finance controls. |
+| `src/views/ChartsView.jsx` — `export const ChartsView = ({ data }) =>` | Renders task, budget, expense, habit, and savings charts. |
+| `src/views/Cli.jsx` — `export const Cli = ({ data, actions }) =>` | Renders command-line task entry and parsed preview. |
+| `src/views/Dash.jsx` — `export const Dash = ({ data, actions }) =>` | Renders dashboard metrics, working-hours progress, and next tasks. |
+| `src/views/Health.jsx` — `export const Health = ({ data, actions }) =>` | Renders medication schedules and adherence actions. |
+| `src/views/ReportsView.jsx` — `export const ReportsView = ({ data, actions, lockedContent }) =>` | Renders filtered task, finance, and medication reports. |
+| `src/views/SettingsView.jsx` — `export const SettingsView = ({ data, actions, lockedContent }) =>` | Renders preferences, reminders, working hours, security, and data management settings. |
 
 ## `src/App.jsx`
 
-The root `App` component owns most UI state, callbacks, validation orchestration, data persistence, and rendered views.
+The root `App` component coordinates feature hooks, persistence, callbacks, and the extracted screens and sheets.
 
 ### Module-level functions
 
@@ -382,6 +403,8 @@ These are configuration/data values, not callable functions.
 - **Chore repeat:** Matching Home chores can repeat daily for seven entries or weekly for four entries.
 - **Monthly bill repeat:** Finance tasks can repeat monthly for six entries.
 - **Voice confirmation:** Speech recognition parses a task into a preview; the user confirms before saving.
+- **Missed reminders:** On a later app open, due events are listed as missed; delivery by the browser while closed cannot be confirmed.
+- **Notification Triggers:** Future browser triggers are scheduled only when feature detection succeeds; otherwise reminders remain page-dependent and no background delivery is simulated.
 - **Emergency card:** Stores name, blood group, allergies, and key medications.
 - **Vitals log:** Stores dated blood pressure, blood sugar, weight, or temperature readings.
 - **History:** Displays earlier tasks and notification-log records, with delete/undo support.
@@ -396,12 +419,11 @@ These are configuration/data values, not callable functions.
 
 ## Known limitations and source observations
 
-- A PWA does not provide true, reliable background notification scheduling; reminders depend on the page/runtime and browser notification support.
+- Browser support for Notification Triggers is limited. Service-worker and page notification APIs provide best-effort delivery only; a PWA cannot promise reliable background notifications while closed.
 - `MEDS` is hard-coded in `src/App.jsx`.
 - Voice parsing in `src/lib/voice.js` is English-only.
 - The app listens for a `ZENSCHEDULE_UPDATED` service-worker message and renders an update banner, but no current source file posts that custom message. The banner therefore has no corresponding sender in this source tree.
-- The extracted `src/views/*` files are currently fragment wrappers; active screen markup remains inside `src/App.jsx`.
-- `src/components/PinPad.jsx` currently renders only PIN indicators; the interactive keypad is the local `pinPad` renderer in `src/App.jsx`.
+- The New task form and some remaining dialog and orchestration logic are still in `src/App.jsx`; the App-size refactor is ongoing.
 
 ## Function inventory coverage
 

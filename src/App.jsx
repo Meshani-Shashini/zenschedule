@@ -23,6 +23,7 @@ import { EditTaskSheet } from "./components/EditTaskSheet";
 import { loadTesseract } from "./lib/ocr";
 import { loadGoogleIdentity } from "./lib/drive";
 import { useSecurity } from "./hooks/useSecurity";
+import { useHealth } from "./hooks/useHealth";
 import { Card } from "./components/Card";
 import { Chip } from "./components/Chip";
 import { Empty } from "./components/Empty";
@@ -214,19 +215,13 @@ const [workHrs, setWorkHrs] = useState(() => { try { const v = JSON.parse(lsGet(
 const [isOverridden, setIsOverridden] = useState(() => lsGet("zs_whover", "0") === "1");
 const [tab, setTab] = useState("agenda");
 const [plat, setPlat] = useState(REAL || "ios");
-const [shift, setShift] = useState(SAVED.shift || 0);
 const [done, setDone] = useState(() => SAVED.done || {});
-const [medications, setMedications] = useState(() => migrateMedications(SAVED.medications, []));
-const [freq, setFreq] = useState(() => SAVED.freq || {});
 const [backlog, setBacklog] = useState(() => SAVED.backlog || []);
 const [extras, setExtras] = useState(() => SAVED.extras || []);
 const [cli, setCli] = useState("");
 const [aCat, setACat] = useState(null);
 const [area, setArea] = useState(null);
 const [drawer, setDrawer] = useState(true);
-const [consult, setConsult] = useState(null);
-const [consultState, setConsultState] = useState(SAVED.consultState || {});
-const [cForm, setCForm] = useState({ follow: null, note: "" });
 const [manual, setManual] = useState(false);
 const [mCode, setMCode] = useState("PT");
 const [mTitle, setMTitle] = useState("");
@@ -258,8 +253,8 @@ const [histO, setHistO] = useState(false), [histF, setHistF] = useState("y"), [c
 useEffect(() => { if (!snack) return; setSnackSec(5); const i = setInterval(() => setSnackSec((x) => Math.max(0, x - 1)), 1000), t = setTimeout(() => setSnack(null), 5000); return () => { clearInterval(i); clearTimeout(t); }; }, [snack]);
 useEffect(() => { setMEndS(""); }, [mCode]);
 const [touched, setTouched] = useState(SAVED.touched || []), [skipped, setSkipped] = useState(SAVED.skipped || {});
-const [creditPaid, setCreditPaid] = useState(SAVED.creditPaid || 0), [cpAmt, setCpAmt] = useState(""), [smallText, setSmallText] = useState(!!SAVED.smallText), [emg, setEmg] = useState(SAVED.emg || {}), [vitals, setVitals] = useState(SAVED.vitals || []), [vf, setVf] = useState({ type: "Blood pressure", val: "" });
-const [unl, setUnl] = useState(""), [pinIn, setPinIn] = useState(""), [emgO, setEmgO] = useState(false), [vitO, setVitO] = useState(false), [mRepM, setMRepM] = useState(false);
+const [creditPaid, setCreditPaid] = useState(SAVED.creditPaid || 0), [cpAmt, setCpAmt] = useState(""), [smallText, setSmallText] = useState(!!SAVED.smallText);
+const [unl, setUnl] = useState(""), [pinIn, setPinIn] = useState(""), [mRepM, setMRepM] = useState(false);
 const [updateAvailable, setUpdateAvailable] = useState(false);
 useEffect(() => { document.documentElement.classList.toggle("compact-mode", smallText); }, [smallText]);
 useEffect(() => { const q = new URLSearchParams(location.search); if (q.get("add")) setManual(true); }, []);
@@ -277,15 +272,20 @@ const [cal, setCal] = useState(null), [calDay, setCalDay] = useState(todayNow);
 const [mMode, setMMode] = useState("form");
 const [mTried, setMTried] = useState(false);
 const [theme, setTheme] = useState(() => { try { return localStorage.getItem("zs_theme") || "dark"; } catch (e) { return "dark"; } });
-const [undo, setUndo] = useState(null), [snz, setSnz] = useState(SAVED.snz || {}), [dis, setDis] = useState(SAVED.dis || {}), [exp, setExp] = useState(false), [taken, setTaken] = useState(SAVED.taken || {});
-const [medSheet, setMedSheet] = useState(false), [medEdit, setMedEdit] = useState(null);
+const [undo, setUndo] = useState(null), [snz, setSnz] = useState(SAVED.snz || {}), [dis, setDis] = useState(SAVED.dis || {}), [exp, setExp] = useState(false);
 const [deleteChoice, setDeleteChoice] = useState(null);
-const [medForm, setMedForm] = useState({ name: "", dose: "", meal: "Breakfast", off: "0", days: all7, total: "30", day: "0", fasting: false });
 useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("zs_theme", theme); } catch (e) {} const m = document.querySelector("meta[name=theme-color]"); if (m) m.content = theme === "dark" ? "#0D0F12" : theme === "oled" ? "#000000" : "#F4F6F9"; }, [theme]);
 const [dv, setDv] = useState(() => { try { return JSON.parse(localStorage.getItem("zs_drive")) || {}; } catch (e) { return {}; } });
 const [dOpen, setDOpen] = useState(false), [dBusy, setDBusy] = useState(false), [dErr, setDErr] = useState(""), [listen, setListen] = useState(false);
 const tok = useRef(null), snap = useRef({}), savedAt = useRef(0), first = useRef(true), recRef = useRef(null), missedApplied = useRef(false);
 const patchDv = (p) => setDv((v) => { const n = { ...v, ...p }; try { localStorage.setItem("zs_drive", JSON.stringify(n)); } catch (e) {} return n; });
+const {
+  adherence: adh, anchors, cForm, consult, consultState, deleteMedication, doses, emg, emgO,
+  emptyMedForm, freq, mealCards, medEdit, medForm, medications, medSheet, openMedForm,
+  saveMedication, setCForm, setConsult, setConsultState, setEmg, setEmgO, setFreq, setMedEdit,
+  setMedForm, setMedications, setMedSheet, setShift, setTaken, setVf, setVitO, setVitals, shift, taken,
+  todayDoses, vf, vitals, vitO,
+} = useHealth({ saved: SAVED, selectedDate: selDate, today: todayNow, meals: MEALS, days: all7, flash, startSnack });
 useEffect(() => {
 if (first.current) { first.current = false; savedAt.current = SAVED.savedAt || 0; }
 else savedAt.current = Date.now();
@@ -341,10 +341,6 @@ return () => navigator.serviceWorker.removeEventListener("message", onMessage);
 
 const tasks = useMemo(() => [...extras].sort((a, b) => a.t - b.t), [extras]);
 const allItems = [...tasks, ...backlog];
-const anchors = useMemo(() => Object.fromEntries(MEALS.map(([n, o]) => [n, 480 + shift + o])), [shift]);
-const doses = useMemo(() => medications.map((m) => ({ ...m, at: anchors[m.meal] + m.off })), [medications, anchors]);
-const todayDoses = useMemo(() => doses.filter((m) => (freq[m.id] || m.days)[(new Date(selDate + "T00:00:00").getDay() + 6) % 7]), [doses, freq, selDate]);
-const mealCards = useMemo(() => MEALS.map(([n]) => ({ n, items: todayDoses.filter((d) => d.meal === n) })).filter((x) => x.items.length), [todayDoses]);
 const todayTasks = useMemo(() => tasks.filter((t) => t.date === selDate && !off[t.cat]).sort(sortPri ? byPriority : (a, b) => a.t - b.t), [tasks, off, selDate, sortPri]);
 const vBacklog = useMemo(() => backlog.filter((b) => !off[b.cat]), [backlog, off]);
 const secCats = CATS.map((c) => [c, allItems.filter((t) => t.cat === c).length + (c === "Health" ? medications.length : 0)]).filter((x) => x[1]);
@@ -537,43 +533,6 @@ const delCheck = (it) => { setChecks((c) => c.filter((x) => x.id !== it.id)); st
 const delHist = (items) => { if (!items.length) return; const tI = items.filter((i) => i.kind === "task").map((i) => i.id), nI = items.filter((i) => i.kind === "alert").map((i) => i.id), sT = extras.filter((t) => tI.includes(t.id)), sN = notifLog.filter((n) => nI.includes(n.id)), sD = {}; tI.forEach((id) => { if (done[id]) sD[id] = done[id]; }); setExtras((e) => e.filter((t) => !tI.includes(t.id))); setNotifLog((l) => l.filter((n) => !nI.includes(n.id))); setDone((d) => { const n = { ...d }; tI.forEach((id) => delete n[id]); return n; }); startSnack(items.length === 1 ? "Deleted \u201c" + items[0].text + "\u201d" : "Deleted " + items.length + " items", () => { setExtras((e) => [...e, ...sT]); setNotifLog((l) => [...l, ...sN]); setDone((d) => ({ ...d, ...sD })); }); };
 const payCredit = () => { const v = +cpAmt; if (!(v > 0)) { flash("Enter a payment amount"); return; } if (v > credUsed) { flash("Payment is more than the credit balance"); return; } setCreditPaid((x) => x + v); setCpAmt(""); flash("Credit payment recorded"); };
 const getRate = () => { fetch("https://open.er-api.com/v6/latest/" + mCur).then((r) => r.json()).then((d) => { const v = d.rates && d.rates[baseCur]; if (v) { setMRate(String(+v.toFixed(4))); flash("Live rate loaded"); } else flash("Rate not available. Enter it manually."); }).catch(() => flash("You're offline. Enter the rate manually.")); };
-const adh = doses.map((m) => { let exp = 0, tk = 0; const schedule = freq[m.id] || m.days; for (let k = 0; k < 7; k++) { const d = addDays(todayNow, -k), w = (new Date(d + "T00:00:00").getDay() + 6) % 7; if (schedule[w]) { exp++; if (taken[m.id + "|" + d]) tk++; } } return { id: m.id, name: m.name, exp, taken: tk, pct: exp ? Math.round((tk / exp) * 100) : 0, refill: medicationRefillNeeded(m) }; });
-const emptyMedForm = () => ({ name: "", dose: "", meal: "Breakfast", off: "0", days: [...all7], total: "30", day: "0", fasting: false });
-const openMedForm = (medicine = null) => {
-  setMedEdit(medicine ? medicine.id : null);
-  setMedForm(medicine ? { name: medicine.name, dose: medicine.dose, meal: medicine.meal, off: String(medicine.off), days: [...(freq[medicine.id] || medicine.days)], total: String(medicine.total), day: String(medicine.day), fasting: !!medicine.fasting } : emptyMedForm());
-  setMedSheet(true);
-};
-const saveMedication = () => {
-  if (!medForm.name.trim()) { flash("Medication name is required"); return; }
-  const total = Math.max(0, Math.floor(+medForm.total || 0));
-  const day = Math.min(total, Math.max(0, Math.floor(+medForm.day || 0)));
-  const medicine = {
-    id: medEdit || "med-" + Date.now().toString(36),
-    name: medForm.name.trim().slice(0, 60),
-    dose: medForm.dose.trim().slice(0, 30),
-    meal: medForm.meal,
-    off: Number.isFinite(+medForm.off) ? Math.floor(+medForm.off) : 0,
-    days: medForm.days.map((value) => value ? 1 : 0),
-    total,
-    day,
-    fasting: !!medForm.fasting,
-  };
-  if (medEdit) setMedications((items) => items.map((item) => item.id === medEdit ? medicine : item));
-  else setMedications((items) => [...items, medicine]);
-  setFreq((schedule) => ({ ...schedule, [medicine.id]: medicine.days }));
-  setMedSheet(false); setMedEdit(null); setMedForm(emptyMedForm());
-  flash(medEdit ? "Medication updated" : "Medication added");
-};
-const deleteMedication = (medicine) => {
-  setMedications((items) => items.filter((item) => item.id !== medicine.id));
-  setFreq((schedule) => { const next = { ...schedule }; delete next[medicine.id]; return next; });
-  setTaken((records) => { const next = { ...records }; Object.keys(next).forEach((key) => { if (key.startsWith(medicine.id + "|")) delete next[key]; }); return next; });
-  startSnack("Deleted " + medicine.name, () => {
-    setMedications((items) => [...items, medicine]);
-    setFreq((schedule) => ({ ...schedule, [medicine.id]: medicine.days }));
-  });
-};
 const shareToday = () => { const L = todayTasks.map((t) => (t.t != null ? fmt(t.t) + " " : "") + t.title + (done[t.id] ? " \u2713" : "")); window.open("https://wa.me/?text=" + encodeURIComponent("ZenSchedule \u00b7 " + selDate + "\n" + (L.join("\n") || "No tasks")), "_blank"); };
 const backupJson = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([localStorage.getItem(LS_KEY) || "{}"], { type: "application/json" })); a.download = "zenschedule-backup-" + todayNow + ".json"; document.body.appendChild(a); a.click(); a.remove(); };
 const restoreJson = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return; f.text().then((tx) => { const o = JSON.parse(tx); if (!o || typeof o !== "object") throw 0; const d = migrate(o, makeMigrationDefaults(todayNow)); applyData(d); localStorage.setItem(LS_KEY, JSON.stringify(d)); flash("Backup restored"); }).catch(() => flash("That isn't a valid ZenSchedule backup")); };

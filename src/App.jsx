@@ -24,6 +24,7 @@ import { ScanSheet } from "./components/ScanSheet";
 import { EmergencySheet } from "./components/EmergencySheet";
 import { VitalsSheet } from "./components/VitalsSheet";
 import { HistorySheet } from "./components/HistorySheet";
+import { ChecklistSheet } from "./components/ChecklistSheet";
 import { loadTesseract } from "./lib/ocr";
 import { loadGoogleIdentity } from "./lib/drive";
 import { useSecurity } from "./hooks/useSecurity";
@@ -1084,7 +1085,22 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 />
 {snack && <div key={snack.k} className="absolute left-4 right-4 z-[60] rounded-xl overflow-hidden" style={{ background: "#1F2937", color: "#fff", bottom: "calc(var(--nh) + var(--sab) + " + (undo ? 68 : 12) + "px)" }}><div className="flex items-center gap-3 px-3 py-2.5"><span className="flex-1 min-w-0 truncate text-sm">{snack.text}</span><span className="text-xs tabular-nums opacity-70" aria-hidden>{snackSec}s</span><button onClick={() => { snack.fn(); setSnack(null); }} className="text-sm font-bold px-2 py-1" style={{ color: "#7CC0FF" }}>UNDO</button></div><div className="h-1" style={{ background: "#7CC0FF", animation: "zsShrink 5s linear forwards" }} /></div>}
 <HistorySheet open={histO} tasks={extras} done={done} notifications={notifLog} today={todayNow} formatTime={fmt} formatDate={isoToFmt} filter={histF} setFilter={setHistF} onDelete={delHist} onClose={() => setHistO(false)} />
-{chkO && (() => { const mine = checks.filter((c) => c.list === chkList), act = mine.filter((c) => !c.done), dn = mine.filter((c) => c.done); return <Sheet title="Daily checklist" onClose={() => setChkO(false)}><div className="flex gap-2">{["Tasks", "Groceries"].map((l) => <Chip key={l} on={chkList === l} onClick={() => setChkList(l)}>{l === "Tasks" ? "\ud83d\udcdd Daily tasks" : "\ud83d\uded2 Groceries"}</Chip>)}</div><div className="flex gap-2"><input value={chkIn} maxLength={40} onChange={(e) => setChkIn(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addCheck(); }} placeholder={chkList === "Tasks" ? "Add a task" : "Add a grocery item"} className="flex-1 min-w-0 rounded-xl px-3 py-2 text-sm outline-none" style={{ background: C.card, color: C.t1 }} /><button onClick={addCheck} className="rounded-xl px-3 py-2 text-sm font-semibold shrink-0" style={{ background: C.blue, color: "#fff" }}>Add</button></div>{act.length === 0 && <Empty>All done. Nothing left to do.</Empty>}{act.map((it) => <div key={it.id} className="flex items-center gap-3"><button onClick={() => toggleCheck(it)} aria-label={"Mark " + it.text + " completed"} className="w-7 h-7 rounded-full border-2 shrink-0" style={{ borderColor: C.blue }} /><span className="flex-1 min-w-0 truncate text-sm">{it.text}</span><button onClick={() => delCheck(it)} aria-label={"Delete " + it.text} className="text-xs px-1" style={{ color: C.t3 }}>{"\u2715"}</button></div>)}{dn.length > 0 && <div className="space-y-2 pt-2 border-t" style={{ borderColor: C.line }}><div className="flex justify-between items-center"><p className="text-xs font-bold uppercase" style={{ color: C.em }}>Completed ({dn.length})</p><button onClick={() => { const rm = dn; setChecks((c) => c.filter((x) => !rm.some((r) => r.id === x.id))); startSnack("Cleared " + rm.length + " completed", () => setChecks((c) => [...c, ...rm])); }} className="text-xs underline" style={{ color: C.t2 }}>Clear completed</button></div>{dn.map((it) => <div key={it.id} className="flex items-center gap-3"><button onClick={() => toggleCheck(it)} aria-label={"Mark " + it.text + " not completed"} className="w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-sm" style={{ background: C.em, color: "#fff" }}>{"\u2713"}</button><span className="flex-1 min-w-0 truncate text-sm line-through" style={{ color: C.t3 }}>{it.text}</span><button onClick={() => delCheck(it)} aria-label={"Delete " + it.text} className="text-xs px-1" style={{ color: C.t3 }}>{"\u2715"}</button></div>)}</div>}</Sheet>; })()}
+<ChecklistSheet
+  open={chkO}
+  checks={checks}
+  list={chkList}
+  setList={setChkList}
+  input={chkIn}
+  setInput={setChkIn}
+  onAdd={addCheck}
+  onToggle={toggleCheck}
+  onDelete={delCheck}
+  onClearCompleted={(items) => {
+    setChecks((current) => current.filter((check) => !items.some((item) => item.id === check.id)));
+    startSnack("Cleared " + items.length + " completed", () => setChecks((current) => [...current, ...items]));
+  }}
+  onClose={() => setChkO(false)}
+/>
 {missedOpen && <Sheet title="Missed reminders" onClose={() => { setMissedOpen(false); try { localStorage.removeItem(MISSED_PENDING_KEY); } catch (error) { flash("Missed reminders could not be dismissed: " + (error.message || "storage unavailable")); } }}>
 <p className="text-xs" style={{ color: C.t2 }}>These reminders were due while ZenSchedule was closed. A browser trigger may also have delivered one; the app cannot confirm delivery.</p>
 {missedList.map((event) => <div key={event.key} className="border-t pt-2" style={{ borderColor: C.line }}>

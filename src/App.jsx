@@ -22,7 +22,7 @@ import { DeleteSeriesSheet } from "./components/DeleteSeriesSheet";
 import { EditTaskSheet } from "./components/EditTaskSheet";
 import { loadTesseract } from "./lib/ocr";
 import { loadGoogleIdentity } from "./lib/drive";
-import { hashPin } from "./lib/security";
+import { useSecurity } from "./hooks/useSecurity";
 import { Card } from "./components/Card";
 import { Chip } from "./components/Chip";
 import { Empty } from "./components/Empty";
@@ -163,18 +163,6 @@ return (
 const LIM = { title: 30, notes: 90 };
 const isoToFmt = (iso, f) => { const [y, m, d] = iso.split("-"); return f === "DMY" ? d + "/" + m + "/" + y : y + "/" + m + "/" + d; };
 const maskTime = (v) => { const d = String(v).replace(/\D/g, "").slice(0, 4); return d.length > 2 ? d.slice(0, 2) + ":" + d.slice(2) : d; };
-const SEC_KEY = "zs_sec";
-const loadSec = () => { try { return JSON.parse(localStorage.getItem(SEC_KEY)); } catch (e) { return null; } };
-const saveSec = (n) => { try { if (n) localStorage.setItem(SEC_KEY, JSON.stringify(n)); else localStorage.removeItem(SEC_KEY); } catch (e) {} };
-const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
-const unb64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
-const bioCheck = async () => { try { return !!(window.PublicKeyCredential && (await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())); } catch (e) { return false; } };
-const b64u = (buf) => b64(buf).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const credObj = (c) => (typeof c === "string" ? { id: c, pk: "", alg: -7 } : c);
-const derToRaw = (der) => { const b = new Uint8Array(der); let o = 2; if (b[1] & 0x80) o += b[1] & 0x7f; const rl = b[o + 1], r = b.slice(o + 2, o + 2 + rl); o += 2 + rl; const sl = b[o + 1], sg = b.slice(o + 2, o + 2 + sl), fix = (x) => { while (x.length > 32 && x[0] === 0) x = x.slice(1); const z = new Uint8Array(32); z.set(x, 32 - x.length); return z; }, out = new Uint8Array(64); out.set(fix(r), 0); out.set(fix(sg), 32); return out; };
-const bioEnroll = async () => { const cred = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: "ZenSchedule", id: location.hostname }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "zenschedule-user", displayName: "ZenSchedule" }, pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }], authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" }, attestation: "none", timeout: 60000 } }); const r = cred.response, pk = r.getPublicKey ? r.getPublicKey() : null; return { id: b64(cred.rawId), pk: pk ? b64(pk) : "", alg: r.getPublicKeyAlgorithm ? r.getPublicKeyAlgorithm() : -7 }; };
-const bioAuth = async (cred) => { const c = credObj(cred), challenge = crypto.getRandomValues(new Uint8Array(32)); const a = await navigator.credentials.get({ publicKey: { challenge, rpId: location.hostname, allowCredentials: [{ type: "public-key", id: unb64(c.id), transports: ["internal", "hybrid"] }], userVerification: "required", timeout: 60000 } }); if (!c.pk) return true; const r = a.response, ad = new Uint8Array(r.authenticatorData), cd = JSON.parse(new TextDecoder().decode(r.clientDataJSON)), bad = () => Object.assign(new Error("verify"), { name: "VerifyError" }); if (cd.type !== "webauthn.get" || cd.challenge !== b64u(challenge) || !(ad[32] & 4)) throw bad(); const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", r.clientDataJSON)), data = new Uint8Array(ad.length + 32); data.set(ad); data.set(hash, ad.length); const spki = unb64(c.pk), ok = c.alg === -7 ? await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, await crypto.subtle.importKey("spki", spki, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]), derToRaw(r.signature), data) : await crypto.subtle.verify("RSASSA-PKCS1-v1_5", await crypto.subtle.importKey("spki", spki, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]), r.signature, data); if (!ok) throw bad(); return true; };
-const bioErrMsg = (e) => ({ NotAllowedError: "Biometric check was cancelled or denied.", NotSupportedError: "Biometrics aren't supported here.", SecurityError: "Biometrics need a secure (https) connection.", InvalidStateError: "A biometric credential already exists. Please try again.", VerifyError: "Biometric verification failed." }[e && e.name] || "Biometric check failed.");
 const DEFAULT_WH = { start: 540, end: 1020 };
 const getWH = (isOverridden, custom) => (isOverridden && custom ? custom : DEFAULT_WH);
 const hm = (n) => Math.floor(n / 60) + "h" + (n % 60 ? " " + (n % 60) + "m" : "");
@@ -218,23 +206,9 @@ const cliRef = useRef(null);
 const cliRef2 = useRef(null);
 const stripRef = useRef(null);
 const [stripBase, setStripBase] = useState(todayNow);
-const [padVal, setPadVal] = useState("");
-const [padErr, setPadErr] = useState("");
-const [padShake, setPadShake] = useState(0);
-const [padBusy, setPadBusy] = useState(false);
-const [fails, setFails] = useState(() => { try { const x = JSON.parse(localStorage.getItem("zs_lock") || "{}"); return Number.isInteger(x.fails) && x.fails >= 0 ? x.fails : 0; } catch (e) { return 0; } });
-const [lockUntil, setLockUntil] = useState(() => { try { const x = JSON.parse(localStorage.getItem("zs_lock") || "{}"); return Number.isFinite(x.lockUntil) ? x.lockUntil : 0; } catch (e) { return 0; } });
-const [, setLockTick] = useState(0);
-const [bioAvail, setBioAvail] = useState(false);
-const [setup, setSetup] = useState(null);
-const bioAuto = useRef(false);
 const [navO, setNavO] = useState(false);
 const [gatePin, setGatePin] = useState("");
-const [settingsUnlocked, setSettingsUnlocked] = useState(false);
-const [reportsUnlocked, setReportsUnlocked] = useState(false);
 const [repF, setRepF] = useState({ p: "month", c: "All" });
-const [repLock, setRepLock] = useState(() => lsGet("zs_replock", "0") === "1");
-const [setLock, setSetLock] = useState(() => lsGet("zs_setlock", "1") === "1");
 const [workHrs, setWorkHrs] = useState(() => { try { const v = JSON.parse(lsGet("zs_wh", "null")); return v && v.start >= 0 && v.end >= 0 ? v : { ...DEFAULT_WH }; } catch (e) { return { ...DEFAULT_WH }; } });
 const [isOverridden, setIsOverridden] = useState(() => lsGet("zs_whover", "0") === "1");
 const [tab, setTab] = useState("agenda");
@@ -284,9 +258,8 @@ useEffect(() => { if (!snack) return; setSnackSec(5); const i = setInterval(() =
 useEffect(() => { setMEndS(""); }, [mCode]);
 const [touched, setTouched] = useState(SAVED.touched || []), [skipped, setSkipped] = useState(SAVED.skipped || {});
 const [creditPaid, setCreditPaid] = useState(SAVED.creditPaid || 0), [cpAmt, setCpAmt] = useState(""), [smallText, setSmallText] = useState(!!SAVED.smallText), [emg, setEmg] = useState(SAVED.emg || {}), [vitals, setVitals] = useState(SAVED.vitals || []), [vf, setVf] = useState({ type: "Blood pressure", val: "" });
-const [sec, setSec] = useState(() => loadSec()), [locked, setLocked] = useState(() => { const x = loadSec(); return !!(x && x.hash) || !!(SAVED.pin && SAVED.pin !== "set"); }), [unl, setUnl] = useState(""), [pinIn, setPinIn] = useState(""), [emgO, setEmgO] = useState(false), [vitO, setVitO] = useState(false), [mRepM, setMRepM] = useState(false);
+const [unl, setUnl] = useState(""), [pinIn, setPinIn] = useState(""), [emgO, setEmgO] = useState(false), [vitO, setVitO] = useState(false), [mRepM, setMRepM] = useState(false);
 const [updateAvailable, setUpdateAvailable] = useState(false);
-const legacyPin = SAVED.pin && SAVED.pin !== "set" ? String(SAVED.pin) : "", pin = (sec && sec.hash) || legacyPin ? "set" : "", secLen = (sec && sec.len) || legacyPin.length || 4, bioOn = !!(sec && sec.mode === "bio" && sec.cred);
 useEffect(() => { document.documentElement.classList.toggle("compact-mode", smallText); }, [smallText]);
 useEffect(() => { const q = new URLSearchParams(location.search); if (q.get("add")) setManual(true); }, []);
 const [habits, setHabits] = useState(() => SAVED.habits || [{ id: "h1", name: "Drink water", log: [] }, { id: "h2", name: "Workout", log: [] }, { id: "h3", name: "Read", log: [] }]);
@@ -390,6 +363,12 @@ return [...tasks, ...backlog].filter((t) => !off[t.cat] && (!selArea || t.cat ==
 const preview = parse(cli, allItems);
 
 const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2600); };
+const {
+  bioAvail, bioOn, bioRun, chooseMode, failPad, lockRemain, locked, loginDone, padBusy, padErr,
+  padPress, padShake, padVal, pin, removePin, repLock, reportsUnlocked, resetPad, secLen,
+  setLock, setLocked, setPadVal, setRepLock, setReportsUnlocked, setSetLock, setSettingsUnlocked,
+  setSetup, setup, setupDone, settingsUnlocked, verifyPin,
+} = useSecurity({ savedPin: SAVED.pin, tab, flash });
 const toMin = (s) => { const m = s && s.match(/^(\d{1,2}):(\d{2})$/); if (!m) return null; const h = +m[1], n = +m[2]; return h < 24 && n < 60 ? h * 60 + n : null; };
 const create = ({ code, title, notes = "", date, time, pri, extra = {}, completed = false }) => {
 const cat = CODES[code];
@@ -933,18 +912,6 @@ const agendaChips = (
 </div>
 </div>
 );
-useEffect(() => { bioCheck().then(setBioAvail); }, []);
-useEffect(() => { setPadVal(""); setPadErr(""); }, [tab, locked]);
-useEffect(() => { if (lockUntil <= Date.now()) return; const i = setInterval(() => { setLockTick((x) => x + 1); if (Date.now() >= lockUntil) clearInterval(i); }, 1000); return () => clearInterval(i); }, [lockUntil]);
-const lockRemain = Math.max(0, Math.ceil((lockUntil - Date.now()) / 1000));
-const resetPad = () => { setPadVal(""); setPadErr(""); };
-const failPad = (msg) => { setPadVal(""); setPadErr(msg || "Incorrect PIN. Try again."); setPadShake((k) => k + 1); if (!msg) setFails((f) => { const next = f + 1; let until = lockUntil; if (next >= 5) { until = Date.now() + 30000; setLockUntil(until); } try { localStorage.setItem("zs_lock", JSON.stringify({ fails: next >= 5 ? 0 : next, lockUntil: until })); } catch (e) {} return next >= 5 ? 0 : next; }); };
-const verifyPin = async (code) => { if (sec && sec.hash) { try { return (await hashPin(code, sec.salt)) === sec.hash; } catch (e) { return false; } } return !!legacyPin && legacyPin === code; };
-const setupPin = async (code, len) => { if (!(window.crypto && crypto.subtle)) { flash("Secure PIN storage needs an https connection."); return false; } const salt = b64(crypto.getRandomValues(new Uint8Array(16))), hash = await hashPin(code, salt), n = { ...(sec || {}), mode: sec && sec.mode ? sec.mode : "pin", len, salt, hash }; saveSec(n); setSec(n); return true; };
-const loginDone = async (code) => { if (await verifyPin(code)) { if (!(sec && sec.hash)) await setupPin(code, code.length); setLocked(false); resetPad(); setFails(0); setLockUntil(0); try { localStorage.setItem("zs_lock", JSON.stringify({ fails: 0, lockUntil: 0 })); } catch (e) {} } else failPad(); };
-const bioRun = async (onOk) => { try { await bioAuth(sec.cred); resetPad(); onOk(); } catch (e) { setPadErr(bioErrMsg(e) + " Use your PIN instead."); } };
-useEffect(() => { if (locked && bioOn && !bioAuto.current) { bioAuto.current = true; bioRun(() => setLocked(false)); } }, [locked, bioOn]);
-const padPress = (d, len, onDone) => { if (lockRemain > 0 || padBusy) return; const v = (padVal + d).slice(0, len); setPadVal(v); setPadErr(""); if (v.length === len) { setPadBusy(true); setTimeout(async () => { try { await onDone(v); } finally { setPadBusy(false); } }, 120); } };
 const pinPad = (len, onDone, bioHandler) => (
   <PinPad
     len={len}
@@ -959,12 +926,6 @@ const pinPad = (len, onDone, bioHandler) => (
   />
 );
 const LoginScreen = (<div className="absolute inset-0 z-[100] flex flex-col items-center justify-center gap-4 p-6" style={{ background: C.bg }}><p className="text-3xl" aria-hidden>{"\ud83d\udd12"}</p><p className="text-xl font-bold">ZenSchedule is locked</p><p className="text-xs text-center" style={{ color: C.t2 }}>{bioOn ? "Use biometrics, or enter your PIN" : "Enter your PIN"}</p>{pinPad(secLen, loginDone, bioOn ? () => setLocked(false) : null)}</div>);
-const setupDone = async (code) => { if (setup.stage === "enter") { setSetup({ ...setup, stage: "confirm", first: code }); resetPad(); } else if (code !== setup.first) { failPad("PINs didn't match. Start again."); setSetup({ ...setup, stage: "enter", first: "" }); } else if (await setupPin(code, setup.len)) { setSetup(null); resetPad(); flash("PIN saved securely"); } };
-const chooseMode = async (m) => { if (!pin) { flash("Set a PIN first. It is your backup sign-in."); return; } if (m === "pin") { const n = { ...sec, mode: "pin" }; saveSec(n); setSec(n); flash("PIN sign-in selected"); return; } if (!bioAvail) { flash("Biometrics aren't available on this device."); return; } try { const id = await bioEnroll(), n = { ...sec, mode: "bio", cred: id }; saveSec(n); setSec(n); flash("Biometric sign-in enabled. Your PIN stays as backup."); } catch (e) { flash(bioErrMsg(e)); } };
-const removePin = () => { if (confirm("Remove your PIN and biometric sign-in?")) { saveSec(null); setSec(null); setLocked(false); flash("PIN removed"); } };
-<div className="grid grid-cols-2 gap-2"><button onClick={() => chooseMode("pin")} aria-pressed={!bioOn} className="rounded-xl py-3 text-sm font-semibold" style={{ background: !bioOn ? C.blue : C.card, color: !bioOn ? "#fff" : C.t1 }}>{"\ud83d\udd22"} PIN code</button><button onClick={() => chooseMode("bio")} aria-pressed={bioOn} className="rounded-xl py-3 text-sm font-semibold" style={{ background: bioOn ? C.blue : C.card, color: bioOn ? "#fff" : bioAvail ? C.t1 : C.t3 }}>{"\ud83e\uddec"} Biometrics</button></div>
-<p className="text-xs" style={{ color: C.t2 }}>{bioAvail ? "Your PIN always works as a backup if fingerprint or face recognition fails." : "Biometrics aren't available on this device or browser, so the PIN is used."}</p>
-{setup ? <div className="space-y-3"><p className="text-sm text-center font-semibold">{setup.stage === "enter" ? "Enter a new " + setup.len + "-digit PIN" : "Confirm your PIN"}</p>{pinPad(setup.len, setupDone, null)}<button onClick={() => { setSetup(null); resetPad(); }} className="w-full text-xs underline" style={{ color: C.t2 }}>Cancel</button></div> : <div className="space-y-2"><div className="grid grid-cols-2 gap-2"><button onClick={() => { setSetup({ stage: "enter", first: "", len: 4 }); resetPad(); }} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>{pin ? "Change PIN" : "Set PIN"}</button>{pin && <button onClick={removePin} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.red }}>Remove PIN</button>}</div></div>}</div>);
 const unlockPanel = (which) => (<div className="space-y-4 text-center py-6"><p className="text-3xl" aria-hidden>{"\ud83d\udd12"}</p><p className="text-sm font-semibold">{which === "settings" ? "Settings are protected" : "Reports are protected"}</p><p className="text-xs" style={{ color: C.t2 }}>{bioOn ? "Use biometrics or enter your PIN." : "Enter your PIN to continue."}</p>{pinPad(secLen, async (code) => { if (await verifyPin(code)) { resetPad(); if (which === "settings") setSettingsUnlocked(true); else setReportsUnlocked(true); } else failPad(); }, bioOn ? () => (which === "settings" ? setSettingsUnlocked(true) : setReportsUnlocked(true)) : null)}</div>);
 const monthTasks = tasks.filter((t) => (t.date || "").startsWith(monthKey));
 const monthCounts = taskStatusCounts(monthTasks, done, skipped, { today: todayNow, nowMin });

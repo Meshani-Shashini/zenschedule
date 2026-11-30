@@ -27,6 +27,7 @@ import { HistorySheet } from "./components/HistorySheet";
 import { ChecklistSheet } from "./components/ChecklistSheet";
 import { HabitsGoalsSheet } from "./components/HabitsGoalsSheet";
 import { NotificationsSheet } from "./components/NotificationsSheet";
+import { DriveBackupSheet } from "./components/DriveBackupSheet";
 import { loadTesseract } from "./lib/ocr";
 import { loadGoogleIdentity } from "./lib/drive";
 import { useSecurity } from "./hooks/useSecurity";
@@ -1047,11 +1048,19 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 </>}
 </Sheet>
 )}
-{dOpen && <Sheet title="Google Drive Backup" onClose={() => setDOpen(false)}><div className="rounded-xl p-3" style={{ background: C.card }}><p className="text-sm" style={{ color: connected ? C.em : C.t1 }}>{connected ? "\u25cf " : "\u25cb "}{dStatus}</p></div>
-<button disabled={dBusy} onClick={sync} className="w-full rounded-xl py-3 text-base font-bold disabled:opacity-50" style={{ background: C.blue, color: "#fff" }}>{dBusy ? "Syncing..." : connected ? "Sync Now" : "Connect Google Drive"}</button>
-{dErr && <p className="text-xs" style={{ color: C.red }}>{dErr}</p>}
-{dv.linked && <div className="grid grid-cols-2 gap-2"><button onClick={() => patchDv({ auto: dv.auto === false })} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>Auto-sync: {dv.auto === false ? "Off" : "On"}</button><button onClick={driveOff} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.red }}>Disconnect</button></div>}
-<p className="text-xs" style={{ color: C.t2 }}>Sign in with your Google account to keep a private backup of your schedule. It is stored in a hidden app folder in your Google Drive and is used only by ZenSchedule.</p></Sheet>}
+<DriveBackupSheet
+  open={dOpen}
+  connected={connected}
+  status={dStatus}
+  busy={dBusy}
+  error={dErr}
+  linked={dv.linked}
+  autoSync={dv.auto !== false}
+  onSync={sync}
+  onToggleAuto={() => patchDv({ auto: dv.auto === false })}
+  onDisconnect={driveOff}
+  onClose={() => setDOpen(false)}
+/>
 
 {medSheet && <Sheet title={medEdit ? "Edit medication" : "Add medication"} onClose={() => { setMedSheet(false); setMedEdit(null); setMedForm(emptyMedForm()); }}>
 <div className="space-y-3">

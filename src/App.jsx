@@ -32,6 +32,7 @@ import { MedicationSheet } from "./components/MedicationSheet";
 import { MissedRemindersSheet } from "./components/MissedRemindersSheet";
 import { MicrophoneHelpSheet } from "./components/MicrophoneHelpSheet";
 import { VoiceTaskConfirmSheet } from "./components/VoiceTaskConfirmSheet";
+import { TaskPrioritySheet } from "./components/TaskPrioritySheet";
 import { loadTesseract } from "./lib/ocr";
 import { loadGoogleIdentity } from "./lib/drive";
 import { useSecurity } from "./hooks/useSecurity";
@@ -1145,7 +1146,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
     onTestNotification: testNotif,
   }}
 />}
-{priSheet && (() => { const it = [...extras, ...backlog].find((x) => x.id === priSheet); if (!it) return null; const cur = it.pri || "Medium"; return <Sheet title="Set priority" onClose={() => setPriSheet(null)}><p className="text-sm truncate">{it.title}</p><div className="grid grid-cols-3 gap-2">{["High", "Medium", "Low"].map((p) => <button key={p} onClick={() => setPri(it.id, p)} aria-pressed={cur === p} className="rounded-xl py-3 text-sm font-bold" style={{ background: cur === p ? PRI_COL[p] : PRI_BG[p], color: cur === p ? (p === "Medium" && theme !== "light" ? "#1F1300" : "#fff") : PRI_COL[p] }}>{p}{cur === p ? " \u2713" : ""}</button>)}</div><p className="text-xs" style={{ color: C.t2 }}>Higher priority tasks appear first: High, then Medium, then Low.</p></Sheet>; })()}
+<TaskPrioritySheet item={[...extras, ...backlog].find((item) => item.id === priSheet)} theme={theme} priorityColors={PRI_COL} priorityBackgrounds={PRI_BG} onSelect={setPri} onClose={() => setPriSheet(null)} />
 {navO && <div className="absolute inset-0 z-[70] flex" role="dialog" aria-label="Navigation menu"><div className="w-72 max-w-[80%] h-full flex flex-col p-4 gap-0.5 overflow-y-auto" style={{ background: C.bg, boxShadow: "4px 0 24px rgba(0,0,0,.4)" }}><p className="text-lg font-bold mb-1">ZenSchedule</p>{[["Overview", [["dash", "Dashboard", "\ud83c\udfe0"]]], ["Plan", [["agenda", "Agenda", "\ud83d\udcc5"], ["health", "Health", "\ud83d\udc8a"], ["areas", "Areas", "\ud83d\uddc2"], ["cli", "Command", "\u2328\ufe0f"]]], ["Insights", [["charts", "Charts / Analytics", "\ud83d\udcca"], ["reports", "Reports", "\ud83d\udcc4"]]], ["System", [["settings", "Settings", "\u2699\ufe0f"]]]].map(([g, items]) => <div key={g}><p className="text-[10px] font-bold uppercase tracking-wide mt-3 mb-1" style={{ color: C.t3 }}>{g}</p>{items.map(([k, l, ic]) => <button key={k} onClick={() => { setTab(k); setNavO(false); }} aria-current={tab === k ? "page" : undefined} className="w-full flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-left" style={{ background: tab === k ? "#0084FF22" : "transparent", color: tab === k ? C.blue : C.t1 }}><span aria-hidden>{ic}</span>{l}</button>)}</div>)}</div><button className="flex-1" aria-label="Close menu" onClick={() => setNavO(false)} style={{ background: "rgba(0,0,0,.5)" }} /></div>}
 {rcView && <Sheet title="Receipt" onClose={() => setRcView("")}><img src={rcView} alt="Receipt" className="w-full rounded-xl" /></Sheet>}
 {hgO && <HabitsGoalsSheet

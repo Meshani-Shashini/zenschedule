@@ -5,6 +5,10 @@ import { nextId, parse, parseNotifArgs } from "./lib/parse";
 import { byPriority } from "./lib/priority";
 import { baseAmt } from "./lib/finance";
 import { migrate } from "./lib/storage";
+import { medicationRefillNeeded, migrateMedications } from "./lib/medications";
+import { removeTaskTargets, taskSeriesTargets } from "./lib/taskDelete";
+import { taskStatus, taskStatusCounts } from "./lib/taskStatus";
+import { missedRemindersBetween, syncNotificationTriggers } from "./lib/reminders";
 import { validate } from "./lib/validate";
 import { inWH, whSpan, whStats } from "./lib/workingHours";
 import { parseVoice } from "./lib/voice";
@@ -55,39 +59,19 @@ const CATS = ["Personal", "Official", "Health", "Fitness", "Home", "Finance", "M
 const CODES = { PT: "Personal", PS: "Personal", OT: "Official", OM: "Official", HC: "Health", FN: "Fitness", HM: "Home", FI: "Finance", MT: "Maintenance", EN: "Entertainment" };
 const CODE_NAMES = { PT: "Personal task", PS: "Personal shopping", OT: "Official task", OM: "Official meeting", HC: "Health care", FN: "Fitness", HM: "Home", FI: "Finance", MT: "Maintenance", EN: "Entertainment" };
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const NOW = new Date();
-const TODAY = (NOW.getDay() + 6) % 7;
-const TODAY_STR = NOW.getFullYear() + "-" + String(NOW.getMonth() + 1).padStart(2, "0") + "-" + String(NOW.getDate()).padStart(2, "0");
 const MEALS = [["Breakfast", 0], ["Lunch", 300], ["Dinner", 660], ["Bedtime", 900]];
 const all7 = [1, 1, 1, 1, 1, 1, 1];
 
 const LS_KEY = "zs_data_v1";
+const LAST_ACTIVE_KEY = "zs_last_active";
+const MISSED_PENDING_KEY = "zs_missed_pending";
+let pageMissedReminders = null;
 const choreRe = /\b(clean|water|plant|laundry|trash|garbage|vacuum|mop|dish|sweep|dust|garden|bed)\b/i;
 const CREDIT_LIMIT = 150000;
 const REM_DEF = { Personal: 30, Official: 30, Health: 30, Finance: 2880, Maintenance: 4320 };
 const REM_OPTS = [[15, "15 min before"], [30, "30 min before"], [60, "1 hour before"], [1440, "1 day before"], [2880, "2 days before"], [4320, "3 days before"], [10080, "1 week before"], [20160, "2 weeks before"]];
 const CURS = ["LKR", "INR", "USD", "EUR", "GBP", "AUD", "CAD", "SGD", "AED", "JPY"];
 const detectCur = () => { try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "", rg = ((navigator.language || "").split("-")[1] || "").toUpperCase(); if (/Colombo/.test(tz) || rg === "LK") return "LKR"; if (/Kolkata|Calcutta/.test(tz) || rg === "IN") return "INR"; return { GB: "GBP", AU: "AUD", CA: "CAD", SG: "SGD", AE: "AED", JP: "JPY", DE: "EUR", FR: "EUR", IT: "EUR", ES: "EUR", NL: "EUR" }[rg] || "USD"; } catch (e) { return "USD"; } };
-const MEDS = [
-{ id: "m1", name: "Metformin", dose: "500 mg", meal: "Breakfast", off: 0, day: 28, total: 30, refill: true, fasting: false },
-{ id: "m2", name: "Lisinopril", dose: "10 mg", meal: "Breakfast", off: -30, day: 12, total: 30, refill: false, fasting: false },
-{ id: "m3", name: "Atorvastatin", dose: "20 mg", meal: "Dinner", off: 0, day: 29, total: 30, refill: false, fasting: true },
-{ id: "m4", name: "Melatonin", dose: "3 mg", meal: "Bedtime", off: -15, day: 6, total: 30, refill: false, fasting: false },
-];
-const TASKS0 = [
-{ id: "PT001", cat: "Personal", title: "Renew passport form", notes: "Bring 2 photos", t: 600, flex: false },
-{ id: "OT001", cat: "Official", title: "Submit weekly report", notes: "Send to team lead", t: 690, flex: false },
-{ id: "HM001", cat: "Home", title: "Water the plants", notes: "Balcony and hall", t: 780, flex: true },
-{ id: "FI001", cat: "Finance", title: "Pay electricity bill", notes: "Due this week", t: 840, flex: true },
-{ id: "FN001", cat: "Fitness", title: "Evening run", notes: "5 km easy pace", t: 1050, flex: false },
-].map((t) => ({ ...t, date: TODAY_STR, pri: "Medium" }));
-const BACKLOG0 = [
-{ id: "BK001", cat: "Maintenance", title: "Service AC filters", notes: "" },
-{ id: "BK002", cat: "Entertainment", title: "Watch the documentary", notes: "" },
-];
-const TX = [["Salary", 85000, 1], ["Groceries", 12400, 0], ["Electricity", 6800, 0], ["Freelance", 15000, 1]];
-
-
 const MON3 = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const CLI_TPL = { PT: ["Dinner", "withfriends", "21:00", 120, "High"], PS: ["Shopping", "groceries", "18:00", 60, "Medium"], OT: ["ProjectTask", "officeWork", "09:00", 180, "High"], OM: ["TeamMeeting", "discussion", "10:30", 45, "High"], HC: ["DoctorCheckup", "hospital", "15:00", 30, "Medium"], FN: ["GymWorkout", "cardio", "07:00", 60, "Low"], HM: ["HomeCleaning", "livingroom", "16:00", 90, "Low"], FI: ["BillPayment", "onlineBank", "12:00", 15, "High"], MT: ["CarMaintenance", "garage", "11:00", 120, "Medium"], EN: ["MovieNight", "withfamily", "19:30", 120, "Low"] };
 const cliTemplate = (k) => { const t = CLI_TPL[k] || CLI_TPL.PT, d = new Date(); d.setDate(d.getDate() + 1); return "=" + k + t[0] + "," + t[1] + "," + String(d.getDate()).padStart(2, "0") + MON3[d.getMonth()] + String(d.getFullYear()).slice(2) + "," + t[2] + "," + t[3] + "," + t[4]; };
@@ -193,23 +177,25 @@ const SHORTCUTS = {
 };
 const expandShortcut = (raw) => (/\s$/.test(raw) ? SHORTCUTS[raw.trim().toLowerCase()] || null : null);
 const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+const readLastActive = () => { try { const value = Number(localStorage.getItem(LAST_ACTIVE_KEY)); return value > 0 ? value : Date.now(); } catch (e) { return Date.now(); } };
+const saveLastActive = (value) => { try { localStorage.setItem(LAST_ACTIVE_KEY, String(value)); } catch (e) {} };
+const readPendingMissed = () => { try { const value = JSON.parse(localStorage.getItem(MISSED_PENDING_KEY) || "[]"); return Array.isArray(value) ? value.filter((event) => event && typeof event.key === "string" && Number.isFinite(event.when)) : []; } catch (e) { return []; } };
 const DURS = [15, 30, 45, 60, 90, 120, 180];
 const PRI_BG = { High: "#EF444426", Medium: "#F59E0B26", Low: "#10B98126" };
-const makeMigrationDefaults = (today) => ({
-  extras: [...TASKS0, { id: "HC001", cat: "Health", title: "Blood pressure check", notes: "Logged 128/82", t: 540, flex: false, date: today, pri: "Medium" }],
-  backlog: BACKLOG0, done: {}, taken: {},
-  freq: Object.fromEntries(MEDS.map((medicine) => [medicine.id, medicine.id === "m4" ? [1, 1, 1, 1, 1, 0, 0] : all7])),
+const makeMigrationDefaults = (today, existing = false) => ({
+  extras: [], backlog: [], done: {}, taken: {},
+  medications: [], freq: {},
   shift: 0, consultState: {}, off: {}, compact: false, snz: {}, dis: {}, remDef: REM_DEF,
   baseCur: detectCur(), autoRead: false, restS: 22, restE: 6,
-  ledger: TX.map(([name, amount, income], index) => ({ id: "L" + index, name, amt: amount, inc: !!income, credit: false, date: today.slice(0, 7) + "-01" })),
-  budget: 80000, creditOpen: 48000, mCredit: false,
+  ledger: [], budget: 0, creditOpen: 0, mCredit: false,
   habits: [{ id: "h1", name: "Drink water", log: [] }, { id: "h2", name: "Workout", log: [] }, { id: "h3", name: "Read", log: [] }],
   goals: [{ id: "g1", name: "Buy Laptop", target: 150000, saved: 0 }],
   surplus: 0, notifOn: false, notifLog: [],
   checks: [{ id: "c1", text: "Milk", list: "Groceries", done: false }, { id: "c2", text: "Eggs", list: "Groceries", done: false }, { id: "c3", text: "Take out the trash", list: "Tasks", done: false }],
-  notifs: [], touched: [], autoIds: [], creditPaid: 0, smallText: false, emg: {}, vitals: [], savedAt: 0, autoComplete: true,
+  notifs: [], touched: [], skipped: {}, creditPaid: 0, smallText: false, emg: {}, vitals: [], savedAt: 0,
 });
-const SAVED = migrate((() => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch (e) { return {}; } })(), makeMigrationDefaults(isoOf(new Date())));
+const SAVED_RAW = (() => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || null; } catch (e) { return null; } })();
+const SAVED = migrate(SAVED_RAW, makeMigrationDefaults(isoOf(new Date()), !!SAVED_RAW));
 
 function App() {
 const [clock, setClock] = useState(new Date());
@@ -244,10 +230,11 @@ const [isOverridden, setIsOverridden] = useState(() => lsGet("zs_whover", "0") =
 const [tab, setTab] = useState("agenda");
 const [plat, setPlat] = useState(REAL || "ios");
 const [shift, setShift] = useState(SAVED.shift || 0);
-const [done, setDone] = useState(() => SAVED.done || ({ HC001: addDays(todayNow, -1) }));
-const [freq, setFreq] = useState(() => SAVED.freq || Object.fromEntries(MEDS.map((m) => [m.id, m.id === "m4" ? [1, 1, 1, 1, 1, 0, 0] : all7])));
-const [backlog, setBacklog] = useState(() => SAVED.backlog || BACKLOG0);
-const [extras, setExtras] = useState(() => SAVED.extras || [...TASKS0, { id: "HC001", cat: "Health", title: "Blood pressure check", notes: "Logged 128/82", t: 540, flex: false, date: addDays(todayNow, -1), pri: "Medium" }]);
+const [done, setDone] = useState(() => SAVED.done || {});
+const [medications, setMedications] = useState(() => migrateMedications(SAVED.medications, []));
+const [freq, setFreq] = useState(() => SAVED.freq || {});
+const [backlog, setBacklog] = useState(() => SAVED.backlog || []);
+const [extras, setExtras] = useState(() => SAVED.extras || []);
 const [cli, setCli] = useState("");
 const [aCat, setACat] = useState(null);
 const [area, setArea] = useState(null);
@@ -267,6 +254,7 @@ const [mPri, setMPri] = useState("Medium");
 const [sortPri, setSortPri] = useState(() => localStorage.getItem("zs_sortpri") !== "0"), [priSheet, setPriSheet] = useState(null);
 useEffect(() => { try { localStorage.setItem("zs_sortpri", sortPri ? "1" : "0"); } catch (e) {} }, [sortPri]);
 const [mSched, setMSched] = useState(true);
+const [mAlreadyDid, setMAlreadyDid] = useState(false);
 const [mKeys, setMKeys] = useState(false);
 const [toast, setToast] = useState("");
 const [scan, setScan] = useState(null);
@@ -278,16 +266,15 @@ const [ed, setEd] = useState(null);
 const [off, setOff] = useState(SAVED.off || {});
 const [secs, setSecs] = useState(false);
 const [remDef, setRemDef] = useState(SAVED.remDef || REM_DEF), [baseCur, setBaseCur] = useState(SAVED.baseCur || detectCur()), [autoRead, setAutoRead] = useState(!!SAVED.autoRead);
-const [notifs, setNotifs] = useState(SAVED.notifs || []), [perm, setPerm] = useState(() => ("Notification" in window ? Notification.permission : "unsupported")), [notifO, setNotifO] = useState(false), [nfTitle, setNfTitle] = useState(""), [nfDate, setNfDate] = useState(""), [nfTime, setNfTime] = useState(""), [nfTried, setNfTried] = useState(false), [cmdIn, setCmdIn] = useState(""), [cmdLog, setCmdLog] = useState([]), [testRes, setTestRes] = useState(null);
+const [notifs, setNotifs] = useState(SAVED.notifs || []), [perm, setPerm] = useState(() => ("Notification" in window ? Notification.permission : "unsupported")), [notifO, setNotifO] = useState(false), [missedList, setMissedList] = useState([]), [missedOpen, setMissedOpen] = useState(false), [triggerStatus, setTriggerStatus] = useState("checking"), [nfTitle, setNfTitle] = useState(""), [nfDate, setNfDate] = useState(""), [nfTime, setNfTime] = useState(""), [nfTried, setNfTried] = useState(false), [cmdIn, setCmdIn] = useState(""), [cmdLog, setCmdLog] = useState([]), [testRes, setTestRes] = useState(null);
 const [snack, setSnack] = useState(null), [snackSec, setSnackSec] = useState(5), [notifLog, setNotifLog] = useState(SAVED.notifLog || []), logSeen = useRef({});
 const [checks, setChecks] = useState(() => SAVED.checks || [{ id: "c1", text: "Milk", list: "Groceries", done: false }, { id: "c2", text: "Eggs", list: "Groceries", done: false }, { id: "c3", text: "Take out the trash", list: "Tasks", done: false }]);
 const [histO, setHistO] = useState(false), [histF, setHistF] = useState("y"), [chkO, setChkO] = useState(false), [chkList, setChkList] = useState("Tasks"), [chkIn, setChkIn] = useState(""), [mEndS, setMEndS] = useState("");
 useEffect(() => { if (!snack) return; setSnackSec(5); const i = setInterval(() => setSnackSec((x) => Math.max(0, x - 1)), 1000), t = setTimeout(() => setSnack(null), 5000); return () => { clearInterval(i); clearTimeout(t); }; }, [snack]);
 useEffect(() => { setMEndS(""); }, [mCode]);
-const [touched, setTouched] = useState(SAVED.touched || []), [autoIds, setAutoIds] = useState(SAVED.autoIds || []);
+const [touched, setTouched] = useState(SAVED.touched || []), [skipped, setSkipped] = useState(SAVED.skipped || {});
 const [creditPaid, setCreditPaid] = useState(SAVED.creditPaid || 0), [cpAmt, setCpAmt] = useState(""), [smallText, setSmallText] = useState(!!SAVED.smallText), [emg, setEmg] = useState(SAVED.emg || {}), [vitals, setVitals] = useState(SAVED.vitals || []), [vf, setVf] = useState({ type: "Blood pressure", val: "" });
 const [sec, setSec] = useState(() => loadSec()), [locked, setLocked] = useState(() => { const x = loadSec(); return !!(x && x.hash) || !!(SAVED.pin && SAVED.pin !== "set"); }), [unl, setUnl] = useState(""), [pinIn, setPinIn] = useState(""), [emgO, setEmgO] = useState(false), [vitO, setVitO] = useState(false), [mRepM, setMRepM] = useState(false);
-const [autoComplete, setAutoComplete] = useState(SAVED.autoComplete !== false);
 const [updateAvailable, setUpdateAvailable] = useState(false);
 const legacyPin = SAVED.pin && SAVED.pin !== "set" ? String(SAVED.pin) : "", pin = (sec && sec.hash) || legacyPin ? "set" : "", secLen = (sec && sec.len) || legacyPin.length || 4, bioOn = !!(sec && sec.mode === "bio" && sec.cred);
 useEffect(() => { document.documentElement.classList.toggle("compact-mode", smallText); }, [smallText]);
@@ -297,8 +284,8 @@ const [goals, setGoals] = useState(() => (SAVED.goals || [{ id: "g1", name: "Buy
 const [surplus, setSurplus] = useState(() => (SAVED.surplus || 0) + (SAVED.goals || []).reduce((a, g) => a + Math.max(0, g.saved - g.target), 0));
 const [notifOn, setNotifOn] = useState(!!SAVED.notifOn), [repO, setRepO] = useState(false), [hgO, setHgO] = useState(false), [rcView, setRcView] = useState(""), [mRc, setMRc] = useState(""), [hName, setHName] = useState(""), [gForm, setGForm] = useState({ name: "", target: "" }), [gAdd, setGAdd] = useState({});
 const notifSeen = useRef({});
-const [ledger, setLedger] = useState(() => SAVED.ledger || TX.map(([n, a, inc], i) => ({ id: "L" + i, name: n, amt: a, inc: !!inc, credit: false, date: todayNow.slice(0, 7) + "-01" })));
-const [budget, setBudget] = useState(SAVED.budget ?? 80000), [creditOpen, setCreditOpen] = useState(SAVED.creditOpen ?? 48000), [budEdit, setBudEdit] = useState(false), [mCredit, setMCredit] = useState(false), [txf, setTxf] = useState({ name: "", amt: "", inc: false, credit: false });
+const [ledger, setLedger] = useState(() => SAVED.ledger || []);
+const [budget, setBudget] = useState(SAVED.budget ?? 0), [creditOpen, setCreditOpen] = useState(SAVED.creditOpen ?? 0), [budEdit, setBudEdit] = useState(false), [mCredit, setMCredit] = useState(false), [txf, setTxf] = useState({ name: "", amt: "", inc: false, credit: false });
 const [mPay, setMPay] = useState("Pending"), [micHelp, setMicHelp] = useState(false), [mDur, setMDur] = useState(""), [mHeavy, setMHeavy] = useState(true), [mRep, setMRep] = useState("once"), [restS, setRestS] = useState(SAVED.restS ?? 22), [restE, setRestE] = useState(SAVED.restE ?? 6);
 const [vp, setVp] = useState(null), [mRem, setMRem] = useState("default"), [mRemC, setMRemC] = useState(""), [mAmt, setMAmt] = useState(""), [mCur, setMCur] = useState(SAVED.baseCur || detectCur()), [mRate, setMRate] = useState("");
 const [selDate, setSelDate] = useState(todayNow);
@@ -307,22 +294,25 @@ const [mMode, setMMode] = useState("form");
 const [mTried, setMTried] = useState(false);
 const [theme, setTheme] = useState(() => { try { return localStorage.getItem("zs_theme") || "dark"; } catch (e) { return "dark"; } });
 const [undo, setUndo] = useState(null), [snz, setSnz] = useState(SAVED.snz || {}), [dis, setDis] = useState(SAVED.dis || {}), [exp, setExp] = useState(false), [taken, setTaken] = useState(SAVED.taken || {});
+const [medSheet, setMedSheet] = useState(false), [medEdit, setMedEdit] = useState(null);
+const [deleteChoice, setDeleteChoice] = useState(null);
+const [medForm, setMedForm] = useState({ name: "", dose: "", meal: "Breakfast", off: "0", days: all7, total: "30", day: "0", fasting: false });
 useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("zs_theme", theme); } catch (e) {} const m = document.querySelector("meta[name=theme-color]"); if (m) m.content = theme === "dark" ? "#0D0F12" : theme === "oled" ? "#000000" : "#F4F6F9"; }, [theme]);
 const [dv, setDv] = useState(() => { try { return JSON.parse(localStorage.getItem("zs_drive")) || {}; } catch (e) { return {}; } });
 const [dOpen, setDOpen] = useState(false), [dBusy, setDBusy] = useState(false), [dErr, setDErr] = useState(""), [listen, setListen] = useState(false);
-const tok = useRef(null), snap = useRef({}), savedAt = useRef(0), first = useRef(true), recRef = useRef(null);
+const tok = useRef(null), snap = useRef({}), savedAt = useRef(0), first = useRef(true), recRef = useRef(null), missedApplied = useRef(false);
 const patchDv = (p) => setDv((v) => { const n = { ...v, ...p }; try { localStorage.setItem("zs_drive", JSON.stringify(n)); } catch (e) {} return n; });
 useEffect(() => {
 if (first.current) { first.current = false; savedAt.current = SAVED.savedAt || 0; }
 else savedAt.current = Date.now();
-const payload = { version:1, extras, backlog, done, taken, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, autoIds, creditPaid, smallText, emg, vitals, autoComplete, savedAt: savedAt.current };
+const payload = { version:4, extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, creditPaid, smallText, emg, vitals, savedAt: savedAt.current };
 snap.current = payload;
 const timer = setTimeout(() => {
 try { localStorage.setItem(LS_KEY, JSON.stringify(payload)); }
 catch (e) { flash("Storage is full. Export a backup or remove receipt/scan images"); }
 }, 500);
 return () => clearTimeout(timer);
-}, [extras, backlog, done, taken, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, autoIds, creditPaid, smallText, emg, vitals, autoComplete]);
+}, [extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, creditPaid, smallText, emg, vitals]);
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 const loadGsi = (cb, er) => loadGoogleIdentity().then(cb).catch(er);
 useEffect(() => { if (dOpen) loadGsi(); }, [dOpen]);
@@ -335,11 +325,12 @@ loadGsi(() => { try { window.google.accounts.oauth2.initTokenClient({ client_id:
 const applyData = (raw) => {
 const d = migrate(raw, makeMigrationDefaults(todayNow));
 setExtras(d.extras); setBacklog(d.backlog); setDone(d.done); setTaken(d.taken);
+setMedications(migrateMedications(d.medications, []));
 setFreq(d.freq); setShift(d.shift); setConsultState(d.consultState); setOff(d.off); setCompact(d.compact);
 setSnz(d.snz); setDis(d.dis); setRemDef(d.remDef); setBaseCur(d.baseCur); setAutoRead(d.autoRead);
-setRestS(d.restS); setRestE(d.restE); setLedger(d.ledger); setBudget(d.budget); setCreditOpen(d.creditOpen); setMCredit(d.mCredit); setAutoComplete(d.autoComplete);
+setRestS(d.restS); setRestE(d.restE); setLedger(d.ledger); setBudget(d.budget); setCreditOpen(d.creditOpen); setMCredit(d.mCredit); setSkipped(d.skipped || {});
 setHabits(d.habits); setGoals(d.goals); setSurplus(d.surplus); setNotifOn(d.notifOn); setNotifLog(d.notifLog); setChecks(d.checks);
-setNotifs(d.notifs); setTouched(d.touched); setAutoIds(d.autoIds); setCreditPaid(d.creditPaid); setSmallText(d.smallText); setEmg(d.emg); setVitals(d.vitals);
+setNotifs(d.notifs); setTouched(d.touched); setCreditPaid(d.creditPaid); setSmallText(d.smallText); setEmg(d.emg); setVitals(d.vitals);
 };
 const sync = async () => { setDBusy(true); setDErr(""); try {
 const H = { Authorization: "Bearer " + (await getToken()) }, API = "https://www.googleapis.com/", ok = (r) => { if (!r.ok) throw new Error("Google Drive error " + r.status + (r.status === 403 ? " (is the Drive API enabled?)" : "")); return r; };
@@ -353,7 +344,7 @@ const driveOff = () => { try { window.google.accounts.oauth2.revoke(tok.current.
 const connected = !!(tok.current && tok.current.exp > clock.getTime());
 const mins = dv.last ? Math.floor((clock.getTime() - dv.last) / 60000) : 0;
 const dStatus = connected ? "Connected to Google Drive \u2022 Synced " + (dv.last ? (mins < 1 ? "just now" : mins + " min ago") : "not yet") : dv.linked ? "Linked to Google Drive \u2022 Sign in again to sync" : "Not connected to Google Drive";
-useEffect(() => { if (!connected || dv.auto === false) return; const i = setTimeout(sync, 8000); return () => clearTimeout(i); }, [extras, backlog, done, taken, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, autoIds, creditPaid, smallText, emg, vitals]);
+useEffect(() => { if (!connected || dv.auto === false) return; const i = setTimeout(sync, 8000); return () => clearTimeout(i); }, [extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, creditPaid, smallText, emg, vitals]);
 const startVoice = () => { const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) { flash("Voice input isn't supported in this browser. Try Chrome or Safari."); return; } if (listen) { recRef.current && recRef.current.stop(); return; } const r = new SR(); r.lang = navigator.language || "en-US"; r.interimResults = true; r.continuous = false; r.onstart = () => setListen(true); r.onresult = (e) => { const t = Array.from(e.results).map((x) => x[0].transcript).join(" ").trim(); setMTitle((t.charAt(0).toUpperCase() + t.slice(1)).slice(0, LIM.title)); if (e.results[e.results.length - 1].isFinal) { const pv = parseVoice(t, { baseCur, today: todayNow, weekday: clock.getDay() }); setMTitle(pv.title.slice(0, LIM.title)); setMNotes(pv.notes.slice(0, LIM.notes)); setMCode(pv.code); if (pv.amt != null) { setMAmt(String(pv.amt)); setMCur(pv.cur); if (pv.cur === baseCur) setMRate(""); } if (pv.date) setMDate(pv.date); if (pv.time != null) { setMSched(true); setMHH(p2(Math.floor(pv.time / 60))); setMMM(p2(pv.time % 60)); } setVp({ heard: t, ...pv }); } }; r.onerror = (e) => { setListen(false); if (e.error === "not-allowed" || e.error === "service-not-allowed") setMicHelp(true); else flash(e.error === "no-speech" ? "I didn't hear anything. Tap Voice Add and try again." : "Didn't catch that. Please try again."); }; r.onend = () => setListen(false); recRef.current = r; try { r.start(); } catch (e) { setListen(false); } };
 useEffect(() => { if (!undo) return; const i = setTimeout(() => setUndo(null), 5000); return () => clearTimeout(i); }, [undo]);
 useEffect(() => { const i = setInterval(() => setClock(new Date()), 5000); return () => clearInterval(i); }, []);
@@ -367,13 +358,13 @@ return () => navigator.serviceWorker.removeEventListener("message", onMessage);
 const tasks = useMemo(() => [...extras].sort((a, b) => a.t - b.t), [extras]);
 const allItems = [...tasks, ...backlog];
 const anchors = useMemo(() => Object.fromEntries(MEALS.map(([n, o]) => [n, 480 + shift + o])), [shift]);
-const doses = useMemo(() => MEDS.map((m) => ({ ...m, at: anchors[m.meal] + m.off })), [anchors]);
-const todayDoses = useMemo(() => doses.filter((m) => freq[m.id][(new Date(selDate + "T00:00:00").getDay() + 6) % 7]), [doses, freq, selDate]);
+const doses = useMemo(() => medications.map((m) => ({ ...m, at: anchors[m.meal] + m.off })), [medications, anchors]);
+const todayDoses = useMemo(() => doses.filter((m) => (freq[m.id] || m.days)[(new Date(selDate + "T00:00:00").getDay() + 6) % 7]), [doses, freq, selDate]);
 const mealCards = useMemo(() => MEALS.map(([n]) => ({ n, items: todayDoses.filter((d) => d.meal === n) })).filter((x) => x.items.length), [todayDoses]);
 const todayTasks = useMemo(() => tasks.filter((t) => t.date === selDate && !off[t.cat]).sort(sortPri ? byPriority : (a, b) => a.t - b.t), [tasks, off, selDate, sortPri]);
 const vBacklog = useMemo(() => backlog.filter((b) => !off[b.cat]), [backlog, off]);
-const secCats = CATS.map((c) => [c, allItems.filter((t) => t.cat === c).length + (c === "Health" ? MEDS.length : 0)]).filter((x) => x[1]);
-const agendaCats = useMemo(() => CATS.map((c) => [c, todayTasks.filter((t) => t.cat === c && !done[t.id]).length, todayTasks.filter((t) => t.cat === c).length]).filter((x) => x[2]), [todayTasks, done]);
+const secCats = CATS.map((c) => [c, allItems.filter((t) => t.cat === c).length + (c === "Health" ? medications.length : 0)]).filter((x) => x[1]);
+const agendaCats = useMemo(() => CATS.map((c) => [c, todayTasks.filter((t) => t.cat === c && !done[t.id] && !skipped[t.id]).length, todayTasks.filter((t) => t.cat === c).length]).filter((x) => x[2]), [todayTasks, done, skipped]);
 const selCat = agendaCats.some((x) => x[0] === aCat) ? aCat : null;
 const shown = todayTasks.filter((t) => !selCat || t.cat === selCat);
 const agendaDates = [...new Set(shown.map((t) => t.date))].sort();
@@ -390,13 +381,14 @@ const preview = parse(cli, allItems);
 
 const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2600); };
 const toMin = (s) => { const m = s && s.match(/^(\d{1,2}):(\d{2})$/); if (!m) return null; const h = +m[1], n = +m[2]; return h < 24 && n < 60 ? h * 60 + n : null; };
-const create = ({ code, title, notes = "", date, time, pri, extra = {} }) => {
+const create = ({ code, title, notes = "", date, time, pri, extra = {}, completed = false }) => {
 const cat = CODES[code];
 const p = pri ? pri[0].toUpperCase() + pri.slice(1).toLowerCase() : "Medium";
 if (time != null) {
 const id = nextId(code, allItems);
 setExtras((e) => [...e, { id, cat, title, notes, t: time, flex: false, date: date || selDate, pri: p, ...extra }]);
-flash(id + " scheduled" + ((date || selDate) !== todayNow ? " on " + (date || selDate) : " today") + " at " + fmt(time));
+if (completed) setDone((d) => ({ ...d, [id]: date || selDate }));
+flash(completed ? id + " logged as completed" : id + " scheduled" + ((date || selDate) !== todayNow ? " on " + (date || selDate) : " today") + " at " + fmt(time));
 } else {
 const id = nextId("BK", allItems);
 setBacklog((b) => [...b, { id, cat, title, notes: notes || (date ? "Due " + date : ""), pri: p, ...extra }]);
@@ -412,14 +404,41 @@ while (used.has(t)) t += 30;
 setExtras((e) => [...e, { ...item, t, flex: true, date: selDate, pri: item.pri || "Medium" }]);
 setBacklog((b) => b.filter((x) => x.id !== item.id));
 };
-const nowD = new Date();
 const isLocked = (id) => !!done[id] && done[id] !== todayNow;
 const toggleDone = (t) => {
-setTouched((x) => (x.includes(t.id) ? x : [...x, t.id])); setAutoIds((a) => a.filter((i) => i !== t.id));
-if (done[t.id]) { if (isLocked(t.id)) { flash("Locked: completed on " + isoToFmt(done[t.id], "DMY") + ". Past records can't be changed."); return; } setDone((d) => { const n = { ...d }; delete n[t.id]; return n; }); setUndo(null); return; }
-setDone((d) => ({ ...d, [t.id]: todayNow })); setUndo({ id: t.id, title: t.title, k: Date.now() });
+setTouched((x) => (x.includes(t.id) ? x : [...x, t.id]));
+if (done[t.id]) {
+  if (isLocked(t.id) && !confirm("Unlock this past completed item and correct it?")) return;
+  setDone((d) => { const n = { ...d }; delete n[t.id]; return n; });
+  setSkipped((s) => { const n = { ...s }; delete n[t.id]; return n; });
+  setUndo(null);
+  return;
+}
+setSkipped((s) => { const n = { ...s }; delete n[t.id]; return n; });
+setDone((d) => ({ ...d, [t.id]: todayNow }));
+setUndo({ id: t.id, title: t.title, k: Date.now() });
 };
 const undoDone = () => { setDone((d) => { const n = { ...d }; delete n[undo.id]; return n; }); setUndo(null); };
+const completeTask = (task) => {
+  if (isLocked(task.id) && !confirm("Unlock this past completed item and mark it completed again?")) return;
+  setSkipped((s) => { const n = { ...s }; delete n[task.id]; return n; });
+  setDone((d) => ({ ...d, [task.id]: todayNow }));
+  setUndo({ id: task.id, title: task.title, k: Date.now() });
+};
+const skipTask = (task) => {
+  if (isLocked(task.id) && !confirm("Unlock this past completed item and mark it skipped?")) return;
+  setDone((d) => { const n = { ...d }; delete n[task.id]; return n; });
+  setSkipped((s) => ({ ...s, [task.id]: todayNow }));
+  startSnack("Skipped " + task.title, () => setSkipped((s) => { const n = { ...s }; delete n[task.id]; return n; }));
+};
+const carryTaskToToday = (task) => {
+  if (isLocked(task.id) && !confirm("Unlock this past completed item and carry it to today?")) return;
+  setExtras((items) => items.map((item) => item.id === task.id ? { ...item, date: todayNow } : item));
+  setDone((d) => { const n = { ...d }; delete n[task.id]; return n; });
+  setSkipped((s) => { const n = { ...s }; delete n[task.id]; return n; });
+  setTouched((x) => x.filter((id) => id !== task.id));
+  flash("Carried over to " + isoToFmt(todayNow, "DMY"));
+};
 const nowMin = clock.getHours() * 60 + clock.getMinutes();
 const grpOf = (c) => (c === "Fitness" ? "Health" : REM_DEF[c] != null ? c : c === "Official" ? "Official" : "Personal");
 const remOf = (t) => (t.rem != null ? t.rem : remDef[grpOf(t.cat)] || 30);
@@ -427,13 +446,15 @@ const remLabel = (m) => (m % 10080 === 0 ? m / 10080 + " week" + (m > 10080 ? "s
 const inRest = (m) => (restS > restE ? m >= restS * 60 || m < restE * 60 : m >= restS * 60 && m < restE * 60);
 const homeClashes = (date, time, selfId) => { const o = tasks.filter((t) => t.cat === "Home" && t.id !== selfId && t.date === date && t.t != null && Math.abs(t.t - time) < 30), r = o.map((t) => "Overlaps with \u201c" + t.title + "\u201d at " + fmt(t.t)); if (inRest(time)) r.push("Falls within your rest period (" + p2(restS) + ":00\u2013" + p2(restE) + ":00)"); return r; };
 const mTime = +mHH * 60 + +mMM, mHomeWarn = mCode === "HM" && mSched ? homeClashes(mDate, mTime, null) : [];
+const isPastSchedule = (date, time) => date < todayNow || (date === todayNow && time <= nowMin);
+const mPastWarning = mSched && !mAlreadyDid && isPastSchedule(mDate, mTime);
 const choreSug = /water|dish|bed|trash|garbage/i.test(mTitle) ? "daily" : "weekly";
 const hhmmToMin = (str) => { const [h, mi] = String(str).split(":"); return +h * 60 + +mi; };
 const defDur = 30, durEff = mEndS ? hhmmToMin(mEndS) - mTime : +mDur || defDur, endEff = mTime + durEff;
 const dfmt = "DMY", tstep = 15; // single global date format (DD/MM/YYYY) and fixed 15-minute step
 useEffect(() => { setMDateS(isoToFmt(mDate, dfmt)); }, [mDate, dfmt]);
 useEffect(() => { const m = +mMM; if (m % tstep) { const up = Math.ceil(m / tstep) * tstep; if (up >= 60) { setMMM("00"); setMHH(p2((+mHH + 1) % 24)); } else setMMM(p2(up)); } }, [tstep, dfmt]);
-useEffect(() => { if (!draftInit.current) { draftInit.current = true; try { const d = JSON.parse(localStorage.getItem("zs_draft") || "null"); if (d && d.mDate >= todayNow) { setMDate(d.mDate); setMHH(d.mHH); setMMM(d.mMM); setMDur(d.mDur || ""); setMEndS(d.mEndS || ""); } } catch (e) {} return; } const t = setTimeout(() => { try { localStorage.setItem("zs_draft", JSON.stringify({ mDate, mHH, mMM, mDur, mEndS })); setBadge(true); setTimeout(() => setBadge(false), 2000); } catch (e) {} }, 400); return () => clearTimeout(t); }, [mDate, mHH, mMM, mDur, mEndS, todayNow]);
+useEffect(() => { if (!draftInit.current) { draftInit.current = true; try { const d = JSON.parse(localStorage.getItem("zs_draft") || "null"); if (d && d.mDate) { setMDate(d.mDate); setMHH(d.mHH); setMMM(d.mMM); setMDur(d.mDur || ""); setMEndS(d.mEndS || ""); } } catch (e) {} return; } const t = setTimeout(() => { try { localStorage.setItem("zs_draft", JSON.stringify({ mDate, mHH, mMM, mDur, mEndS })); setBadge(true); setTimeout(() => setBadge(false), 2000); } catch (e) {} }, 400); return () => clearTimeout(t); }, [mDate, mHH, mMM, mDur, mEndS, todayNow]);
 const minOpts = (cur) => [...new Set([...Array.from({ length: 60 / tstep }, (_, i) => p2(i * tstep)), cur])].sort();
 const dfErr = parseDateS(mDateS, "DMY") ? "" : mDateS.length < 10 ? "Enter the date as DD/MM/YYYY" : "That date doesn't exist. Use DD/MM/YYYY";
 useEffect(() => { if (notifO && "Notification" in window) setPerm(Notification.permission); }, [notifO]);
@@ -456,7 +477,7 @@ const pickRecent = (title) => { const it = [...extras].reverse().find((t) => t.t
 const completeDate = () => { const d = mDateS.replace(/\D/g, ""), now = new Date(), Y = now.getFullYear(), M = p2(now.getMonth() + 1); let out = null; if (dfmt === "DMY") { if (d.length === 2) out = d + "/" + M + "/" + Y; else if (d.length === 4) out = d.slice(0, 2) + "/" + d.slice(2) + "/" + Y; } else if (d.length === 2) out = Y + "/" + M + "/" + d; else if (d.length === 4 && !d.startsWith("20")) out = Y + "/" + d.slice(0, 2) + "/" + d.slice(2); if (out) { setMDateS(out); const iso = parseDateS(out, dfmt); if (iso) setMDate(iso); } };
 const fillCli = (k, ref) => { setCli(cliTemplate(k)); setTimeout(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(1 + k.length, 1 + k.length + (CLI_TPL[k] || CLI_TPL.PT)[0].length); } }, 0); };
 const PRI_COL = { High: C.red, Medium: C.am, Low: C.em };
-const openPri = (t) => { if (isLocked(t.id)) { flash("Locked: completed on " + isoToFmt(done[t.id], "DMY") + ". Past records can't be changed."); return; } setPriSheet(t.id); };
+const openPri = (t) => { if (isLocked(t.id) && !confirm("Unlock this past completed item and change its priority?")) return; setDone((d) => isLocked(t.id) ? (() => { const n = { ...d }; delete n[t.id]; return n; })() : d); setPriSheet(t.id); };
 const setPri = (id, p) => { const f = (x) => (x.id === id ? { ...x, pri: p } : x); setExtras((e) => e.map(f)); setBacklog((b) => b.map(f)); setPriSheet(null); flash("Priority set to " + p + (sortPri ? " \u00b7 list re-sorted" : "")); };
 const priBadge = (t) => { const p = t.pri || "Medium"; return <span role="button" tabIndex={0} aria-label={"Priority " + p + ". Tap to change"} onClick={(e) => { e.stopPropagation(); openPri(t); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openPri(t); } }} className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ml-1.5 cursor-pointer align-middle" style={{ background: PRI_BG[p], color: PRI_COL[p] }}><span className="w-1.5 h-1.5 rounded-full" style={{ background: PRI_COL[p] }} />{p} {"\u25be"}</span>; };
 const hasEnd = mSched;
@@ -477,18 +498,96 @@ const credUsed = Math.max(0, creditOpen + fRows.filter((r) => !r.inc && r.credit
 const bPct = budget > 0 ? Math.min(100, Math.round((totExp / budget) * 100)) : 0, cPct = Math.min(100, Math.round((credUsed / CREDIT_LIMIT) * 100));
 const addTx = () => { if (!txf.name.trim() || !(+txf.amt > 0)) { flash("Enter a name and an amount"); return; } setLedger((l) => [...l, { id: "L" + Date.now(), name: txf.name.trim(), amt: +txf.amt, inc: txf.inc, credit: !txf.inc && txf.credit, date: todayNow }]); setTxf({ name: "", amt: "", inc: false, credit: false }); flash("Added to Finance overview"); };
 const startSnack = (text, fn) => setSnack({ text, fn, k: Date.now() });
-useEffect(() => { if (!autoComplete) return; const nowMs = clock.getTime(), due = tasks.filter((t) => t.t != null && t.date && t.cat !== "Finance" && t.cat !== "Health" && !done[t.id] && !touched.includes(t.id) && new Date(t.date + "T00:00:00").getTime() + (t.t + (t.dur || 30)) * 60000 <= nowMs); if (!due.length) return; setDone((d) => { const n = { ...d }; due.forEach((t) => { if (!n[t.id]) n[t.id] = t.date < todayNow ? t.date : todayNow; }); return n; }); setAutoIds((a) => [...new Set([...a, ...due.map((t) => t.id)])]); startSnack(due.length === 1 ? "\u201c" + due[0].title + "\u201d auto-completed" : due.length + " tasks auto-completed", () => { setDone((d) => { const n = { ...d }; due.forEach((t) => delete n[t.id]); return n; }); setTouched((x) => [...new Set([...x, ...due.map((t) => t.id)])]); setAutoIds((a) => a.filter((id) => !due.some((t) => t.id === id))); }); }, [clock.getHours(), clock.getMinutes(), tasks, done, touched, autoComplete, todayNow]);
+const deleteTaskItems = (item, scope = "one") => {
+  const all = [...extras, ...backlog];
+  const targets = taskSeriesTargets(all, item, scope);
+  if (!targets.length) return;
+  const scheduled = extras.filter((task) => targets.some((target) => target.id === task.id));
+  const unassigned = backlog.filter((task) => targets.some((target) => target.id === task.id));
+  const ids = targets.map((target) => target.id);
+  const removedDone = {};
+  ids.forEach((id) => { if (done[id]) removedDone[id] = done[id]; });
+  const removedSkipped = {};
+  ids.forEach((id) => { if (skipped[id]) removedSkipped[id] = skipped[id]; });
+  setExtras((items) => removeTaskTargets(items, targets));
+  setBacklog((items) => removeTaskTargets(items, targets));
+  setDone((records) => {
+    const next = { ...records };
+    ids.forEach((id) => delete next[id]);
+    return next;
+  });
+  setSkipped((records) => {
+    const next = { ...records };
+    ids.forEach((id) => delete next[id]);
+    return next;
+  });
+  setTouched((items) => items.filter((id) => !ids.includes(id)));
+  setEd(null);
+  setDeleteChoice(null);
+  startSnack(
+    targets.length === 1 ? "Deleted " + item.title : "Deleted " + targets.length + " occurrences",
+    () => {
+      setExtras((items) => [...items, ...scheduled.filter((task) => !items.some((existing) => existing.id === task.id))]);
+      setBacklog((items) => [...items, ...unassigned.filter((task) => !items.some((existing) => existing.id === task.id))]);
+      setDone((records) => ({ ...records, ...removedDone }));
+      setSkipped((records) => ({ ...records, ...removedSkipped }));
+    },
+  );
+};
+const openDeleteChoice = (item) => {
+  if (!item) return;
+  if (isLocked(item.id) && !confirm("Delete this completed past item? This removes its completed record too.")) return;
+  setEd(null);
+  if (item.seriesId) setDeleteChoice(item);
+  else deleteTaskItems(item, "one");
+};
 const addCheck = () => { if (!chkIn.trim()) return; setChecks((c) => [...c, { id: "c" + Date.now(), text: chkIn.trim().slice(0, 40), list: chkList, done: false }]); setChkIn(""); };
 const toggleCheck = (it) => { setChecks((c) => c.map((x) => (x.id === it.id ? { ...x, done: !x.done } : x))); if (!it.done) startSnack("\u201c" + it.text + "\u201d completed", () => setChecks((c) => c.map((x) => (x.id === it.id ? { ...x, done: false } : x)))); };
 const delCheck = (it) => { setChecks((c) => c.filter((x) => x.id !== it.id)); startSnack("Deleted \u201c" + it.text + "\u201d", () => setChecks((c) => [...c, it])); };
 const delHist = (items) => { if (!items.length) return; const tI = items.filter((i) => i.kind === "task").map((i) => i.id), nI = items.filter((i) => i.kind === "alert").map((i) => i.id), sT = extras.filter((t) => tI.includes(t.id)), sN = notifLog.filter((n) => nI.includes(n.id)), sD = {}; tI.forEach((id) => { if (done[id]) sD[id] = done[id]; }); setExtras((e) => e.filter((t) => !tI.includes(t.id))); setNotifLog((l) => l.filter((n) => !nI.includes(n.id))); setDone((d) => { const n = { ...d }; tI.forEach((id) => delete n[id]); return n; }); startSnack(items.length === 1 ? "Deleted \u201c" + items[0].text + "\u201d" : "Deleted " + items.length + " items", () => { setExtras((e) => [...e, ...sT]); setNotifLog((l) => [...l, ...sN]); setDone((d) => ({ ...d, ...sD })); }); };
 const payCredit = () => { const v = +cpAmt; if (!(v > 0)) { flash("Enter a payment amount"); return; } if (v > credUsed) { flash("Payment is more than the credit balance"); return; } setCreditPaid((x) => x + v); setCpAmt(""); flash("Credit payment recorded"); };
 const getRate = () => { fetch("https://open.er-api.com/v6/latest/" + mCur).then((r) => r.json()).then((d) => { const v = d.rates && d.rates[baseCur]; if (v) { setMRate(String(+v.toFixed(4))); flash("Live rate loaded"); } else flash("Rate not available. Enter it manually."); }).catch(() => flash("You're offline. Enter the rate manually.")); };
-const adh = doses.map((m) => { let exp = 0, tk = 0; for (let k = 0; k < 7; k++) { const d = addDays(todayNow, -k), w = (new Date(d + "T00:00:00").getDay() + 6) % 7; if (freq[m.id][w]) { exp++; if (taken[m.id + "|" + d]) tk++; } } return { id: m.id, name: m.name, exp, taken: tk, pct: exp ? Math.round((tk / exp) * 100) : 0, refill: m.total - m.day <= 3 }; });
+const adh = doses.map((m) => { let exp = 0, tk = 0; const schedule = freq[m.id] || m.days; for (let k = 0; k < 7; k++) { const d = addDays(todayNow, -k), w = (new Date(d + "T00:00:00").getDay() + 6) % 7; if (schedule[w]) { exp++; if (taken[m.id + "|" + d]) tk++; } } return { id: m.id, name: m.name, exp, taken: tk, pct: exp ? Math.round((tk / exp) * 100) : 0, refill: medicationRefillNeeded(m) }; });
+const emptyMedForm = () => ({ name: "", dose: "", meal: "Breakfast", off: "0", days: [...all7], total: "30", day: "0", fasting: false });
+const openMedForm = (medicine = null) => {
+  setMedEdit(medicine ? medicine.id : null);
+  setMedForm(medicine ? { name: medicine.name, dose: medicine.dose, meal: medicine.meal, off: String(medicine.off), days: [...(freq[medicine.id] || medicine.days)], total: String(medicine.total), day: String(medicine.day), fasting: !!medicine.fasting } : emptyMedForm());
+  setMedSheet(true);
+};
+const saveMedication = () => {
+  if (!medForm.name.trim()) { flash("Medication name is required"); return; }
+  const total = Math.max(0, Math.floor(+medForm.total || 0));
+  const day = Math.min(total, Math.max(0, Math.floor(+medForm.day || 0)));
+  const medicine = {
+    id: medEdit || "med-" + Date.now().toString(36),
+    name: medForm.name.trim().slice(0, 60),
+    dose: medForm.dose.trim().slice(0, 30),
+    meal: medForm.meal,
+    off: Number.isFinite(+medForm.off) ? Math.floor(+medForm.off) : 0,
+    days: medForm.days.map((value) => value ? 1 : 0),
+    total,
+    day,
+    fasting: !!medForm.fasting,
+  };
+  if (medEdit) setMedications((items) => items.map((item) => item.id === medEdit ? medicine : item));
+  else setMedications((items) => [...items, medicine]);
+  setFreq((schedule) => ({ ...schedule, [medicine.id]: medicine.days }));
+  setMedSheet(false); setMedEdit(null); setMedForm(emptyMedForm());
+  flash(medEdit ? "Medication updated" : "Medication added");
+};
+const deleteMedication = (medicine) => {
+  setMedications((items) => items.filter((item) => item.id !== medicine.id));
+  setFreq((schedule) => { const next = { ...schedule }; delete next[medicine.id]; return next; });
+  setTaken((records) => { const next = { ...records }; Object.keys(next).forEach((key) => { if (key.startsWith(medicine.id + "|")) delete next[key]; }); return next; });
+  startSnack("Deleted " + medicine.name, () => {
+    setMedications((items) => [...items, medicine]);
+    setFreq((schedule) => ({ ...schedule, [medicine.id]: medicine.days }));
+  });
+};
 const shareToday = () => { const L = todayTasks.map((t) => (t.t != null ? fmt(t.t) + " " : "") + t.title + (done[t.id] ? " \u2713" : "")); window.open("https://wa.me/?text=" + encodeURIComponent("ZenSchedule \u00b7 " + selDate + "\n" + (L.join("\n") || "No tasks")), "_blank"); };
 const backupJson = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([localStorage.getItem(LS_KEY) || "{}"], { type: "application/json" })); a.download = "zenschedule-backup-" + todayNow + ".json"; document.body.appendChild(a); a.click(); a.remove(); };
 const restoreJson = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return; f.text().then((tx) => { const o = JSON.parse(tx); if (!o || typeof o !== "object") throw 0; const d = migrate(o, makeMigrationDefaults(todayNow)); applyData(d); localStorage.setItem(LS_KEY, JSON.stringify(d)); flash("Backup restored"); }).catch(() => flash("That isn't a valid ZenSchedule backup")); };
-const clearAll = () => { if (confirm("Delete ALL ZenSchedule data on this device? This can't be undone.")) { localStorage.removeItem(LS_KEY); location.reload(); } };
+const clearAll = () => { if (confirm("Delete ALL ZenSchedule data on this device? This can't be undone.")) { localStorage.removeItem(LS_KEY); localStorage.removeItem(LAST_ACTIVE_KEY); localStorage.removeItem(MISSED_PENDING_KEY); location.reload(); } };
 const toggleHabit = (id) => setHabits((hs) => hs.map((h) => (h.id === id ? { ...h, log: h.log.includes(todayNow) ? h.log.filter((d) => d !== todayNow) : [...h.log, todayNow] } : h)));
 const addHabit = () => { if (!hName.trim()) return; setHabits((h) => [...h, { id: "h" + Date.now(), name: hName.trim().slice(0, 30), log: [] }]); setHName(""); };
 const addGoal = () => { if (!gForm.name.trim() || !(+gForm.target > 0)) { flash("Enter a goal name and target amount"); return; } const target = +gForm.target, take = Math.min(surplus, target); setGoals((g) => [...g, { id: "g" + Date.now(), name: gForm.name.trim().slice(0, 30), target, saved: take }]); if (take > 0) { setSurplus((x) => x - take); flash(fm(take) + " allocated from Unallocated Surplus"); } setGForm({ name: "", target: "" }); };
@@ -504,15 +603,174 @@ const fmtAmt = (t) => (t.cur || baseCur) + " " + t.amt.toLocaleString() + (t.cur
 const isTS = (t) => t.cat === "Health" || /med|pill|vitamin|breakfast|lunch|dinner|meal/i.test(t.title);
 const dueNow = (t) => t.date === todayNow && !done[t.id] && nowMin >= t.t - 15 && nowMin <= t.t + 60;
 const clash = {}; todayTasks.forEach((t) => { clash[t.t] = (clash[t.t] || 0) + 1; });
-const dTot = todayTasks.length, dDone = todayTasks.filter((t) => done[t.id]).length, dPct = dTot ? Math.round((dDone / dTot) * 100) : 0;
-const BADGES = (t) => <>{isLocked(t.id) && <span className="text-[10px] ml-1.5" style={{ color: C.t3 }}>{"\ud83d\udd12"} Locked</span>}{clash[t.t] > 1 && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.am }}>{"\u26a0"} Time conflict</span>}{autoIds.includes(t.id) && done[t.id] && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.em }}>{"\u26a1"} Auto-completed</span>}{t.dur > 0 && t.t != null && <span className="text-[10px] ml-1.5" style={{ color: C.t2 }}>{"\u2192"} {fmt(t.t + t.dur)}</span>}{t.cat === "Home" && t.t != null && homeClashes(t.date, t.t, t.id).length > 0 && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.am }}>{"\u26a0"} Home clash</span>}{t.amt != null && <span className="text-[10px] ml-1.5 font-semibold" style={{ color: C.em }}>{fmtAmt(t)}</span>}{isTS(t) && <span className={"ml-1.5 inline-block align-middle" + (dueNow(t) ? " zs-ring" : "")}><Bell size={11} color={dueNow(t) ? C.red : C.am} /></span>}</>;
+const dCounts = taskStatusCounts(todayTasks, done, skipped, { today: todayNow, nowMin });
+const dDone = dCounts.done, dSkipped = dCounts.skipped, dOverdue = dCounts.overdue;
+const dTot = dCounts.done + dCounts.skipped + dCounts.denominator;
+const dPct = dCounts.done + dCounts.denominator ? Math.round((dCounts.done / (dCounts.done + dCounts.denominator)) * 100) : 0;
+const statusOf = (t) => taskStatus(t, done, skipped, { today: todayNow, nowMin });
+const BADGES = (t) => { const status = statusOf(t); return <>{isLocked(t.id) && <span className="text-[10px] ml-1.5" style={{ color: C.t3 }}>{"\ud83d\udd12"} Locked</span>}{status === "Overdue" && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.red }}>Overdue</span>}{status === "Skipped" && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.t3 }}>Skipped</span>}{clash[t.t] > 1 && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.am }}>{"\u26a0"} Time conflict</span>}{t.dur > 0 && t.t != null && <span className="text-[10px] ml-1.5" style={{ color: C.t2 }}>{"\u2192"} {fmt(t.t + t.dur)}</span>}{t.cat === "Home" && t.t != null && homeClashes(t.date, t.t, t.id).length > 0 && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.am }}>{"\u26a0"} Home clash</span>}{t.amt != null && <span className="text-[10px] ml-1.5 font-semibold" style={{ color: C.em }}>{fmtAmt(t)}</span>}{isTS(t) && <span className={"ml-1.5 inline-block align-middle" + (dueNow(t) ? " zs-ring" : "")}><Bell size={11} color={dueNow(t) ? C.red : C.am} /></span>}</>; };
 const wd = (clock.getDay() + 6) % 7;
-const alarm = [...tasks.filter((t) => t.t != null && t.date && !done[t.id] && !off[t.cat]).map((t) => ({ key: t.id + todayNow, title: t.title, notes: t.notes || "", at: t.t, mins: (new Date(t.date + "T00:00:00").getTime() + t.t * 60000 - clock.getTime()) / 60000, lead: remOf(t), kind: isTS(t) ? "Reminder" : "Task" })), ...notifs.map((n) => ({ key: n.id + n.date, title: n.title, notes: "", at: n.t, mins: (new Date(n.date + "T00:00:00").getTime() + n.t * 60000 - clock.getTime()) / 60000, lead: 0, kind: "Notification" })), ...(off.Health ? [] : doses.filter((m) => freq[m.id][wd] && !taken[m.id + "|" + todayNow]).map((m) => ({ key: m.id + todayNow, title: m.name + " " + m.dose, notes: m.meal, at: m.at, mins: m.at - nowMin, lead: 30, kind: "Medication" })))].find((a) => a.mins <= a.lead && a.mins >= -60 && !(snz[a.key] > nowMin) && !dis[a.key]);
+const alarm = [...tasks.filter((t) => t.t != null && t.date && !done[t.id] && !skipped[t.id] && !off[t.cat]).map((t) => ({ key: t.id + todayNow, title: t.title, notes: t.notes || "", at: t.t, mins: (new Date(t.date + "T00:00:00").getTime() + t.t * 60000 - clock.getTime()) / 60000, lead: remOf(t), kind: isTS(t) ? "Reminder" : "Task" })), ...notifs.map((n) => ({ key: n.id + n.date, title: n.title, notes: "", at: n.t, mins: (new Date(n.date + "T00:00:00").getTime() + n.t * 60000 - clock.getTime()) / 60000, lead: 0, kind: "Notification" })), ...(off.Health ? [] : doses.filter((m) => (freq[m.id] || m.days)[wd] && !taken[m.id + "|" + todayNow]).map((m) => ({ key: m.id + todayNow, title: m.name + " " + m.dose, notes: m.meal, at: m.at, mins: m.at - nowMin, lead: 30, kind: "Medication" })))].find((a) => a.mins <= a.lead && a.mins >= -60 && !(snz[a.key] > nowMin) && !dis[a.key]);
+const buildReminderEvents = useMemo(() => (after, through) => {
+  const events = [];
+  const addEvent = (key, title, kind, body, date, minutes) => {
+    const whenDate = new Date(date + "T00:00:00");
+    whenDate.setMinutes(minutes);
+    const when = whenDate.getTime();
+    if (when > after && when <= through) {
+      events.push({
+        key, title, kind, body, when,
+        date: isoOf(whenDate),
+        minutes: whenDate.getHours() * 60 + whenDate.getMinutes(),
+      });
+    }
+  };
+  tasks.forEach((task) => {
+    if (task.t == null || !task.date || done[task.id] || skipped[task.id] || off[task.cat]) return;
+    const lead = task.rem != null ? task.rem : remDef[task.cat === "Fitness" ? "Health" : task.cat] || 30;
+    addEvent(task.id + todayNow, task.title, task.cat === "Health" || /med|pill|vitamin|breakfast|lunch|dinner|meal/i.test(task.title) ? "Reminder" : "Task", task.notes, task.date, task.t - lead);
+  });
+  notifs.forEach((notification) =>
+    addEvent(notification.id + notification.date, notification.title, "Notification", "", notification.date, notification.t));
+
+  if (!off.Health) {
+    const day = new Date(after);
+    day.setHours(0, 0, 0, 0);
+    const lastDay = new Date(through);
+    lastDay.setHours(0, 0, 0, 0);
+    for (; day <= lastDay; day.setDate(day.getDate() + 1)) {
+      const date = isoOf(day);
+      const weekday = (day.getDay() + 6) % 7;
+      doses.forEach((medication) => {
+        if (!(freq[medication.id] || medication.days)[weekday] || taken[medication.id + "|" + date]) return;
+        addEvent(medication.id + date, medication.name + " " + medication.dose, "Medication", medication.meal, date, medication.at - 30);
+      });
+    }
+  }
+  return events;
+}, [tasks, notifs, done, skipped, off, remDef, doses, freq, taken, todayNow]);
+useEffect(() => {
+  if (missedApplied.current) return;
+  missedApplied.current = true;
+  if (pageMissedReminders === null) {
+    const through = Date.now();
+    const after = readLastActive();
+    const queued = readPendingMissed();
+    const found = missedRemindersBetween(
+      buildReminderEvents(after, through),
+      after,
+      through,
+      new Set(notifLog.map((entry) => entry.key).filter(Boolean)),
+    );
+    pageMissedReminders = [...queued, ...found].filter((event, index, events) =>
+      events.findIndex((candidate) => candidate.key === event.key) === index);
+    if (pageMissedReminders.length) {
+      const missedRows = pageMissedReminders.map((event) => ({
+        id: "missed-" + event.key, key: event.key, d: event.date, title: event.title,
+        kind: event.kind, at: fmt(event.minutes), missed: true,
+      }));
+      try {
+        const saved = JSON.parse(localStorage.getItem(LS_KEY) || "{}");
+        const entries = Array.isArray(saved.notifLog) ? saved.notifLog : [];
+        const known = new Set(entries.map((entry) => entry.key).filter(Boolean));
+        localStorage.setItem(MISSED_PENDING_KEY, JSON.stringify(pageMissedReminders));
+        localStorage.setItem(LS_KEY, JSON.stringify({
+          ...saved,
+          notifLog: [...entries, ...missedRows.filter((entry) => !known.has(entry.key))].slice(-100),
+        }));
+      } catch (error) {
+        flash("Missed reminders could not be saved: " + (error.message || "storage unavailable"));
+      }
+    }
+    saveLastActive(through);
+  }
+  if (!pageMissedReminders.length) return;
+  setMissedList(pageMissedReminders);
+  setMissedOpen(true);
+  pageMissedReminders.forEach((event) => { logSeen.current[event.key] = 1; });
+  setNotifLog((entries) => {
+    const known = new Set(entries.map((entry) => entry.key).filter(Boolean));
+    const newEntries = pageMissedReminders.filter((event) => !known.has(event.key)).map((event) => ({
+      id: "missed-" + event.key, key: event.key, d: event.date, title: event.title,
+      kind: event.kind, at: fmt(event.minutes), missed: true,
+    }));
+    return [...entries, ...newEntries].slice(-100);
+  });
+}, [buildReminderEvents, notifLog]);
+useEffect(() => {
+  const markActive = () => {
+    if (document.hidden) return;
+    saveLastActive(Date.now());
+  };
+  const onPageHide = () => saveLastActive(Date.now());
+  const interval = setInterval(markActive, 60000);
+  document.addEventListener("visibilitychange", markActive);
+  window.addEventListener("pagehide", onPageHide);
+  return () => {
+    clearInterval(interval);
+    document.removeEventListener("visibilitychange", markActive);
+    window.removeEventListener("pagehide", onPageHide);
+  };
+}, []);
+useEffect(() => {
+  let cancelled = false;
+  const syncTriggers = async () => {
+    if (!("serviceWorker" in navigator)) {
+      setTriggerStatus("Service workers are unavailable in this browser.");
+      return;
+    }
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration) {
+        if (!cancelled) setTriggerStatus("No active service worker; reminders will be checked when the app opens.");
+        return;
+      }
+      const supported = typeof window.TimestampTrigger === "function" &&
+        typeof registration.showNotification === "function" &&
+        typeof registration.getNotifications === "function";
+      if (!supported) {
+        setTriggerStatus("This browser does not support Notification Triggers.");
+        return;
+      }
+      if (!("Notification" in window)) {
+        setTriggerStatus("Browser notifications are unavailable.");
+        return;
+      }
+      if (!notifOn || Notification.permission !== "granted") {
+        await syncNotificationTriggers(registration, [], window.TimestampTrigger);
+        setTriggerStatus("Enable browser notifications to use scheduled triggers.");
+        return;
+      }
+      const now = Date.now();
+      const result = await syncNotificationTriggers(
+        registration,
+        buildReminderEvents(now, now + 30 * 24 * 60 * 60 * 1000),
+        window.TimestampTrigger,
+        now,
+      );
+      if (!cancelled) setTriggerStatus(`${result.scheduled} reminder triggers queued by this browser.`);
+    } catch (error) {
+      if (!cancelled) setTriggerStatus(`Trigger scheduling failed: ${error.message || "unknown error"}. In-app and next-open reminders remain available.`);
+    }
+  };
+  syncTriggers();
+  navigator.serviceWorker?.addEventListener("controllerchange", syncTriggers);
+  return () => {
+    cancelled = true;
+    navigator.serviceWorker?.removeEventListener("controllerchange", syncTriggers);
+  };
+}, [buildReminderEvents, notifOn, perm]);
 useEffect(() => { if (alarm && autoRead) speak(readText(alarm)); }, [alarm && alarm.key, autoRead]);
-useEffect(() => { if (!notifOn || !alarm || notifSeen.current[alarm.key] || !document.hidden || !("Notification" in window) || Notification.permission !== "granted") return; notifSeen.current[alarm.key] = 1; const o = { body: readText(alarm), tag: alarm.key, icon: "icon-192.png", requireInteraction: true }; navigator.serviceWorker && navigator.serviceWorker.getRegistration().then((r) => (r ? r.showNotification("ZenSchedule \u00b7 " + alarm.kind, o) : new Notification("ZenSchedule \u00b7 " + alarm.kind, o))).catch(() => {}); }, [alarm && alarm.key, clock.getMinutes()]);
-useEffect(() => { if (!alarm || logSeen.current[alarm.key]) return; logSeen.current[alarm.key] = 1; setNotifLog((l) => [...l, { id: Date.now(), d: todayNow, title: alarm.title, kind: alarm.kind, at: fmt(alarm.at) }].slice(-100)); }, [alarm && alarm.key]);
-const buildRows = () => ({ sched: [["ID", "Category", "Title", "Notes", "Date", "Time", "Priority", "Status", "Completed on", "Amount (base)"], ...[...tasks, ...backlog].map((t) => [t.id, t.cat, t.title, t.notes || "", t.date || "", t.t != null ? fmt(t.t) : "", t.pri || "", done[t.id] ? "Completed" : "Pending", done[t.id] || "", t.amt != null ? baseCur + " " + (t.amt * (t.rate || 1)).toFixed(2) + (t.cur !== baseCur ? " (" + t.cur + " " + t.amt + " @ " + t.rate + ")" : "") + " \u00b7 " + (isPaid(t) ? "Paid" : "Pending") : ""])], fin: [["Type", "Name", "Amount (" + baseCur + ")", "Payment", "Month"], ...fRows.map((r) => [r.inc ? "Income" : "Expense", r.name, r.amt.toFixed(2), r.credit ? "Credit" : "", monthKey]), ["Total income", "", totInc.toFixed(2), "", monthKey], ["Total expenses", "", totExp.toFixed(2), "", monthKey], ["Net balance", "", net.toFixed(2), "", monthKey], ["Monthly budget", "", budget.toFixed(2), Math.round((totExp / (budget || 1)) * 100) + "% used", monthKey]],
-med: [["Medication", "Dose", "Meal", "Time", "Days", "Supply", "Fasting lab", "Doses taken (dates)", "Consult follow-up", "Consult note"], ...doses.map((m) => [m.name, m.dose, m.meal, fmt(m.at), DAYS.filter((d, i) => freq[m.id][i]).join("/"), m.day + "/" + m.total + " days", m.fasting ? "Yes" : "No", Object.keys(taken).filter((k) => k.startsWith(m.id + "|")).map((k) => k.split("|")[1]).join(" "), consultState[m.id] ? (consultState[m.id].follow ? "Yes" : "No") : "", (consultState[m.id] && consultState[m.id].note) || ""])] });
+useEffect(() => { if (!notifOn || !alarm || notifSeen.current[alarm.key] || !document.hidden || !("Notification" in window) || Notification.permission !== "granted") return; notifSeen.current[alarm.key] = 1; const o = { body: readText(alarm), tag: "zs-trigger:" + alarm.key, icon: "icon-192.png", requireInteraction: true, data: { when: Date.now() + (alarm.mins - alarm.lead) * 60000 } }; navigator.serviceWorker && navigator.serviceWorker.getRegistration().then((r) => (r ? r.showNotification("ZenSchedule \u00b7 " + alarm.kind, o) : new Notification("ZenSchedule \u00b7 " + alarm.kind, o))).catch(() => {}); }, [alarm && alarm.key, clock.getMinutes()]);
+useEffect(() => { if (!alarm || logSeen.current[alarm.key]) return; logSeen.current[alarm.key] = 1; setNotifLog((l) => [...l, { id: Date.now(), key: alarm.key, d: todayNow, title: alarm.title, kind: alarm.kind, at: fmt(alarm.at) }].slice(-100)); }, [alarm && alarm.key]);
+const buildRows = () => ({
+  sched: [["ID", "Category", "Title", "Notes", "Date", "Time", "Priority", "Status", "Completed on", "Amount (base)"], ...[...tasks, ...backlog].map((t) => {
+    const status = taskStatus(t, done, skipped, { today: todayNow, nowMin });
+    return [t.id, t.cat, t.title, t.notes || "", t.date || "", t.t != null ? fmt(t.t) : "", t.pri || "", status, done[t.id] || "", t.amt != null ? baseCur + " " + (t.amt * (t.rate || 1)).toFixed(2) + (t.cur !== baseCur ? " (" + t.cur + " " + t.amt + " @ " + t.rate + ")" : "") + " \u00b7 " + (isPaid(t) ? "Paid" : "Pending") : ""];
+  })],
+  fin: [["Type", "Name", "Amount (" + baseCur + ")", "Payment", "Month"], ...fRows.map((r) => [r.inc ? "Income" : "Expense", r.name, r.amt.toFixed(2), r.credit ? "Credit" : "", monthKey]), ["Total income", "", totInc.toFixed(2), "", monthKey], ["Total expenses", "", totExp.toFixed(2), "", monthKey], ["Net balance", "", net.toFixed(2), "", monthKey], ["Monthly budget", "", budget.toFixed(2), Math.round((totExp / (budget || 1)) * 100) + "% used", monthKey]],
+  med: [["Medication", "Dose", "Meal", "Time", "Days", "Supply", "Fasting lab", "Doses taken (dates)", "Consult follow-up", "Consult note"], ...doses.map((m) => [m.name, m.dose, m.meal, fmt(m.at), DAYS.filter((d, i) => (freq[m.id] || m.days)[i]).join("/"), m.day + "/" + m.total + " days (" + Math.max(0, m.total - m.day) + " left)", m.fasting ? "Yes" : "No", Object.keys(taken).filter((k) => k.startsWith(m.id + "|")).map((k) => k.split("|")[1]).join(" "), consultState[m.id] ? (consultState[m.id].follow ? "Yes" : "No") : "", (consultState[m.id] && consultState[m.id].note) || ""])]
+});
 const exportCsv = () => { const { sched, med, fin } = buildRows(); const q = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"'; const txt = ["SCHEDULE", ...sched.map((r) => r.map(q).join(",")), "", "MEDICAL LOG", ...med.map((r) => r.map(q).join(",")), "", "MONTHLY FINANCIAL SUMMARY", ...fin.map((r) => r.map(q).join(","))].join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\uFEFF" + txt], { type: "text/csv" })); a.download = "zenschedule-" + todayNow + ".csv"; document.body.appendChild(a); a.click(); a.remove(); flash("CSV exported"); setExp(false); };
 const exportPdf = () => { try {
 const { sched, med, fin } = buildRows(); const W = 842, H = 595, M = 36, FS = 8, LH = 10, PD = 3;
@@ -568,20 +826,24 @@ if (Object.keys(validate(CODES[mCode], mData, vctx(null))).length) return;
 if (dfErr || endErr || durErr) { flash(dfErr || endErr || durErr); return; }
 if (mCode === "FI" && +mAmt > 0 && mCur !== baseCur && !(+mRate > 0)) { flash("Enter the exchange rate for " + mCur); return; }
 const remV = mRem === "default" ? undefined : mRem === "custom" ? +mRemC || undefined : +mRem;
-const repN = mCode === "HM" && mSched && choreRe.test(mTitle) ? (mRep === "daily" ? 7 : mRep === "weekly" ? 4 : 1) : 1;
+const repN = !mAlreadyDid && mCode === "HM" && mSched && choreRe.test(mTitle) ? (mRep === "daily" ? 7 : mRep === "weekly" ? 4 : 1) : 1;
 if (burnout) setTimeout(() => flash("Consider adding a rest day to avoid over-exertion"), 1800);
-if (mCode === "FI" && mRepM && mSched) { const ex = { ...(remV ? { rem: remV } : {}), ...(+mAmt > 0 ? { amt: +mAmt, cur: mCur, rate: mCur === baseCur ? 1 : +mRate, pay: "Pending", credit: mCredit } : {}) }; setExtras((e) => { const created = []; for (let k = 0; k < 6; k++) { const id = nextId("FI", [...e, ...created]); created.push({ id, cat: "Finance", title: mTitle.trim(), notes: mNotes.trim(), t: mTime, flex: false, date: addMon(mDate, k), pri: mPri, ...ex }); } return [...e, ...created]; }); flash("6 monthly bills scheduled"); } else if (repN > 1) { const step = mRep === "daily" ? 1 : 7; setExtras((e) => { const created = []; for (let k = 0; k < repN; k++) { const id = nextId("HM", [...e, ...created]); created.push({ id, cat: "Home", title: mTitle.trim(), notes: mNotes.trim(), t: mTime, flex: false, date: addDays(mDate, k * step), pri: mPri, ...(remV ? { rem: remV } : {}) }); } return [...e, ...created]; }); flash(repN + " " + mRep + " chores scheduled"); } else
-create({ code: mCode, title: mTitle.trim(), notes: [mNotes.trim(), mNum && "Qty " + mNum].filter(Boolean).join(" \u00b7 "), date: mDate, time: mSched ? +mHH * 60 + +mMM : null, pri: mPri, extra: { ...(remV ? { rem: remV } : {}), ...(mCode === "FN" ? { dur: durEff, heavy: mHeavy } : mSched ? { dur: durEff } : {}), ...(mCode === "FI" && +mAmt > 0 ? { amt: +mAmt, cur: mCur, rate: mCur === baseCur ? 1 : +mRate, pay: mPay, credit: mCredit, ...(mRc ? { rcpt: mRc } : {}) } : {}) } });
-setManual(false); setMRem("default"); setMRemC(""); setMPay("Pending"); setMCredit(false); setMRepM(false); setMRc(""); setMRep("once"); setMDur(""); setMEndS(""); setDurCustom(false); try { localStorage.removeItem("zs_draft"); } catch (e) {} setMHeavy(true); setMAmt(""); setMRate(""); setMTitle(""); setMNotes(""); setMNum(""); setMCode("PT"); setMPri("Medium"); setMSched(true); setMKeys(false); setMDate(todayNow); setMTried(false);
+if (mCode === "FI" && mRepM && mSched && !mAlreadyDid) { const ex = { ...(remV ? { rem: remV } : {}), ...(+mAmt > 0 ? { amt: +mAmt, cur: mCur, rate: mCur === baseCur ? 1 : +mRate, pay: "Pending", credit: mCredit } : {}) }; const seriesId = "SR-" + Date.now().toString(36); setExtras((e) => { const created = []; for (let k = 0; k < 6; k++) { const id = nextId("FI", [...e, ...created]); created.push({ id, cat: "Finance", title: mTitle.trim(), notes: mNotes.trim(), t: mTime, flex: false, date: addMon(mDate, k), pri: mPri, seriesId, ...ex }); } return [...e, ...created]; }); flash("6 monthly bills scheduled"); } else if (repN > 1) { const step = mRep === "daily" ? 1 : 7; const seriesId = "SR-" + Date.now().toString(36); setExtras((e) => { const created = []; for (let k = 0; k < repN; k++) { const id = nextId("HM", [...e, ...created]); created.push({ id, cat: "Home", title: mTitle.trim(), notes: mNotes.trim(), t: mTime, flex: false, date: addDays(mDate, k * step), pri: mPri, seriesId, ...(remV ? { rem: remV } : {}) }); } return [...e, ...created]; }); flash(repN + " " + mRep + " chores scheduled"); } else
+create({ code: mCode, title: mTitle.trim(), notes: [mNotes.trim(), mNum && "Qty " + mNum].filter(Boolean).join(" \u00b7 "), date: mDate, time: mSched ? +mHH * 60 + +mMM : null, pri: mPri, completed: mAlreadyDid, extra: { ...(remV ? { rem: remV } : {}), ...(mCode === "FN" ? { dur: durEff, heavy: mHeavy } : mSched ? { dur: durEff } : {}), ...(mCode === "FI" && +mAmt > 0 ? { amt: +mAmt, cur: mCur, rate: mCur === baseCur ? 1 : +mRate, pay: mPay, credit: mCredit, ...(mRc ? { rcpt: mRc } : {}) } : {}) } });
+setManual(false); setMRem("default"); setMRemC(""); setMPay("Pending"); setMCredit(false); setMRepM(false); setMRc(""); setMRep("once"); setMDur(""); setMEndS(""); setDurCustom(false); try { localStorage.removeItem("zs_draft"); } catch (e) {} setMHeavy(true); setMAmt(""); setMRate(""); setMTitle(""); setMNotes(""); setMNum(""); setMCode("PT"); setMPri("Medium"); setMSched(true); setMAlreadyDid(false); setMKeys(false); setMDate(todayNow); setMTried(false);
 };
-const openEd = (item, mode) => isLocked(item.id) ? flash("Locked: completed on " + isoToFmt(done[item.id], "DMY") + ". Past records can't be changed.") : setEd({ item, mode, title: item.title, notes: item.notes || "", cat: item.cat, pri: item.pri || "Medium", date: item.date || todayNow, hh: item.t != null ? fmt(item.t).slice(0, 2) : "09", mm: item.t != null ? String(Math.floor(+fmt(item.t).slice(3) / 5) * 5).padStart(2, "0") : "00", sched: item.t != null || mode === "resched", dur: item.dur ? String(item.dur) : "" });
+const openEd = (item, mode) => {
+  if (isLocked(item.id) && !confirm("Unlock this past completed item and edit it?")) return;
+  if (isLocked(item.id)) setDone((d) => { const n = { ...d }; delete n[item.id]; return n; });
+  setEd({ item, mode, title: item.title, notes: item.notes || "", cat: item.cat, pri: item.pri || "Medium", date: item.date || todayNow, hh: item.t != null ? fmt(item.t).slice(0, 2) : "09", mm: item.t != null ? String(Math.floor(+fmt(item.t).slice(3) / 5) * 5).padStart(2, "0") : "00", sched: item.t != null || mode === "resched", dur: item.dur ? String(item.dur) : "" });
+};
 const saveEdit = () => {
 const { item, title, notes, cat, pri, date, hh, mm, sched, dur } = ed;
 const errs = Object.values(edErrs);
 if (errs.length) { flash(errs[0]); return; }
 const moved = sched && (+hh * 60 + +mm !== item.t || (date || todayNow) !== item.date);
 if (moved && done[item.id]) setDone((d) => { const x = { ...d }; delete x[item.id]; return x; });
-setTouched((x) => (x.includes(item.id) ? x : [...x, item.id])); setAutoIds((a) => a.filter((i) => i !== item.id));
+setTouched((x) => (x.includes(item.id) ? x : [...x, item.id]));
 const n = { ...item, title: title.trim(), notes, cat, pri, date };
 if (sched && +dur > 0) n.dur = +dur; else delete n.dur;
 const isTask = item.t != null;
@@ -656,7 +918,7 @@ return (
 const agendaChips = (
 <div className="flex items-center gap-2 pb-2">
 <div className="flex-1 min-w-0 flex gap-2 overflow-x-auto">
-{agendaCats.length > 0 && <Chip on={!selCat} onClick={() => setACat(null)}>All {todayTasks.filter((t) => !done[t.id]).length || "\u2713"}</Chip>}
+{agendaCats.length > 0 && <Chip on={!selCat} onClick={() => setACat(null)}>All {todayTasks.filter((t) => !done[t.id] && !skipped[t.id]).length || "\u2713"}</Chip>}
 {agendaCats.map(([c, n]) => <Chip key={c} on={selCat === c} onClick={() => setACat(selCat === c ? null : c)}>{c} {n || "\u2713"}</Chip>)}
 </div>
 </div>
@@ -686,11 +948,17 @@ const SecurityPanel = (<div className="space-y-3"><p className="text-xs" style={
 <p className="text-xs" style={{ color: C.t2 }}>{bioAvail ? "Your PIN always works as a backup if fingerprint or face recognition fails." : "Biometrics aren't available on this device or browser, so the PIN is used."}</p>
 {setup ? <div className="space-y-3"><p className="text-sm text-center font-semibold">{setup.stage === "enter" ? "Enter a new " + setup.len + "-digit PIN" : "Confirm your PIN"}</p>{pinPad(setup.len, setupDone, null)}<button onClick={() => { setSetup(null); resetPad(); }} className="w-full text-xs underline" style={{ color: C.t2 }}>Cancel</button></div> : <div className="space-y-2"><div className="grid grid-cols-2 gap-2"><button onClick={() => { setSetup({ stage: "enter", first: "", len: 4 }); resetPad(); }} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>{pin ? "Change PIN" : "Set PIN"}</button>{pin && <button onClick={removePin} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.red }}>Remove PIN</button>}</div></div>}</div>);
 const unlockPanel = (which) => (<div className="space-y-4 text-center py-6"><p className="text-3xl" aria-hidden>{"\ud83d\udd12"}</p><p className="text-sm font-semibold">{which === "settings" ? "Settings are protected" : "Reports are protected"}</p><p className="text-xs" style={{ color: C.t2 }}>{bioOn ? "Use biometrics or enter your PIN." : "Enter your PIN to continue."}</p>{pinPad(secLen, async (code) => { if (await verifyPin(code)) { resetPad(); if (which === "settings") setSettingsUnlocked(true); else setReportsUnlocked(true); } else failPad(); }, bioOn ? () => (which === "settings" ? setSettingsUnlocked(true) : setReportsUnlocked(true)) : null)}</div>);
-const monthTasks = tasks.filter((t) => (t.date || "").startsWith(monthKey)), monthDone = monthTasks.filter((t) => done[t.id]).length, doneRate = monthTasks.length ? Math.round((monthDone / monthTasks.length) * 100) : 0, bestStreak = Math.max(0, ...habits.map((h) => streakOf(h.log, todayNow)));
-const dashItems = tasks.filter((t) => t.date === todayNow && !done[t.id] && t.t != null).sort(byPriority).slice(0, 5);
+const monthTasks = tasks.filter((t) => (t.date || "").startsWith(monthKey));
+const monthCounts = taskStatusCounts(monthTasks, done, skipped, { today: todayNow, nowMin });
+const monthDone = monthCounts.done;
+const monthSkipped = monthCounts.skipped;
+const monthOverdue = monthCounts.overdue;
+const doneRate = monthCounts.done + monthCounts.denominator ? Math.round((monthCounts.done / (monthCounts.done + monthCounts.denominator)) * 100) : 0;
+const bestStreak = Math.max(0, ...habits.map((h) => streakOf(h.log, todayNow)));
+const dashItems = tasks.filter((t) => t.date === todayNow && !done[t.id] && !skipped[t.id] && t.t != null).sort(byPriority).slice(0, 5);
 const wst = whStats(tasks.filter((t) => t.date === todayNow && t.cat === "Official"), effWH);
 const Dash = (<div className="space-y-4"><h2 className="text-lg font-bold">Dashboard</h2>
-<div className="grid grid-cols-2 gap-3">{[["Today", dDone + "/" + dTot + " done", dPct + "%", C.blue], ["Net balance", baseCur + " " + (net < 0 ? "\u2212" : "") + fm(Math.abs(net)), "this month", net >= 0 ? C.em : C.red], ["Pending bills", baseCur + " " + fm(finAllPend), "all dates", C.am], ["Best habit streak", "\ud83d\udd25 " + bestStreak + " days", habits.length + " habits", C.em]].map(([l, v, sub, col]) => <Card key={l}><p className="text-xs" style={{ color: C.t2 }}>{l}</p><p className="text-base font-bold tabular-nums" style={{ color: col }}>{v}</p><p className="text-xs" style={{ color: C.t3 }}>{sub}</p></Card>)}</div>
+<div className="grid grid-cols-2 gap-3">{[["Today", dDone + "/" + dTot + " done", dSkipped + " skipped \u00b7 " + dOverdue + " overdue", C.blue], ["Net balance", baseCur + " " + (net < 0 ? "\u2212" : "") + fm(Math.abs(net)), "this month", net >= 0 ? C.em : C.red], ["Pending bills", baseCur + " " + fm(finAllPend), "all dates", C.am], ["Month tasks", monthDone + " done", monthSkipped + " skipped \u00b7 " + monthOverdue + " overdue", C.em]].map(([l, v, sub, col]) => <Card key={l}><p className="text-xs" style={{ color: C.t2 }}>{l}</p><p className="text-base font-bold tabular-nums" style={{ color: col }}>{v}</p><p className="text-xs" style={{ color: C.t3 }}>{sub}</p></Card>)}</div>
 <Card className="space-y-1.5"><p className="text-xs" style={{ color: C.t2 }}>Working hours today {"\u00b7"} {fmt(effWH.start)}{"\u2013"}{fmt(effWH.end)} {isOverridden ? "(custom)" : "(default)"}</p><Bar pct={Math.min(100, Math.round((wst.used / effSpan) * 100))} color={C.blue} /><p className="text-xs tabular-nums">Scheduled work {hm(wst.used)} {"\u00b7"} Free {hm(wst.free)}{wst.over > 0 && <span style={{ color: C.am }}> {"\u00b7"} Overtime {hm(wst.over)}</span>}</p></Card>
 <div className="space-y-2"><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Up next today</p>{dashItems.length === 0 && <Empty>Nothing pending today.</Empty>}{dashItems.map((t) => <Card key={t.id} className="flex items-center gap-2"><span className="text-xs tabular-nums font-semibold" style={{ color: C.blue }}>{fmt(t.t)}</span><span className="flex-1 min-w-0 truncate text-sm">{t.title}</span>{priBadge(t)}</Card>)}</div>
 <div className="grid grid-cols-2 gap-2"><button onClick={() => setHgO(true)} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83d\udd25"} Habits & Goals</button><button onClick={() => setChkO(true)} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83d\uded2"} Checklist</button></div></div>);
@@ -707,7 +975,8 @@ const ReportsView = !hasReportAccess ? unlockPanel("reports") : (<div className=
 <div className="flex gap-2 items-center flex-wrap"><Chip on={repF.p === "month"} onClick={() => setRepF({ ...repF, p: "month" })}>This month</Chip><Chip on={repF.p === "all"} onClick={() => setRepF({ ...repF, p: "all" })}>All time</Chip><select aria-label="Category filter" value={repF.c} onChange={(e) => setRepF({ ...repF, c: e.target.value })} className="rounded-xl px-2 py-1.5 text-sm outline-none ml-auto" style={{ background: C.card, color: C.t1 }}>{repCats.map((c) => <option key={c}>{c}</option>)}</select></div>
 <Card className="space-y-1 text-sm"><p className="text-xs" style={{ color: C.t2 }}>Financial summary {"\u00b7"} {monthKey} {"\u00b7"} {baseCur}</p><p className="flex justify-between"><span>Income</span><b style={{ color: C.em }}>{fm(totInc)}</b></p><p className="flex justify-between"><span>Expenses</span><b style={{ color: C.red }}>{fm(totExp)}</b></p><p className="flex justify-between"><span>Net balance</span><b style={{ color: net >= 0 ? C.em : C.red }}>{net < 0 ? "\u2212" : ""}{fm(Math.abs(net))}</b></p></Card>
 <p className="text-sm font-semibold">Task log ({repRows.length})</p>
-<div className="overflow-x-auto rounded-xl" style={{ background: C.card }}><table className="w-full text-xs"><thead><tr style={{ color: C.t2 }}>{["Date", "Time", "Task", "Type", "Priority", "Status"].map((h) => <th key={h} className="text-left font-semibold px-2 py-2 whitespace-nowrap">{h}</th>)}</tr></thead><tbody>{repRows.map((t) => <tr key={t.id} className="border-t" style={{ borderColor: C.line }}><td className="px-2 py-2 whitespace-nowrap tabular-nums">{t.date ? isoToFmt(t.date, "DMY") : "\u2014"}</td><td className="px-2 py-2 tabular-nums">{t.t != null ? fmt(t.t) : "\u2014"}</td><td className="px-2 py-2">{t.title}</td><td className="px-2 py-2">{t.cat}</td><td className="px-2 py-2" style={{ color: PRI_COL[t.pri || "Medium"] }}>{t.pri || "Medium"}</td><td className="px-2 py-2">{done[t.id] ? "Done" : "Pending"}</td></tr>)}{repRows.length === 0 && <tr><td colSpan={6} className="px-2 py-4 text-center" style={{ color: C.t2 }}>No tasks match this filter.</td></tr>}</tbody></table></div>
+<Card className="grid grid-cols-3 gap-2 text-center"><div><p className="text-base font-bold" style={{ color: C.em }}>{monthCounts.done}</p><p className="text-[10px]" style={{ color: C.t2 }}>Done</p></div><div><p className="text-base font-bold" style={{ color: C.t3 }}>{monthCounts.skipped}</p><p className="text-[10px]" style={{ color: C.t2 }}>Skipped</p></div><div><p className="text-base font-bold" style={{ color: C.red }}>{monthCounts.overdue}</p><p className="text-[10px]" style={{ color: C.t2 }}>Overdue</p></div></Card>
+<div className="overflow-x-auto rounded-xl" style={{ background: C.card }}><table className="w-full text-xs"><thead><tr style={{ color: C.t2 }}>{["Date", "Time", "Task", "Type", "Priority", "Status"].map((h) => <th key={h} className="text-left font-semibold px-2 py-2 whitespace-nowrap">{h}</th>)}</tr></thead><tbody>{repRows.map((t) => { const status = taskStatus(t, done, skipped, { today: todayNow, nowMin }); return <tr key={t.id} className="border-t" style={{ borderColor: C.line }}><td className="px-2 py-2 whitespace-nowrap tabular-nums">{t.date ? isoToFmt(t.date, "DMY") : "\u2014"}</td><td className="px-2 py-2 tabular-nums">{t.t != null ? fmt(t.t) : "\u2014"}</td><td className="px-2 py-2">{t.title}</td><td className="px-2 py-2">{t.cat}</td><td className="px-2 py-2" style={{ color: PRI_COL[t.pri || "Medium"] }}>{t.pri || "Medium"}</td><td className="px-2 py-2" style={{ color: status === "Overdue" ? C.red : status === "Skipped" ? C.t3 : status === "Done" ? C.em : C.t2 }}>{status}</td></tr>; })}{repRows.length === 0 && <tr><td colSpan={6} className="px-2 py-4 text-center" style={{ color: C.t2 }}>No tasks match this filter.</td></tr>}</tbody></table></div>
 <p className="text-sm font-semibold">Medication adherence (7 days)</p>{adh.map((a) => <div key={a.id}><div className="flex justify-between text-xs mb-1 gap-2"><span className="truncate">{a.name}{a.refill && <span style={{ color: C.am }}> {"\u00b7"} refill soon</span>}</span><span className="shrink-0">{a.taken}/{a.exp} {"\u00b7"} {a.pct}%</span></div><Bar pct={a.pct} color={a.pct >= 80 ? C.em : a.pct >= 50 ? C.am : C.red} /></div>)}
 <div className="grid grid-cols-2 gap-2"><button onClick={() => setHistO(true)} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83d\uddc2"} History</button><button onClick={() => setVitO(true)} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83e\ude7a"} Vitals log</button></div>
 <button onClick={shareToday} className="w-full rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83d\udcac"} Share this day's schedule (WhatsApp)</button>
@@ -722,7 +991,6 @@ const SettingsView = !hasSettingsAccess ? unlockPanel("settings") : (<div classN
 <p className="text-xs" style={{ color: C.t2 }}>Default reminder before a task, per tab (you can override it on each task)</p>
 {Object.keys(REM_DEF).map((g) => <label key={g} className="flex items-center justify-between gap-3 text-sm">{g === "Official" ? "Work / Official" : g}<select value={remDef[g]} onChange={(e) => setRemDef((r) => ({ ...r, [g]: +e.target.value }))} className="rounded-xl px-2 py-2 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{REM_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>)}
 <label className="flex items-center justify-between gap-3 text-sm">Smaller text (compact view)<input type="checkbox" checked={smallText} onChange={(e) => setSmallText(e.target.checked)} aria-label="Smaller text, compact view" className="w-5 h-5" /></label>
-<label className="flex items-center justify-between gap-3 text-sm">Auto-complete finished tasks<input type="checkbox" checked={autoComplete} onChange={(e) => setAutoComplete(e.target.checked)} className="w-5 h-5" /></label>
 </div>
 <div className="space-y-3 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Working hours</p>
 <label className="flex items-center justify-between gap-3 text-sm">Override Default Working Hours<input type="checkbox" checked={isOverridden} onChange={(e) => setIsOverridden(e.target.checked)} aria-label="Override default working hours" className="w-5 h-5" /></label>
@@ -733,6 +1001,8 @@ const SettingsView = !hasSettingsAccess ? unlockPanel("settings") : (<div classN
 </div>
 <div className="space-y-3 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Notifications</p>
 <button onClick={() => setNotifO(true)} className="w-full rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83d\udd14"} Notification tests & commands</button>
+<p className="text-xs" style={{ color: C.t2 }}>A web app cannot reliably run while it is closed. This browser may schedule reminders through its service worker, but delivery depends on browser and device support. Unsupported or missed reminders are listed the next time ZenSchedule opens.</p>
+<p className="text-xs" role="status" style={{ color: C.t3 }}>{triggerStatus}</p>
 </div>
 <div className="space-y-3 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Security &amp; Access</p>
 {SecurityPanel}
@@ -746,7 +1016,8 @@ const SettingsView = !hasSettingsAccess ? unlockPanel("settings") : (<div classN
 </div>);
 const Agenda = (
 <div className="space-y-4">
-<Card className="space-y-1.5"><div className="flex justify-between text-xs"><span className="font-semibold">{dDone}/{dTot} Completed {"\u2022"} {dPct}%</span><span className="flex items-center gap-3"><button onClick={() => setSortPri(!sortPri)} className="underline font-semibold" style={{ color: C.blue }} aria-label="Toggle sort order">Sort: {sortPri ? "Priority" : "Time"}</button><span style={{ color: C.t2 }}>{selDate === todayNow ? "Today" : isoToFmt(selDate, "DMY")}</span></span></div><Bar pct={dPct} color={dPct === 100 ? C.em : C.blue} />{(finTotal.n > 0 || finAllPend > 0) && <div className="text-xs space-y-0.5" style={{ color: C.t2 }}>{finTotal.n > 0 && <p>Bills this day: <b style={{ color: C.t1 }}>{baseCur} {fm(finTotal.sum)}</b> {"\u00b7"} Paid {fm(finTotal.paid)} {"\u00b7"} Pending {fm(finTotal.pend)}</p>}<p>All pending bills: <b style={{ color: C.am }}>{baseCur} {fm(finAllPend)}</b></p></div>}</Card>
+{shown.length === 0 && extras.length === 0 && backlog.length === 0 && <Card className="space-y-2"><p className="text-sm font-semibold">Welcome to ZenSchedule</p><p className="text-xs" style={{ color: C.t2 }}>Tap + Add to create your first task, or open Health to add medications.</p></Card>}
+<Card className="space-y-1.5"><div className="flex justify-between text-xs"><span className="font-semibold">{dDone}/{dTot} Completed {"\u2022"} {dPct}%</span><span className="flex items-center gap-3"><button onClick={() => setSortPri(!sortPri)} className="underline font-semibold" style={{ color: C.blue }} aria-label="Toggle sort order">Sort: {sortPri ? "Priority" : "Time"}</button><span style={{ color: C.t2 }}>{selDate === todayNow ? "Today" : isoToFmt(selDate, "DMY")}</span></span></div><Bar pct={dPct} color={dPct === 100 ? C.em : C.blue} /><p className="text-xs" style={{ color: C.t2 }}>{dSkipped} skipped {"\u00b7"} {dOverdue} overdue {"\u00b7"} skipped excluded</p>{(finTotal.n > 0 || finAllPend > 0) && <div className="text-xs space-y-0.5" style={{ color: C.t2 }}>{finTotal.n > 0 && <p>Bills this day: <b style={{ color: C.t1 }}>{baseCur} {fm(finTotal.sum)}</b> {"\u00b7"} Paid {fm(finTotal.paid)} {"\u00b7"} Pending {fm(finTotal.pend)}</p>}<p>All pending bills: <b style={{ color: C.am }}>{baseCur} {fm(finAllPend)}</b></p></div>}</Card>
 {shown.length > 0 ? agendaDates.map((d) => (
 <div key={d}>
 <h3 className="text-sm font-semibold mb-2">{d === todayNow ? "Today" : d === addDays(todayNow, 1) ? "Tomorrow" : new Date(d + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long" })} <span className="font-normal text-xs" style={{ color: C.t2 }}>{"\u00b7"} {d}</span></h3>
@@ -759,7 +1030,7 @@ const Agenda = (
 {drawer && vBacklog.map((b) => (
 <div key={b.id} className="flex items-center gap-2 pt-3">
 {b.img && <img src={b.img} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />}<div className="flex-1 min-w-0" onClick={() => b.text && setOpenB(openB === b.id ? null : b.id)}><span className="text-[10px] font-semibold" style={{ color: C.am }}>{b.id}</span><p className="text-sm truncate">{b.title}</p>{b.notes && <p className="text-xs" style={{ color: C.t2, display: "-webkit-box", WebkitLineClamp: openB === b.id ? 99 : 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{b.notes}</p>}{openB === b.id && b.text && <pre className="text-[11px] whitespace-pre-wrap mt-1 p-2 rounded-lg" style={{ background: C.bg, color: C.t2 }}>{b.text}</pre>}{b.text && openB !== b.id && <span className="text-[10px]" style={{ color: C.blue }}>Tap to view full text</span>}</div>
-<button onClick={() => schedule(b)} className="text-xs font-semibold rounded-lg px-2.5 py-1.5" style={{ background: "#0084FF22", color: C.blue }}>+ Schedule</button>
+<div className="flex items-center gap-1 shrink-0"><button onClick={() => schedule(b)} aria-label={"Schedule " + b.title} className="h-11 px-3 text-xs font-semibold rounded-lg" style={{ background: "#0084FF22", color: C.blue }}>+ Schedule</button><button onClick={() => openDeleteChoice(b)} aria-label={"Delete " + b.title} className="w-11 h-11 text-sm rounded-lg" style={{ background: C.line, color: C.red }}>{"\u2715"}</button></div>
 </div>
 ))}
 </Card>
@@ -792,6 +1063,7 @@ const Cli = (
 
 const Health = (
 <div className="space-y-4">
+<div className="flex items-center justify-between gap-2"><div><p className="text-sm font-semibold">Medications</p><p className="text-xs" style={{ color: C.t2 }}>{medications.length} saved</p></div><button onClick={() => openMedForm()} aria-label="Add medication" className="h-11 rounded-xl px-4 text-sm font-semibold flex items-center gap-2" style={{ background: C.blue, color: "#fff" }}><Plus size={16} />Add medication</button></div>
 {todayDoses.length > 0 && !off.Health && (
 <Card>
 <div className="flex justify-between items-center">
@@ -813,16 +1085,17 @@ const Health = (
 <span className="text-lg font-semibold tabular-nums" style={{ color: C.blue }}>{fmt(m.at)}</span>
 </div>
 <div className="flex gap-1">
-{DAYS.map((d, i) => <button key={d} onClick={() => setFreq((f) => ({ ...f, [m.id]: f[m.id].map((v, j) => (j === i ? (v ? 0 : 1) : v)) }))} className="flex-1 rounded-lg py-1.5 text-[11px] font-medium" style={{ background: freq[m.id][i] ? C.blue : C.line, color: freq[m.id][i] ? "#fff" : C.t2 }}>{d}</button>)}
+{DAYS.map((d, i) => { const schedule = freq[m.id] || m.days; return <button key={d} onClick={() => setFreq((f) => { const next = [...(f[m.id] || m.days)]; next[i] = next[i] ? 0 : 1; return { ...f, [m.id]: next }; })} className="flex-1 h-11 rounded-lg text-[11px] font-medium" style={{ background: schedule[i] ? C.blue : C.line, color: schedule[i] ? "#fff" : C.t2 }}>{d}</button>; })}
 </div>
-<div><div className="flex justify-between text-[11px] mb-1" style={{ color: C.t2 }}><span>Day {m.day}/{m.total}</span><span>{m.total - m.day} left</span></div><Bar pct={(m.day / m.total) * 100} color={m.total - m.day <= 3 ? C.am : C.em} /></div>
+<div><div className="flex justify-between text-[11px] mb-1" style={{ color: C.t2 }}><span>Day {m.day}/{m.total}</span><span>{Math.max(0, m.total - m.day)} left</span></div><Bar pct={m.total ? (m.day / m.total) * 100 : 0} color={medicationRefillNeeded(m) ? C.am : C.em} /></div>
 <div className="flex flex-wrap gap-2 items-center">
 {m.fasting && <span className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-full" style={{ background: "#F59E0B22", color: C.am }}><Droplet size={11} />Fasting lab required</span>}
-{m.refill && <span className="text-[11px] px-2 py-1 rounded-full" style={{ background: "#EF444422", color: C.red }}>Low stock</span>}
+{medicationRefillNeeded(m) && <span className="text-[11px] px-2 py-1 rounded-full" style={{ background: "#EF444422", color: C.red }}>Low stock · refill soon</span>}
 {consultState[m.id] && <span className="text-[11px] px-2 py-1 rounded-full" style={{ background: "#10B98122", color: C.em }}>Consult saved{consultState[m.id].follow ? " \u00b7 follow-up" : ""}</span>}
 </div>
+<div className="grid grid-cols-2 gap-2"><button onClick={() => openMedForm(m)} aria-label={"Edit " + m.name} className="h-11 rounded-xl text-sm font-semibold" style={{ background: C.card, color: C.blue }}>Edit</button><button onClick={() => deleteMedication(m)} aria-label={"Delete " + m.name} className="h-11 rounded-xl text-sm font-semibold" style={{ background: C.card, color: C.red }}>Delete</button></div>
 {selDate === todayNow && <button onClick={() => setTaken((x) => { const n = { ...x }, k = m.id + "|" + todayNow; if (n[k]) delete n[k]; else n[k] = 1; return n; })} className="w-full rounded-xl py-2 text-sm font-semibold" style={{ background: taken[m.id + "|" + todayNow] ? C.em : C.line, color: taken[m.id + "|" + todayNow] ? "#fff" : C.t1 }}>{taken[m.id + "|" + todayNow] ? "Taken today \u2713 (tap to undo)" : "Mark as taken"}</button>}
-{m.total - m.day <= 3 && <button onClick={() => { setConsult(m); setCForm({ follow: null, note: "" }); }} className="w-full rounded-xl py-2.5 text-sm font-semibold border" style={{ borderColor: C.am, color: C.am }}>Simulate 30-day prescription end</button>}
+{medicationRefillNeeded(m) && <button onClick={() => { setConsult(m); setCForm({ follow: null, note: "" }); }} className="w-full rounded-xl py-2.5 text-sm font-semibold border" style={{ borderColor: C.am, color: C.am }}>Simulate prescription refill</button>}
 </Card>
 ))}
 </div>
@@ -831,8 +1104,10 @@ const Health = (
 const areaRow = (t) => {
 const isD = !!done[t.id];
 const when = t.t != null ? (t.date !== todayNow ? t.date + " " : "") + fmt(t.t) : "Unscheduled";
+const status = taskStatus(t, done, skipped, { today: todayNow, nowMin });
+const overdueActions = status === "Overdue" ? <div className="grid grid-cols-4 gap-1 mt-2"><button onClick={() => completeTask(t)} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: C.em, color: "#fff" }}>Complete</button><button onClick={() => openEd(t, "resched")} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: C.card, color: C.blue }}>Reschedule</button><button onClick={() => carryTaskToToday(t)} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: C.card, color: C.am }}>Carry over</button><button onClick={() => skipTask(t)} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: C.card, color: C.t3 }}>Skip</button></div> : null;
 const tick = <button onClick={() => toggleDone(t)} aria-label="Toggle complete" className="w-6 h-6 shrink-0 rounded-full border flex items-center justify-center" style={{ borderColor: isD ? C.em : C.line, background: isD ? C.em : "transparent" }}>{isD && <Check size={14} color="#fff" />}</button>;
-const acts = <div className="flex gap-1 shrink-0" style={{ opacity: isLocked(t.id) ? 0.35 : 1 }}><button onClick={() => openEd(t, "edit")} aria-label="Edit" className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: C.line, color: C.t2 }}><Pencil size={13} /></button><button onClick={() => openEd(t, "resched")} aria-label="Reschedule" className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: C.line, color: C.blue }}><CalendarClock size={13} /></button></div>;
+const acts = <div className="flex gap-1 shrink-0"><button onClick={() => openEd(t, "edit")} aria-label={"Edit " + t.title} className="w-11 h-11 rounded-lg flex items-center justify-center" style={{ background: C.line, color: C.t2 }}><Pencil size={16} /></button><button onClick={() => openEd(t, "resched")} aria-label={"Reschedule " + t.title} className="w-11 h-11 rounded-lg flex items-center justify-center" style={{ background: C.line, color: C.blue }}><CalendarClock size={16} /></button><button onClick={() => openDeleteChoice(t)} aria-label={"Delete " + t.title} className="w-11 h-11 rounded-lg flex items-center justify-center" style={{ background: C.line, color: C.red }}>{"\u2715"}</button></div>;
 const tag = <span className="text-[10px] font-semibold" style={{ color: t.id.startsWith("BK") ? C.am : C.blue }}>{t.id}</span>;
 const lk = isLocked(t.id) ? <span className="text-[10px] ml-1.5" style={{ color: C.t3 }}>{"\ud83d\udd12"} Locked</span> : null;
 const pr = priBadge(t);
@@ -840,7 +1115,7 @@ const tx = { color: isD ? C.t3 : C.t1, textDecoration: isD ? "line-through" : "n
 return compact ? (
 <div key={t.id} className="flex items-center gap-2 rounded-xl px-2.5 py-2" style={{ background: C.card }}>{tick}<div className="flex-1 min-w-0 flex items-center gap-1.5">{tag}{lk}<span className="text-sm truncate" style={tx}>{t.title}</span></div><span className="text-[11px] tabular-nums shrink-0" style={{ color: C.t2 }}>{t.t != null ? fmt(t.t) : "\u2014"}</span>{acts}</div>
 ) : (
-<Card key={t.id} className="flex gap-3 items-start"><span className="mt-0.5">{tick}</span><div className="flex-1 min-w-0">{tag}{lk}{pr}<p className="text-sm" style={tx}>{t.title}</p>{t.notes && <p className="text-xs" style={{ color: C.t3 }}>{t.notes}</p>}<p className="text-[11px] mt-0.5" style={{ color: C.t2 }}>{t.cat} {"\u00b7"} {when}</p></div>{acts}</Card>
+<Card key={t.id} className="space-y-1"><div className="flex gap-3 items-start"><span className="mt-0.5">{tick}</span><div className="flex-1 min-w-0">{tag}{lk}{pr}{status === "Overdue" && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.red }}>Overdue</span>}{status === "Skipped" && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.t3 }}>Skipped</span>}<p className="text-sm" style={tx}>{t.title}</p>{t.notes && <p className="text-xs" style={{ color: C.t3 }}>{t.notes}</p>}<p className="text-[11px] mt-0.5" style={{ color: C.t2 }}>{t.cat} {"\u00b7"} {when}</p></div>{acts}</div>{overdueActions}</Card>
 );
 };
 const areaControls = (
@@ -898,7 +1173,7 @@ return (
 <header className="flex items-center justify-between gap-2 px-4" style={{ height: "var(--hh)" }}>
 <div className="flex items-center gap-2 min-w-0"><button onClick={() => setNavO(true)} aria-label="Open navigation menu" className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 text-xl" style={{ background: C.card, color: C.t1 }}>{"\u2630"}</button><h1 style={{ fontSize: ios ? 22 : 20, fontWeight: ios ? 700 : 500, letterSpacing: ios ? "-0.02em" : 0 }}>ZenSchedule</h1></div>
 </header>
-<div className="px-4 pb-2 grid grid-cols-4 gap-2">{[[theme === "light" ? <Sun size={24} /> : <Moon size={24} />, theme === "dark" ? "Dark" : theme === "light" ? "Light" : "OLED", () => setTheme(theme === "dark" ? "light" : theme === "light" ? "oled" : "dark"), false, "Theme: " + theme + ". Tap to change (Dark, Light, OLED Black)"], [<Cloud size={24} />, "Drive", () => setDOpen(true), connected, "Google Drive backup"], [<Camera size={24} />, "Scan", () => setScan({ stage: "pick", mode: "auto" }), false, "Scan document"], [<Plus size={24} color="#fff" />, "Add", () => { const n = new Date(); setMDate(isoOf(n)); { let h = n.getHours(), mi = Math.ceil(n.getMinutes() / 15) * 15; if (mi >= 60) { mi = 0; h = (h + 1) % 24; if (h === 0) setMDate(addDays(isoOf(n), 1)); } setMHH(p2(h)); setMMM(p2(mi)); } setMSched(true); setMMode("form"); setMTried(false); setManual(true); }, false, "Quick add task", true]].map(([ic, lb, fn, dot, al, primary]) => <button key={lb} onClick={fn} aria-label={al} title={al} className="relative rounded-2xl flex flex-col items-center justify-center gap-0.5" style={{ background: primary ? C.blue : C.card, color: primary ? "#fff" : C.t1, height: 64, boxShadow: primary ? "0 4px 14px rgba(0,132,255,.45)" : "none" }}><span style={{ color: primary ? "#fff" : C.blue }}>{ic}</span><span className="text-xs font-bold">{lb}</span>{dot && <span className="absolute top-1.5 right-2 w-2.5 h-2.5 rounded-full" style={{ background: C.em }} />}</button>)}</div>
+<div className="px-4 pb-2 grid grid-cols-4 gap-2">{[[theme === "light" ? <Sun size={24} /> : <Moon size={24} />, theme === "dark" ? "Dark" : theme === "light" ? "Light" : "OLED", () => setTheme(theme === "dark" ? "light" : theme === "light" ? "oled" : "dark"), false, "Theme: " + theme + ". Tap to change (Dark, Light, OLED Black)"], [<Cloud size={24} />, "Drive", () => setDOpen(true), connected, "Google Drive backup"], [<Camera size={24} />, "Scan", () => setScan({ stage: "pick", mode: "auto" }), false, "Scan document"], [<Plus size={24} color="#fff" />, "Add", () => { const n = new Date(); setMDate(isoOf(n)); { let h = n.getHours(), mi = Math.ceil(n.getMinutes() / 15) * 15; if (mi >= 60) { mi = 0; h = (h + 1) % 24; if (h === 0) setMDate(addDays(isoOf(n), 1)); } setMHH(p2(h)); setMMM(p2(mi)); } setMSched(true); setMAlreadyDid(false); setMMode("form"); setMTried(false); setManual(true); }, false, "Quick add task", true]].map(([ic, lb, fn, dot, al, primary]) => <button key={lb} onClick={fn} aria-label={al} title={al} className="relative rounded-2xl flex flex-col items-center justify-center gap-0.5" style={{ background: primary ? C.blue : C.card, color: primary ? "#fff" : C.t1, height: 64, boxShadow: primary ? "0 4px 14px rgba(0,132,255,.45)" : "none" }}><span style={{ color: primary ? "#fff" : C.blue }}>{ic}</span><span className="text-xs font-bold">{lb}</span>{dot && <span className="absolute top-1.5 right-2 w-2.5 h-2.5 rounded-full" style={{ background: C.em }} />}</button>)}</div>
 {(tab === "agenda" || tab === "health") && <div className="px-4">{dateBar}</div>}
 {tab === "agenda" && <div className="px-4">{agendaChips}</div>}
 {tab === "areas" && <div className="px-4 pt-1">{areaControls}</div>}
@@ -927,7 +1202,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 <div className="flex items-center gap-2 px-4 pb-2" style={{ paddingTop: "calc(var(--sb) + 12px)" }}><button onClick={() => setCal(null)} aria-label="Close calendar" className="w-11 h-11 rounded-xl text-lg" style={sel}>{"\u2715"}</button><p className="flex-1 text-lg font-bold">{cal.pick === "form" ? "Pick a date" : "Calendar"}</p><Chip on={view === "month"} onClick={() => setCal({ ...cal, view: "month" })}>Month</Chip><Chip on={view === "week"} onClick={() => setCal({ ...cal, view: "week", wk: calDay })}>Week</Chip></div>
 <div className="flex items-center gap-2 px-4 pb-2"><button onClick={() => (view === "month" ? goM(-1) : goW(-1))} aria-label="Previous" className="w-11 h-11 rounded-xl flex items-center justify-center" style={sel}><ChevronLeft size={20} /></button><p className="flex-1 text-center text-base font-semibold">{title}</p><button onClick={() => (view === "month" ? goM(1) : goW(1))} aria-label="Next" className="w-11 h-11 rounded-xl flex items-center justify-center" style={sel}><ChevronRight size={20} /></button><button onClick={() => { setCal({ ...cal, y: +todayNow.slice(0, 4), m: +todayNow.slice(5, 7) - 1, wk: todayNow }); pick(todayNow); }} className="rounded-xl px-3 h-11 text-sm font-semibold" style={{ background: C.card, color: C.blue }}>Today</button></div>
 <div className="px-4">{view === "month" ? <div className="grid grid-cols-7 gap-1 text-center">{DAYS.map((d) => <span key={d} className="text-[11px] uppercase font-semibold" style={{ color: C.t3 }}>{d}</span>)}{Array.from({ length: lead }, (_, i) => <span key={"b" + i} />)}{Array.from({ length: n }, (_, i) => i + 1).map((d) => { const k = isoD(d), on = k === calDay; return <button key={d} onClick={() => pick(k)} aria-label={k + ((byDate[k] || []).length ? ", " + byDate[k].length + " tasks" : "")} aria-pressed={on} className="h-14 rounded-xl flex flex-col items-center justify-center gap-0.5 text-base tabular-nums font-semibold" style={{ background: on ? C.blue : C.card, color: on ? "#fff" : k === todayNow ? C.blue : C.t1, boxShadow: k === todayNow && !on ? "inset 0 0 0 1.5px " + C.blue : "none" }}>{d}{dots(k, on)}</button>; })}</div> : <div className="space-y-1.5">{wkDays.map((k) => { const on = k === calDay, l = (byDate[k] || []).slice().sort(byPriority); return <button key={k} onClick={() => pick(k)} aria-pressed={on} className="w-full rounded-xl px-3 py-2 flex items-center gap-3 text-left" style={{ background: on ? C.blue : C.card, color: on ? "#fff" : C.t1 }}><span className="w-12 shrink-0"><span className="block text-[11px] uppercase font-semibold" style={{ opacity: 0.8 }}>{DAYS[(new Date(k + "T00:00:00").getDay() + 6) % 7]}</span><span className="block text-xl font-bold tabular-nums leading-tight">{k.slice(8)}</span></span><span className="flex-1 min-w-0 text-xs truncate">{l.length ? l.slice(0, 2).map((t) => t.title).join(" \u00b7 ") + (l.length > 2 ? " +" + (l.length - 2) : "") : "No tasks"}</span>{dots(k, on)}</button>; })}</div>}</div>
-{cal.pick !== "form" && <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-4 space-y-2" style={{ paddingBottom: "calc(var(--sab) + 16px)" }}><p className="text-sm font-semibold">{new Date(calDay + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} {"\u00b7"} {dayTasks.length} task{dayTasks.length === 1 ? "" : "s"}</p>{dayTasks.length === 0 && <Empty>Nothing scheduled.</Empty>}{dayTasks.map((t) => <Card key={t.id} className="flex items-center gap-2"><span className="text-xs tabular-nums font-semibold shrink-0" style={{ color: C.blue }}>{t.t != null ? fmt(t.t) : "--:--"}</span><span className={"flex-1 min-w-0 truncate text-sm" + (done[t.id] ? " line-through" : "")}>{t.title}</span>{priBadge(t)}</Card>)}<div className="grid grid-cols-2 gap-2 pt-1"><button onClick={() => { setSelDate(calDay); setTab("agenda"); setCal(null); }} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>Open in Agenda</button><button onClick={() => { const nw = new Date(); setMDate(calDay); setMHH(p2(nw.getHours())); setMMM(p2(nw.getMinutes())); setMSched(true); setMMode("form"); setMTried(false); setManual(true); setCal(null); }} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>+ Add task here</button></div></div>}
+{cal.pick !== "form" && <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-4 space-y-2" style={{ paddingBottom: "calc(var(--sab) + 16px)" }}><p className="text-sm font-semibold">{new Date(calDay + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} {"\u00b7"} {dayTasks.length} task{dayTasks.length === 1 ? "" : "s"}</p>{dayTasks.length === 0 && <Empty>Nothing scheduled.</Empty>}{dayTasks.map((t) => <Card key={t.id} className="flex items-center gap-2"><span className="text-xs tabular-nums font-semibold shrink-0" style={{ color: C.blue }}>{t.t != null ? fmt(t.t) : "--:--"}</span><span className={"flex-1 min-w-0 truncate text-sm" + (done[t.id] ? " line-through" : "")}>{t.title}</span>{priBadge(t)}</Card>)}<div className="grid grid-cols-2 gap-2 pt-1"><button onClick={() => { setSelDate(calDay); setTab("agenda"); setCal(null); }} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>Open in Agenda</button><button onClick={() => { const nw = new Date(); setMDate(calDay); setMHH(p2(nw.getHours())); setMMM(p2(nw.getMinutes())); setMSched(true); setMAlreadyDid(false); setMMode("form"); setMTried(false); setManual(true); setCal(null); }} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>+ Add task here</button></div></div>}
 </div>);
 })()}
 {secs && (
@@ -962,7 +1237,17 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 </div>}
 {ed.sched && <div className="space-y-1"><div className="flex items-center gap-2 flex-wrap"><span className="text-xs" style={{ color: C.t2 }}>Duration</span>{[15, 30, 60].map((v) => <Chip key={v} on={+ed.dur === v} onClick={() => setEd({ ...ed, dur: String(v) })}>{v === 60 ? "1h" : v + "m"}</Chip>)}<input type="number" min="1" max="720" inputMode="numeric" value={ed.dur} onChange={(e) => setEd({ ...ed, dur: e.target.value })} placeholder="min" aria-label="Duration in minutes" className="w-20 rounded-xl px-2 py-1.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} /></div><p className="text-xs tabular-nums" style={{ color: C.t2 }}>Ends at {fmt(+ed.hh * 60 + +ed.mm + (+ed.dur || 30))}{ed.dur === "" ? " (default 30 min)" : ""}</p></div>}
 <Err m={edErrs.dur} /><Err m={edErrs.date} /><Err m={edErrs.time} />
-<button disabled={Object.keys(edErrs).length > 0} onClick={saveEdit} className="w-full rounded-xl py-3 text-sm font-semibold disabled:opacity-40" style={{ background: C.blue }}>Save changes</button>
+<div className="grid grid-cols-2 gap-2"><button onClick={() => openDeleteChoice(ed.item)} aria-label={"Delete " + ed.item.title} className="w-full h-11 rounded-xl text-sm font-semibold" style={{ background: C.card, color: C.red }}>Delete</button><button disabled={Object.keys(edErrs).length > 0} onClick={saveEdit} className="w-full h-11 rounded-xl text-sm font-semibold disabled:opacity-40" style={{ background: C.blue }}>Save changes</button></div>
+</Sheet>
+)}
+{deleteChoice && (
+<Sheet title="Delete repeating item" onClose={() => setDeleteChoice(null)}>
+<p className="text-sm">{deleteChoice.title}</p>
+<p className="text-xs" style={{ color: C.t2 }}>Choose how much of this series to delete.</p>
+<div className="grid grid-cols-2 gap-2">
+<button onClick={() => deleteTaskItems(deleteChoice, "one")} className="h-11 rounded-xl text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>This one</button>
+<button onClick={() => deleteTaskItems(deleteChoice, "future")} className="h-11 rounded-xl text-sm font-semibold" style={{ background: C.red, color: "#fff" }}>This and all future</button>
+</div>
 </Sheet>
 )}
 {scan && (
@@ -1013,6 +1298,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 {preview.dur > 0 && <span className="text-[11px] px-2 py-1 rounded-full" style={{ background: "#10B98122", color: C.em }}>{preview.dur} min</span>}{preview.notes && <span className="text-[11px] px-2 py-1 rounded-full" style={{ background: C.line, color: C.t2 }}>{"\ud83d\udcdd"} {preview.notes}</span>}</div>}
 </Card>
 ) : <p className="text-xs" style={{ color: C.t3 }}>Start with a shortcode like =PT, or type plain text to save it to the backlog.</p>}
+{preview && toMin(preview.time) != null && isPastSchedule(preview.date || selDate, toMin(preview.time)) && <p className="text-xs rounded-lg px-3 py-2" style={{ background: "#F59E0B22", color: C.am }}>{"\u26a0"} This reminder is in the past. It will still be saved.</p>}
 {Object.values(cliErrs).map((e) => <Err key={e} m={e} />)}
 <button disabled={!cli.trim()} onClick={() => { if (runCli()) setManual(false); }} className="w-full rounded-xl py-3 text-sm font-semibold disabled:opacity-40" style={{ background: C.blue }}>Add</button>
 </>}
@@ -1029,19 +1315,21 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 <div className="flex justify-between gap-2"><Err m={mErrs.notes} /><span className="text-[11px] ml-auto shrink-0" style={{ color: mNotes.length >= LIM.notes ? C.am : C.t3 }}>{mNotes.length}/{LIM.notes}</span></div>
 <div className="flex gap-2">
 <Chip on={mSched} onClick={() => setMSched(true)}>Schedule</Chip>
-<Chip on={!mSched} onClick={() => setMSched(false)}>Backlog</Chip>
+<Chip on={!mSched} onClick={() => { setMSched(false); setMAlreadyDid(false); }}>Backlog</Chip>
 <Chip on={mKeys} onClick={() => setMKeys(!mKeys)}>Quantity</Chip>
 </div>
+{mSched && <Chip on={mAlreadyDid} onClick={() => { const next = !mAlreadyDid; setMAlreadyDid(next); if (next) { setMRepM(false); setMRep("once"); } }}>Log something I already did</Chip>}
 <div className="flex gap-2 items-center">
 <input inputMode="numeric" maxLength={10} value={mDateS} placeholder="DD/MM/YYYY" aria-label="Date" onBlur={completeDate} onChange={(e) => { const v = maskDate(e.target.value, dfmt); setMDateS(v); const iso = parseDateS(v, dfmt); if (iso) setMDate(iso); }} className="w-[7.5rem] shrink-0 rounded-xl px-2.5 py-2.5 text-sm outline-none tabular-nums" style={{ background: C.card, color: C.t1, boxShadow: dfErr ? "inset 0 0 0 1.5px " + C.red : "none" }} />
 {mSched && <>
-<select value={mHH} onChange={(e) => setMHH(e.target.value)} className="rounded-xl px-2 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{Array.from({ length: 24 }, (_, i) => p2(i)).map((v) => <option key={v} disabled={mDate === todayNow && +v < nowD.getHours()}>{v}</option>)}</select>
+<select value={mHH} onChange={(e) => setMHH(e.target.value)} className="rounded-xl px-2 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{Array.from({ length: 24 }, (_, i) => p2(i)).map((v) => <option key={v}>{v}</option>)}</select>
 <span style={{ color: C.t2 }}>:</span>
-<select value={mMM} onChange={(e) => setMMM(e.target.value)} className="rounded-xl px-2 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{minOpts(mMM).map((v) => <option key={v} disabled={mDate === todayNow && +mHH === nowD.getHours() && +v < nowD.getMinutes()}>{v}</option>)}</select>
+<select value={mMM} onChange={(e) => setMMM(e.target.value)} className="rounded-xl px-2 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{minOpts(mMM).map((v) => <option key={v}>{v}</option>)}</select>
 </>}
 <button onClick={() => { setCal({ y: +mDate.slice(0, 4), m: +mDate.slice(5, 7) - 1, view: "month", pick: "form", wk: mDate }); setCalDay(mDate); }} className="ml-auto shrink-0 w-11 h-11 rounded-xl flex items-center justify-center text-xl" style={{ background: C.card, color: C.blue }} aria-label="Pick date from calendar" title="Pick date from calendar">{"\ud83d\udcc5"}</button>
 </div>
 <Err m={mErrs.date} /><Err m={mErrs.time} /><Err m={dfErr} />
+{mPastWarning && <p className="text-xs rounded-lg px-3 py-2" style={{ background: "#F59E0B22", color: C.am }}>{"\u26a0"} This reminder is in the past. It will still be saved.</p>}
 {mSched && badge && <p className="text-xs text-right font-semibold" style={{ color: C.em }}>{"\u2713"} Auto-saved</p>}
 <label className="text-xs block" style={{ color: C.t2 }}>Remind me<select value={mRem} onChange={(e) => setMRem(e.target.value)} className="w-full rounded-xl px-3 py-2.5 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }}><option value="default">Default ({remLabel(remDef[grpOf(CODES[mCode])])} before)</option><option value="15">15m before</option><option value="60">1 hour before</option><option value="2880">2 days before</option><option value="custom">Custom...</option></select></label>
 {mRem === "custom" && <input type="number" min="1" inputMode="numeric" value={mRemC} onChange={(e) => setMRemC(e.target.value)} placeholder="Minutes before (e.g. 90)" className="w-full rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} />}
@@ -1053,7 +1341,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 {durCustom && <input type="number" min="5" max="600" inputMode="numeric" value={mDur} onChange={(e) => { setMEndS(""); setMDur(e.target.value); }} placeholder="Custom minutes (e.g. 50)" className="w-full rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} />}
 <p className="text-xs tabular-nums" style={{ color: C.t2 }}>Start {fmt(mTime)} {"\u2192"} End {fmt(endEff)} {"\u00b7"} {durEff > 0 ? durEff : 0} min (End = Start + Duration)</p>
 {endErr && <div className="text-xs rounded-lg px-3 py-2" style={{ background: "#EF444422", color: C.red }}>{"\u26a0"} {endErr}. <button onClick={() => { setMEndS(""); setDurCustom(false); setMDur(String(defDur)); }} className="underline font-semibold">Set to {defDur} min after start</button> or change the start time above.</div>}</div>}
-{mCode === "HM" && <div className="space-y-2">{mHomeWarn.map((m) => <p key={m} className="text-xs rounded-lg px-3 py-2" style={{ background: "#F59E0B22", color: C.am }}>{"\u26a0"} {m}</p>)}{choreRe.test(mTitle) && mSched && <div className="space-y-1"><p className="text-xs" style={{ color: C.t2 }}>Looks like a routine chore. Suggested: repeat {choreSug}</p><div className="flex gap-2 flex-wrap">{[["once", "Just once"], ["daily", "Daily \u00b7 7 days"], ["weekly", "Weekly \u00b7 4 weeks"]].map(([v, l]) => <Chip key={v} on={mRep === v} onClick={() => setMRep(v)}>{l}{v === choreSug ? " \u2605" : ""}</Chip>)}</div></div>}</div>}
+{mCode === "HM" && <div className="space-y-2">{mHomeWarn.map((m) => <p key={m} className="text-xs rounded-lg px-3 py-2" style={{ background: "#F59E0B22", color: C.am }}>{"\u26a0"} {m}</p>)}{!mAlreadyDid && choreRe.test(mTitle) && mSched && <div className="space-y-1"><p className="text-xs" style={{ color: C.t2 }}>Looks like a routine chore. Suggested: repeat {choreSug}</p><div className="flex gap-2 flex-wrap">{[["once", "Just once"], ["daily", "Daily \u00b7 7 days"], ["weekly", "Weekly \u00b7 4 weeks"]].map(([v, l]) => <Chip key={v} on={mRep === v} onClick={() => setMRep(v)}>{l}{v === choreSug ? " \u2605" : ""}</Chip>)}</div></div>}</div>}
 {mCode === "FI" && <div className="space-y-2"><div className="flex gap-2"><input type="number" min="0" inputMode="decimal" value={mAmt} onChange={(e) => setMAmt(e.target.value)} placeholder="Amount" className="flex-1 min-w-0 rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} /><select value={mCur} onChange={(e) => setMCur(e.target.value)} className="rounded-xl px-2 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{CURS.map((c) => <option key={c}>{c}</option>)}</select></div>{mCur !== baseCur && <input type="number" min="0" inputMode="decimal" value={mRate} onChange={(e) => setMRate(e.target.value)} placeholder={"Exchange rate: 1 " + mCur + " = ? " + baseCur} className="w-full rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} />}{mCur !== baseCur && <button onClick={getRate} className="w-full rounded-xl py-2 text-sm font-semibold" style={{ background: C.card, color: C.blue }}>{"\ud83c\udf10"} Get live rate (1 {mCur} {"\u2192"} {baseCur})</button>}<Chip on={mRepM} onClick={() => setMRepM(!mRepM)}>{"\ud83d\udd01"} Repeat monthly (6 months)</Chip>
 <div className="flex gap-2 items-center"><span className="text-xs" style={{ color: C.t2 }}>Payment</span>{["Pending", "Paid"].map((v) => <Chip key={v} on={mPay === v} onClick={() => setMPay(v)}>{v}</Chip>)}</div><Chip on={mCredit} onClick={() => setMCredit(!mCredit)}>{"\ud83d\udcb3"} Credit card</Chip><div className="grid grid-cols-2 gap-2"><label className="rounded-xl py-2.5 text-sm font-semibold text-center cursor-pointer" style={{ background: C.card, color: C.t1 }}>{"\ud83d\udcf7"} Take receipt photo<input type="file" accept="image/*" capture="environment" hidden onChange={pickRc} /></label><label className="rounded-xl py-2.5 text-sm font-semibold text-center cursor-pointer" style={{ background: C.card, color: C.t1 }}>{"\ud83e\uddfe"} Choose image<input type="file" accept="image/*" hidden onChange={pickRc} /></label></div>{mRc && <div className="flex items-center gap-3"><img src={mRc} alt="Receipt preview" className="h-16 rounded-lg" /><button onClick={() => setMRc("")} className="text-xs" style={{ color: C.red }}>Remove receipt</button></div>}{+mAmt > 0 && +mRate > 0 && mCur !== baseCur && <p className="text-xs" style={{ color: C.t2 }}>{"\u2248"} {baseCur} {Math.round(+mAmt * +mRate).toLocaleString()}</p>}</div>}
 <div className="flex gap-2">{["Low", "Medium", "High"].map((p) => <button key={p} onClick={() => setMPri(p)} className="flex-1 rounded-xl py-2 text-xs font-semibold" style={{ background: mPri === p ? (p === "High" ? C.red : p === "Medium" ? C.am : C.em) : C.card, color: mPri === p ? "#fff" : C.t2 }}>{p}</button>)}</div>
@@ -1072,6 +1360,23 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 {dv.linked && <div className="grid grid-cols-2 gap-2"><button onClick={() => patchDv({ auto: dv.auto === false })} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>Auto-sync: {dv.auto === false ? "Off" : "On"}</button><button onClick={driveOff} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.red }}>Disconnect</button></div>}
 <p className="text-xs" style={{ color: C.t2 }}>Sign in with your Google account to keep a private backup of your schedule. It is stored in a hidden app folder in your Google Drive and is used only by ZenSchedule.</p></Sheet>}
 
+{medSheet && <Sheet title={medEdit ? "Edit medication" : "Add medication"} onClose={() => { setMedSheet(false); setMedEdit(null); setMedForm(emptyMedForm()); }}>
+<div className="space-y-3">
+<label className="text-xs block" style={{ color: C.t2 }}>Name *<input value={medForm.name} maxLength={60} onChange={(e) => setMedForm({ ...medForm, name: e.target.value })} placeholder="e.g. Metformin" aria-label="Medication name" className="w-full h-11 rounded-xl px-3 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }} /></label>
+<label className="text-xs block" style={{ color: C.t2 }}>Dose<input value={medForm.dose} maxLength={30} onChange={(e) => setMedForm({ ...medForm, dose: e.target.value })} placeholder="e.g. 500 mg" aria-label="Medication dose" className="w-full h-11 rounded-xl px-3 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }} /></label>
+<div className="grid grid-cols-2 gap-2">
+<label className="text-xs block" style={{ color: C.t2 }}>Meal anchor<select value={medForm.meal} onChange={(e) => setMedForm({ ...medForm, meal: e.target.value })} aria-label="Meal anchor" className="w-full h-11 rounded-xl px-3 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }}>{MEALS.map(([meal]) => <option key={meal}>{meal}</option>)}</select></label>
+<label className="text-xs block" style={{ color: C.t2 }}>Offset (minutes)<input type="number" value={medForm.off} onChange={(e) => setMedForm({ ...medForm, off: e.target.value })} aria-label="Offset in minutes" className="w-full h-11 rounded-xl px-3 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }} /></label>
+</div>
+<div><p className="text-xs mb-2" style={{ color: C.t2 }}>Days of week</p><div className="grid grid-cols-7 gap-1">{DAYS.map((day, i) => <button key={day} onClick={() => setMedForm((form) => { const days = [...form.days]; days[i] = days[i] ? 0 : 1; return { ...form, days }; })} aria-pressed={!!medForm.days[i]} aria-label={day} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: medForm.days[i] ? C.blue : C.line, color: medForm.days[i] ? "#fff" : C.t2 }}>{day}</button>)}</div></div>
+<div className="grid grid-cols-2 gap-2">
+<label className="text-xs block" style={{ color: C.t2 }}>Supply total (days)<input type="number" min="0" value={medForm.total} onChange={(e) => setMedForm({ ...medForm, total: e.target.value })} aria-label="Supply total" className="w-full h-11 rounded-xl px-3 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }} /></label>
+<label className="text-xs block" style={{ color: C.t2 }}>Current day count<input type="number" min="0" value={medForm.day} onChange={(e) => setMedForm({ ...medForm, day: e.target.value })} aria-label="Current day count" className="w-full h-11 rounded-xl px-3 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }} /></label>
+</div>
+<label className="h-11 flex items-center justify-between gap-3 text-sm"><span>Fasting flag</span><input type="checkbox" checked={medForm.fasting} onChange={(e) => setMedForm({ ...medForm, fasting: e.target.checked })} aria-label="Fasting flag" className="w-5 h-5" /></label>
+<button onClick={saveMedication} className="w-full h-11 rounded-xl text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>{medEdit ? "Save changes" : "Add medication"}</button>
+</div>
+</Sheet>}
 {locked && LoginScreen}
 {emgO && <Sheet title="Emergency card" onClose={() => setEmgO(false)}>{[["name", "Full name"], ["blood", "Blood group"], ["allergies", "Allergies"], ["meds", "Key medications"]].map(([k, l]) => <label key={k} className="text-xs block" style={{ color: C.t2 }}>{l}<input value={emg[k] || ""} maxLength={80} onChange={(e) => setEmg({ ...emg, [k]: e.target.value })} className="w-full rounded-xl px-3 py-2.5 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }} /></label>)}
 <label className="text-xs block" style={{ color: C.t2 }}>Emergency contact phone<input type="tel" inputMode="tel" maxLength={20} value={emg.phone || ""} onChange={(e) => setEmg({ ...emg, phone: e.target.value })} placeholder="e.g. +94 77 123 4567" className="w-full rounded-xl px-3 py-2.5 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }} /></label>
@@ -1081,6 +1386,13 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 {snack && <div key={snack.k} className="absolute left-4 right-4 z-[60] rounded-xl overflow-hidden" style={{ background: "#1F2937", color: "#fff", bottom: "calc(var(--nh) + var(--sab) + " + (undo ? 68 : 12) + "px)" }}><div className="flex items-center gap-3 px-3 py-2.5"><span className="flex-1 min-w-0 truncate text-sm">{snack.text}</span><span className="text-xs tabular-nums opacity-70" aria-hidden>{snackSec}s</span><button onClick={() => { snack.fn(); setSnack(null); }} className="text-sm font-bold px-2 py-1" style={{ color: "#7CC0FF" }}>UNDO</button></div><div className="h-1" style={{ background: "#7CC0FF", animation: "zsShrink 5s linear forwards" }} /></div>}
 {histO && (() => { const yd = addDays(todayNow, -1), items = [...extras.filter((t) => t.date && t.date < todayNow).map((t) => ({ k: "t" + t.id, kind: "task", id: t.id, d: t.date, text: t.title, ok: !!done[t.id], sub: (done[t.id] ? "Completed " + isoToFmt(done[t.id], "DMY") : "Not completed") + (t.t != null ? " \u00b7 " + fmt(t.t) : "") })), ...notifLog.map((n) => ({ k: "n" + n.id, kind: "alert", id: n.id, d: n.d, text: n.title, sub: n.kind + " reminder \u00b7 " + n.at }))], shown = histF === "y" ? items.filter((i) => i.d === yd) : items.filter((i) => i.d < todayNow), ds = [...new Set(shown.map((i) => i.d))].sort().reverse(); return <Sheet title="History & Notifications" onClose={() => setHistO(false)}><div className="flex gap-2"><Chip on={histF === "y"} onClick={() => setHistF("y")}>Yesterday</Chip><Chip on={histF === "a"} onClick={() => setHistF("a")}>All earlier dates</Chip></div>{shown.length === 0 && <Empty>{histF === "y" ? "Nothing from yesterday." : "No earlier history."}</Empty>}{ds.map((d) => <div key={d} className="space-y-2"><p className="text-xs font-bold uppercase" style={{ color: C.blue }}>{d === yd ? "Yesterday \u00b7 " + isoToFmt(d, "DMY") : isoToFmt(d, "DMY")}</p>{shown.filter((i) => i.d === d).map((i) => <div key={i.k} className="flex items-center gap-2 border-t pt-2" style={{ borderColor: C.line }}><span aria-hidden>{i.kind === "task" ? (i.ok ? "\u2705" : "\u2b1c") : "\ud83d\udd14"}</span><div className="flex-1 min-w-0"><p className="text-sm truncate">{i.text}</p><p className="text-xs" style={{ color: C.t2 }}>{i.sub}</p></div><button onClick={() => delHist([i])} aria-label={"Delete " + i.text} className="text-sm px-2" style={{ color: C.red }}>{"\ud83d\uddd1"}</button></div>)}</div>)}{histF === "y" && shown.length > 0 && <button onClick={() => delHist(shown)} className="w-full rounded-xl py-3 text-sm font-semibold" style={{ background: C.red, color: "#fff" }}>Clear all yesterday's items ({shown.length})</button>}</Sheet>; })()}
 {chkO && (() => { const mine = checks.filter((c) => c.list === chkList), act = mine.filter((c) => !c.done), dn = mine.filter((c) => c.done); return <Sheet title="Daily checklist" onClose={() => setChkO(false)}><div className="flex gap-2">{["Tasks", "Groceries"].map((l) => <Chip key={l} on={chkList === l} onClick={() => setChkList(l)}>{l === "Tasks" ? "\ud83d\udcdd Daily tasks" : "\ud83d\uded2 Groceries"}</Chip>)}</div><div className="flex gap-2"><input value={chkIn} maxLength={40} onChange={(e) => setChkIn(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addCheck(); }} placeholder={chkList === "Tasks" ? "Add a task" : "Add a grocery item"} className="flex-1 min-w-0 rounded-xl px-3 py-2 text-sm outline-none" style={{ background: C.card, color: C.t1 }} /><button onClick={addCheck} className="rounded-xl px-3 py-2 text-sm font-semibold shrink-0" style={{ background: C.blue, color: "#fff" }}>Add</button></div>{act.length === 0 && <Empty>All done. Nothing left to do.</Empty>}{act.map((it) => <div key={it.id} className="flex items-center gap-3"><button onClick={() => toggleCheck(it)} aria-label={"Mark " + it.text + " completed"} className="w-7 h-7 rounded-full border-2 shrink-0" style={{ borderColor: C.blue }} /><span className="flex-1 min-w-0 truncate text-sm">{it.text}</span><button onClick={() => delCheck(it)} aria-label={"Delete " + it.text} className="text-xs px-1" style={{ color: C.t3 }}>{"\u2715"}</button></div>)}{dn.length > 0 && <div className="space-y-2 pt-2 border-t" style={{ borderColor: C.line }}><div className="flex justify-between items-center"><p className="text-xs font-bold uppercase" style={{ color: C.em }}>Completed ({dn.length})</p><button onClick={() => { const rm = dn; setChecks((c) => c.filter((x) => !rm.some((r) => r.id === x.id))); startSnack("Cleared " + rm.length + " completed", () => setChecks((c) => [...c, ...rm])); }} className="text-xs underline" style={{ color: C.t2 }}>Clear completed</button></div>{dn.map((it) => <div key={it.id} className="flex items-center gap-3"><button onClick={() => toggleCheck(it)} aria-label={"Mark " + it.text + " not completed"} className="w-7 h-7 rounded-full shrink-0 flex items-center justify-center text-sm" style={{ background: C.em, color: "#fff" }}>{"\u2713"}</button><span className="flex-1 min-w-0 truncate text-sm line-through" style={{ color: C.t3 }}>{it.text}</span><button onClick={() => delCheck(it)} aria-label={"Delete " + it.text} className="text-xs px-1" style={{ color: C.t3 }}>{"\u2715"}</button></div>)}</div>}</Sheet>; })()}
+{missedOpen && <Sheet title="Missed reminders" onClose={() => { setMissedOpen(false); try { localStorage.removeItem(MISSED_PENDING_KEY); } catch (error) { flash("Missed reminders could not be dismissed: " + (error.message || "storage unavailable")); } }}>
+<p className="text-xs" style={{ color: C.t2 }}>These reminders were due while ZenSchedule was closed. A browser trigger may also have delivered one; the app cannot confirm delivery.</p>
+{missedList.map((event) => <div key={event.key} className="border-t pt-2" style={{ borderColor: C.line }}>
+<p className="text-sm font-semibold">{event.title}</p>
+<p className="text-xs" style={{ color: C.t2 }}>{event.kind} {"\u00b7"} {isoToFmt(event.date, "DMY")} {fmt(event.minutes)}</p>
+</div>)}
+</Sheet>}
 {notifO && <Sheet title="Notifications & Commands" onClose={() => setNotifO(false)}>
 <div className="space-y-2"><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Permission &amp; test</p><div className="flex items-center justify-between gap-2"><span className="text-sm">Device permission</span><b className="text-sm" style={{ color: perm === "granted" ? C.em : perm === "denied" ? C.red : C.am }}>{perm === "granted" ? "Allowed \u2713" : perm === "denied" ? "Blocked \u2717" : perm === "unsupported" ? "Not supported" : "Not asked yet"}</b></div>{perm === "denied" && <p className="text-xs" style={{ color: C.t2 }}>Blocked. Tap the lock icon next to the web address, open Site settings, set Notifications to Allow, then reload.</p>}<div className="grid grid-cols-2 gap-2">{perm !== "granted" && perm !== "unsupported" && <button onClick={() => { enableNotif(); setTimeout(() => setPerm(Notification.permission), 1500); }} className="rounded-xl py-2.5 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>Allow notifications</button>}<button onClick={testNotif} className="rounded-xl px-3 py-2.5 text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>{"\ud83d\udd14"} Test notification</button></div>{testRes && <p className="text-xs rounded-lg px-3 py-2" style={{ background: testRes.ok ? "#10B98122" : "#EF444422", color: testRes.ok ? C.em : C.red }}>{testRes.msg}</p>}</div>
 <div className="space-y-2 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Schedule a notification</p>
@@ -1088,7 +1400,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 <div className="grid grid-cols-2 gap-2"><label className="text-xs block" style={{ color: C.t2 }}>Date * (DD/MM/YYYY)<input inputMode="numeric" maxLength={10} value={nfDate} onChange={(e) => setNfDate(maskDate(e.target.value, "DMY"))} placeholder="25/10/2026" aria-label="Date" className="w-full rounded-xl px-3 py-2.5 text-sm mt-1 outline-none tabular-nums" style={{ background: C.card, color: C.t1 }} /></label><label className="text-xs block" style={{ color: C.t2 }}>Time * (HH:mm, 24h)<input inputMode="numeric" maxLength={5} value={nfTime} onChange={(e) => setNfTime(maskTime(e.target.value))} placeholder="14:30" aria-label="Time" className="w-full rounded-xl px-3 py-2.5 text-sm mt-1 outline-none tabular-nums" style={{ background: C.card, color: C.t1 }} /></label></div>
 {nfTried && !parseDateS(nfDate, "DMY") && <Err m="Date must be in DD/MM/YYYY format" />}{nfTried && parseTimeS(nfTime) == null && <Err m="Time must be in 24-hour HH:mm format" />}
 <button onClick={() => { setNfTried(true); const err = saveNotif(nfTitle, parseDateS(nfDate, "DMY"), parseTimeS(nfTime)); if (err) { flash(err); return; } setNfTitle(""); setNfDate(""); setNfTime(""); setNfTried(false); flash("Notification scheduled \u2713"); }} className="w-full rounded-xl py-3 text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>Save notification</button></div>
-<div className="space-y-2 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Scheduled ({sortedN.length})</p>{sortedN.length === 0 && <Empty>Nothing scheduled yet.</Empty>}{sortedN.map((n) => { const past = new Date(n.date + "T00:00:00").getTime() + n.t * 60000 <= Date.now(); return <div key={n.id} className="flex items-center gap-2 border-t pt-2" style={{ borderColor: C.line }}><div className="flex-1 min-w-0"><p className="text-sm truncate">{n.title}</p><p className="text-xs tabular-nums" style={{ color: C.t2 }}>{isoToFmt(n.date, "DMY")} {fmt(n.t)} {"\u00b7"} {past ? "Sent" : "Scheduled"}</p></div><button onClick={() => setNotifs((x) => x.filter((y) => y.id !== n.id))} aria-label={"Delete " + n.title} className="text-sm px-2" style={{ color: C.red }}>{"\ud83d\uddd1"}</button></div>; })}</div>
+<div className="space-y-2 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Scheduled ({sortedN.length})</p>{sortedN.length === 0 && <Empty>Nothing scheduled yet.</Empty>}{sortedN.map((n) => { const past = new Date(n.date + "T00:00:00").getTime() + n.t * 60000 <= Date.now(); return <div key={n.id} className="flex items-center gap-2 border-t pt-2" style={{ borderColor: C.line }}><div className="flex-1 min-w-0"><p className="text-sm truncate">{n.title}</p><p className="text-xs tabular-nums" style={{ color: C.t2 }}>{isoToFmt(n.date, "DMY")} {fmt(n.t)} {"\u00b7"} {past ? "Due" : "Scheduled"}</p></div><button onClick={() => setNotifs((x) => x.filter((y) => y.id !== n.id))} aria-label={"Delete " + n.title} className="text-sm px-2" style={{ color: C.red }}>{"\ud83d\uddd1"}</button></div>; })}</div>
 <div className="space-y-2 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Command line</p><div className="rounded-xl p-3 font-mono text-xs space-y-2 max-h-48 overflow-y-auto" style={{ background: "#0B0F14", color: "#9AE6B4" }} role="log" aria-live="polite">{cmdLog.length === 0 && <p style={{ color: "#6B7380" }}>Type help to see commands.</p>}{cmdLog.map((l, i) => <div key={i}><p style={{ color: "#E5E7EB" }}>{"> "}{l.c}</p><pre className="whitespace-pre-wrap" style={{ color: l.ok ? "#9AE6B4" : "#FCA5A5" }}>{l.o}</pre></div>)}</div><div className="flex gap-2 items-center rounded-xl px-3 py-2 font-mono text-sm" style={{ background: "#0B0F14", color: "#9AE6B4" }}><span>{">"}</span><input value={cmdIn} onChange={(e) => setCmdIn(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") runCmd(cmdIn); }} placeholder='notify "Pay rent" 25/10/2026 09:00' aria-label="Command input" autoCapitalize="off" autoCorrect="off" spellCheck={false} className="flex-1 min-w-0 bg-transparent outline-none" style={{ color: "#E5E7EB" }} /><button onClick={() => runCmd(cmdIn)} aria-label="Run command" className="text-xs font-bold px-2 py-1 rounded-lg" style={{ background: "#1F2937", color: "#9AE6B4" }}>RUN</button></div></div></Sheet>}
 {priSheet && (() => { const it = [...extras, ...backlog].find((x) => x.id === priSheet); if (!it) return null; const cur = it.pri || "Medium"; return <Sheet title="Set priority" onClose={() => setPriSheet(null)}><p className="text-sm truncate">{it.title}</p><div className="grid grid-cols-3 gap-2">{["High", "Medium", "Low"].map((p) => <button key={p} onClick={() => setPri(it.id, p)} aria-pressed={cur === p} className="rounded-xl py-3 text-sm font-bold" style={{ background: cur === p ? PRI_COL[p] : PRI_BG[p], color: cur === p ? (p === "Medium" && theme !== "light" ? "#1F1300" : "#fff") : PRI_COL[p] }}>{p}{cur === p ? " \u2713" : ""}</button>)}</div><p className="text-xs" style={{ color: C.t2 }}>Higher priority tasks appear first: High, then Medium, then Low.</p></Sheet>; })()}
 {navO && <div className="absolute inset-0 z-[70] flex" role="dialog" aria-label="Navigation menu"><div className="w-72 max-w-[80%] h-full flex flex-col p-4 gap-0.5 overflow-y-auto" style={{ background: C.bg, boxShadow: "4px 0 24px rgba(0,0,0,.4)" }}><p className="text-lg font-bold mb-1">ZenSchedule</p>{[["Overview", [["dash", "Dashboard", "\ud83c\udfe0"]]], ["Plan", [["agenda", "Agenda", "\ud83d\udcc5"], ["health", "Health", "\ud83d\udc8a"], ["areas", "Areas", "\ud83d\uddc2"], ["cli", "Command", "\u2328\ufe0f"]]], ["Insights", [["charts", "Charts / Analytics", "\ud83d\udcca"], ["reports", "Reports", "\ud83d\udcc4"]]], ["System", [["settings", "Settings", "\u2699\ufe0f"]]]].map(([g, items]) => <div key={g}><p className="text-[10px] font-bold uppercase tracking-wide mt-3 mb-1" style={{ color: C.t3 }}>{g}</p>{items.map(([k, l, ic]) => <button key={k} onClick={() => { setTab(k); setNavO(false); }} aria-current={tab === k ? "page" : undefined} className="w-full flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-left" style={{ background: tab === k ? "#0084FF22" : "transparent", color: tab === k ? C.blue : C.t1 }}><span aria-hidden>{ic}</span>{l}</button>)}</div>)}</div><button className="flex-1" aria-label="Close menu" onClick={() => setNavO(false)} style={{ background: "rgba(0,0,0,.5)" }} /></div>}

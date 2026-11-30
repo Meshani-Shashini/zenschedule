@@ -23,17 +23,6 @@ export const CHECKS = {
     (!value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && addDays(value, 0) === value)
       ? null
       : `${options.label} is not a valid date`),
-  dateNotPast: (value, options) =>
-    (!value || (options.ctx.orig && options.ctx.orig.date === value) || value >= options.ctx.today
-      ? null
-      : `${options.label} cannot be in the past. Choose today or a later date.`),
-  timeNotPast: (value, options) => {
-    const date = options.data.date || options.ctx.today;
-    return value == null || date !== options.ctx.today || value >= options.ctx.nowMin ||
-      (options.ctx.orig && options.ctx.orig.t === value && options.ctx.orig.date === date)
-      ? null
-      : `${options.label} has already passed. Choose the current time or later.`;
-  },
   unique: (value, options) => {
     const title = String(value ?? "").trim().toLowerCase();
     return title && options.ctx.items.some((item) =>
@@ -50,15 +39,15 @@ export const RULES = {
   Personal: {
     title: [["required"], ["length", { min: 3, max: LIMITS.title }], ["pattern", { re: /[A-Za-z\u00C0-\uFFFF]/, msg: "must contain letters" }], ["unique"]],
     notes: [["length", { min: 0, max: LIMITS.notes }]],
-    date: [["dateValid"], ["dateNotPast"]],
-    time: [["timeNotPast"]],
+    date: [["dateValid"]],
+    time: [],
     qty: [["range", { min: 1, max: 99 }]],
   },
   default: {
     title: [["required"], ["length", { min: 1, max: LIMITS.title }]],
     notes: [["length", { min: 0, max: LIMITS.notes }]],
-    date: [["dateValid"], ["dateNotPast"]],
-    time: [["timeNotPast"]],
+    date: [["dateValid"]],
+    time: [],
     qty: [["range", { min: 1, max: 99 }]],
   },
 };

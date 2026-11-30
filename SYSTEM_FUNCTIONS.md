@@ -46,12 +46,18 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `CHECKS.length: (value, options) =>` | Enforces configured minimum/maximum text length. |
 | `CHECKS.pattern: (value, options) =>` | Tests a non-empty value against a configured regular expression. |
 | `CHECKS.range: (value, options) =>` | Enforces an optional integer range. |
-| `CHECKS.dateValid: (value, options) =>` | Rejects malformed or impossible ISO calendar dates. |
-| `CHECKS.dateNotPast: (value, options) =>` | Rejects dates earlier than today except an unchanged original date. |
-| `CHECKS.timeNotPast: (value, options) =>` | Rejects a time earlier than now on today’s date except an unchanged original time. |
+| `CHECKS.dateValid: (value, options) =>` | Rejects malformed or impossible ISO calendar dates; valid past dates are allowed. |
 | `CHECKS.unique: (value, options) =>` | Rejects a duplicate title in the same category/date, excluding the current item. |
 
 `CHECKS` and `RULES` are configuration objects, documented separately below. The `CHECKS` validator functions are listed here by their exact property name and parameters.
+
+### `src/lib/reminders.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const missedRemindersBetween = (events, after, through, seenKeys = new Set()) =>` | Returns unseen reminder events due after a saved active time and through the current time. |
+| `export const supportsNotificationTriggers = (scope, registration) =>` | Detects the browser's TimestampTrigger and service-worker notification capabilities. |
+| `export const syncNotificationTriggers = async (registration, events, TimestampTrigger, now = Date.now()) =>` | Reconciles future service-worker notifications using Notification Triggers when supported. |
 
 ### `src/lib/voice.js`
 

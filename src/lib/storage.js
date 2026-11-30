@@ -1,3 +1,4 @@
+export const STORAGE_SCHEMA_VERSION = 4;
 export const LS_KEY = "zs_data_v1";
 
 export const lsGet = (key, fallback) => {
@@ -29,6 +30,10 @@ export const migrate = (saved, defaults = {}) => {
       migrated[key] = value && typeof value === "object" && !Array.isArray(value) ? value : fallback;
     }
   }
-  migrated.version = 1;
+  migrated.version = STORAGE_SCHEMA_VERSION;
+  delete migrated.autoIds;
+  delete migrated.autoComplete;
+  if (saved.skipped && typeof saved.skipped === "object" && !Array.isArray(saved.skipped)) migrated.skipped = saved.skipped;
+  else migrated.skipped = {};
   return migrated;
 };

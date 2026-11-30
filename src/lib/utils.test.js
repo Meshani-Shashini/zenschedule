@@ -8,6 +8,10 @@ import { migrate } from "./storage";
 import { CHECKS, RULES, validate } from "./validate";
 import { inWH, whSpan, whStats } from "./workingHours";
 import { parseVoice } from "./voice";
+import { medicationDaysRemaining, medicationRefillNeeded, migrateMedications, normalizeMedication } from "./medications";
+import { removeTaskTargets, taskSeriesTargets } from "./taskDelete";
+import { taskStatus, taskStatusCounts } from "./taskStatus";
+import { missedRemindersBetween, syncNotificationTriggers } from "./reminders";
 
 describe("time and dates", () => {
   it("formats clock minutes and handles values across midnight", () => {
@@ -58,6 +62,62 @@ describe("working hours", () => {
   });
 });
 
+describe("notification reminders", () => {
+  it("finds unseen reminders due after the last active timestamp", () => {
+    const events = [
+      { key: "before", when: 99 },
+      { key: "start", when: 100 },
+      { key: "due", when: 150 },
+      { key: "after", when: 201 },
+      { key: "seen", when: 175 },
+    ];
+    expect(missedRemindersBetween(events, 100, 200, new Set(["seen"])).map((event) => event.key))
+      .toEqual(["due"]);
+  });
+
+  it("schedules future notifications with TimestampTrigger and handles unsupported browsers", async () => {
+    const scheduled = [];
+    const registration = {
+      getNotifications: async () => [],
+      showNotification: async (title, options) => scheduled.push({ title, options }),
+    };
+    class TimestampTrigger {
+      constructor(timestamp) { this.timestamp = timestamp; }
+    }
+    const events = [{ key: "task-1", title: "Meeting", kind: "Reminder", when: 2000 }];
+
+    await expect(syncNotificationTriggers(registration, events, TimestampTrigger, 1000))
+      .resolves.toEqual({ supported: true, scheduled: 1 });
+    expect(scheduled[0].options.showTrigger).toEqual(new TimestampTrigger(2000));
+    await expect(syncNotificationTriggers(registration, events, undefined, 1000))
+      .resolves.toEqual({ supported: false, scheduled: 0 });
+  });
+
+  it("keeps unchanged queued triggers and removes stale future ones", async () => {
+    const closed = [];
+    const scheduled = [];
+    const registration = {
+      getNotifications: async () => [
+        { tag: "zs-trigger:keep", data: { when: 2000 }, close: () => closed.push("keep") },
+        { tag: "zs-trigger:stale", data: { when: 3000 }, close: () => closed.push("stale") },
+      ],
+      showNotification: async (title, options) => scheduled.push({ title, options }),
+    };
+    class TimestampTrigger {
+      constructor(timestamp) { this.timestamp = timestamp; }
+    }
+
+    await syncNotificationTriggers(registration, [
+      { key: "keep", kind: "Reminder", when: 2000 },
+      { key: "new", title: "New", kind: "Task", when: 4000 },
+    ], TimestampTrigger, 1000);
+
+    expect(closed).toEqual(["stale"]);
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0].options.tag).toBe("zs-trigger:new");
+  });
+});
+
 describe("validation", () => {
   const context = {
     today: "2026-02-10", nowMin: 600, items: [{ id: "p1", cat: "Personal", title: "Existing task", date: "2026-02-10" }],
@@ -65,15 +125,14 @@ describe("validation", () => {
 
   it("runs every declared validation check and handles valid values", () => {
     expect(Object.keys(CHECKS)).toEqual([
-      "required", "length", "pattern", "range", "dateValid", "dateNotPast", "timeNotPast", "unique",
+      "required", "length", "pattern", "range", "dateValid", "unique",
     ]);
     expect(CHECKS.required("", { label: "Title" })).toBe("Title is required");
     expect(CHECKS.length("x", { label: "Title", min: 2, max: 10 })).toContain("Title must be 2–10 characters");
     expect(CHECKS.pattern("123", { label: "Title", re: /[a-z]/, msg: "needs letters" })).toBe("Title needs letters");
     expect(CHECKS.range("1.5", { label: "Quantity", min: 1, max: 9 })).toContain("whole number");
     expect(CHECKS.dateValid("2026-02-30", { label: "Date" })).toBe("Date is not a valid date");
-    expect(CHECKS.dateNotPast("2026-02-09", { label: "Date", ctx: context })).toContain("cannot be in the past");
-    expect(CHECKS.timeNotPast(599, { label: "Time", data: { date: context.today }, ctx: context })).toContain("already passed");
+    expect(CHECKS.dateValid("2026-02-09", { label: "Date" })).toBeNull();
     expect(CHECKS.unique("Existing task", {
       label: "Title", cat: "Personal", data: { date: "2026-02-10" }, ctx: context,
     })).toContain("already exists");
@@ -86,6 +145,8 @@ describe("validation", () => {
     expect(validate("Personal", { title: "x", date: "2026-02-10", time: 600 }, context).title)
       .toContain("3–30 characters");
     expect(validate("Official", { title: "x", date: "2026-02-10", time: 600 }, context)).toEqual({});
+    expect(validate("Official", { title: "x", date: "2026-02-09", time: 599 }, context)).toEqual({});
+    expect(validate("Personal", { title: "Past task", date: "2026-02-09", time: 599 }, context)).toEqual({});
     expect(validate("Personal", { title: "Existing task", date: "2026-02-10", time: 600 }, context).title)
       .toContain("already exists");
   });
@@ -142,9 +203,55 @@ describe("finance and migration", () => {
   it("migrates invalid or missing saved values to typed defaults", () => {
     const defaults = { extras: [], done: {}, budget: 100, compact: false, baseCur: "LKR" };
     expect(migrate({ extras: "bad", done: [], budget: "100", compact: true }, defaults))
-      .toMatchObject({ version: 1, extras: [], done: {}, budget: 100, compact: true, baseCur: "LKR" });
+      .toMatchObject({ version: 4, extras: [], done: {}, budget: 100, compact: true, baseCur: "LKR" });
     expect(migrate(null, defaults)).toEqual({});
     expect(migrate({ extras: [{ id: "PT001" }], budget: 200 }, defaults))
-      .toMatchObject({ version: 1, extras: [{ id: "PT001" }], budget: 200, compact: false });
+      .toMatchObject({ version: 4, extras: [{ id: "PT001" }], budget: 200, compact: false });
+  });
+
+  it("bumps the saved-data schema and migrates medication shapes", () => {
+    expect(migrate({ medications: "bad" }, { medications: [] }).version).toBe(4);
+    expect(migrateMedications([
+      { id: "m1", name: "Metformin", dose: "500 mg", meal: "Breakfast", off: 0, freq: [1, 1, 1, 1, 1, 0, 0], total: 30, day: 28 },
+    ])).toEqual([
+      expect.objectContaining({
+        id: "m1", name: "Metformin", dose: "500 mg", meal: "Breakfast", off: 0,
+        days: [1, 1, 1, 1, 1, 0, 0], total: 30, day: 28, fasting: false,
+      }),
+    ]);
+  });
+
+  it("normalizes medication supply and identifies refills at three or fewer days", () => {
+    expect(normalizeMedication({ id: "m1", name: "Aspirin", total: "10", day: "12", days: [1, 0] }))
+      .toMatchObject({ total: 10, day: 10, days: [1, 0, 1, 1, 1, 1, 1] });
+    expect(medicationDaysRemaining({ total: 30, day: 28 })).toBe(2);
+    expect(medicationRefillNeeded({ total: 30, day: 28 })).toBe(true);
+    expect(medicationRefillNeeded({ total: 30, day: 20 })).toBe(false);
+  });
+
+  it("selects only one recurring item or the item and future occurrences", () => {
+    const items = [
+      { id: "h1", seriesId: "series-a", date: "2026-10-01" },
+      { id: "h2", seriesId: "series-a", date: "2026-10-08" },
+      { id: "h3", seriesId: "series-a", date: "2026-10-15" },
+      { id: "h4", seriesId: "series-b", date: "2026-10-08" },
+    ];
+    expect(taskSeriesTargets(items, items[1], "one").map((item) => item.id)).toEqual(["h2"]);
+    expect(taskSeriesTargets(items, items[1], "future").map((item) => item.id)).toEqual(["h2", "h3"]);
+    expect(removeTaskTargets(items, taskSeriesTargets(items, items[1], "future")).map((item) => item.id))
+      .toEqual(["h1", "h4"]);
+  });
+
+  it("calculates overdue, skipped, and done task statuses", () => {
+    const tasks = [
+      { id: "done", date: "2026-10-01", t: 540, dur: 30 },
+      { id: "skipped", date: "2026-10-01", t: 600, dur: 30 },
+      { id: "overdue", date: "2026-10-01", t: 660, dur: 30 },
+      { id: "pending", date: "2026-10-03", t: 540, dur: 30 },
+    ];
+    expect(taskStatus(tasks[2], {}, {}, { today: "2026-10-02", nowMin: 800 })).toBe("Overdue");
+    expect(taskStatus(tasks[3], {}, {}, { today: "2026-10-02", nowMin: 800 })).toBe("Pending");
+    expect(taskStatusCounts(tasks, { done: "2026-10-01" }, { skipped: "2026-10-01" }, { today: "2026-10-02", nowMin: 800 }))
+      .toEqual({ done: 1, skipped: 1, overdue: 1, pending: 1, denominator: 2 });
   });
 });

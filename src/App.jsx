@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { Agenda as AgendaView } from "./views/Agenda";
+import { AreaControls, Areas as AreasView } from "./views/Areas";
 import { Cli as CliView } from "./views/Cli";
 import { Health as HealthView } from "./views/Health";
 import { fmt, maskDate, p2, parseTimeS } from "./lib/time";
@@ -1055,47 +1056,16 @@ return compact ? (
 );
 };
 const areaControls = (
-<div className="space-y-2 pb-2">
-<div className="relative">
-<span className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: C.t3 }}><Search size={16} /></span>
-<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title or ID (e.g. PT001)" className="w-full rounded-xl pl-9 pr-3 py-2.5 text-sm outline-none border" style={{ background: C.card, borderColor: C.line, color: C.t1 }} />
-</div>
-{areaTiles.length > 0 && (
-<div className="flex gap-2 overflow-x-auto">
-<Chip on={!selArea} onClick={() => setArea(null)}>All {areaTiles.reduce((a, x) => a + x[1], 0)}</Chip>
-{areaTiles.map(([c, n]) => <Chip key={c} on={selArea === c} onClick={() => setArea(selArea === c ? null : c)}>{c} {n}</Chip>)}
-</div>
-)}
-<div className="flex gap-2 items-center">
-<select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="flex-1 min-w-0 rounded-xl px-3 py-2 text-xs outline-none" style={{ background: C.card, color: C.t1 }}>
-<option value="time">Sort: Time / schedule</option>
-<option value="priority">Sort: Priority (high to low)</option>
-<option value="category">Sort: Category</option>
-</select>
-<div className="flex rounded-xl overflow-hidden" style={{ background: C.card }}>
-{[[false, LayoutGrid], [true, List]].map(([v, I]) => <button key={String(v)} onClick={() => setCompact(v)} className="px-3 py-2" style={{ background: compact === v ? C.blue : "transparent", color: compact === v ? "#fff" : C.t2 }} aria-label={v ? "Compact view" : "Card view"}><I size={16} /></button>)}
-</div>
-<button onClick={() => setSecs(true)} className="rounded-xl px-3 py-2" style={{ background: C.card, color: C.blue }} aria-label="Show or hide sections"><Eye size={16} /></button>
-</div>
-</div>
+  <AreaControls
+    data={{ C, areaTiles, compact, q, selArea, sortBy }}
+    actions={{ Eye, LayoutGrid, List, Search, setArea, setCompact, setQ, setSecs, setSortBy }}
+  />
 );
 const Areas = (
-<div className="space-y-3">
-<div className={compact ? "space-y-1" : "space-y-2"}>
-<p className="text-xs" style={{ color: C.t2 }}>{selArea || "All areas"} {"\u00b7"} {areaList.length} item{areaList.length === 1 ? "" : "s"}</p>
-{areaList.length ? areaList.map(areaRow) : <Empty>{q ? "No tasks match your search." : "Nothing here yet."}</Empty>}
-</div>
-{!off.Finance && (
-<Card className="space-y-3">
-<p className="text-sm font-semibold">Finance overview <span className="text-xs font-normal" style={{ color: C.t2 }}>{"\u00b7"} {baseCur} {"\u00b7"} this month</span></p>
-<div className="rounded-xl p-3" style={{ background: C.bg }}><p className="text-xs" style={{ color: C.t2 }}>Net balance (income {"\u2212"} expenses)</p><p className="text-xl font-bold tabular-nums" style={{ color: net >= 0 ? C.em : C.red }}>{net < 0 ? "\u2212" : ""}{baseCur} {fm(Math.abs(net))}</p><p className="text-xs tabular-nums" style={{ color: C.t2 }}>Income {fm(totInc)} {"\u2212"} Expenses {fm(totExp)}</p></div>
-<div><div className="flex justify-between items-center text-xs mb-1"><span style={{ color: C.t2 }}>Monthly budget (spent / budget)</span>{budEdit ? <input type="number" autoFocus value={budget} onChange={(e) => setBudget(+e.target.value || 0)} onBlur={() => setBudEdit(false)} className="w-28 text-right rounded-lg px-2 py-1 outline-none" style={{ background: C.bg, color: C.t1 }} /> : <button onClick={() => setBudEdit(true)} className="tabular-nums underline decoration-dotted" aria-label="Edit monthly budget">{fm(totExp)} / {fm(budget)}</button>}</div><Bar pct={bPct} color={bPct >= 100 ? C.red : bPct >= 85 ? C.am : C.blue} />{totExp > budget && <p className="text-xs mt-1" style={{ color: C.red }}>Over budget by {baseCur} {fm(totExp - budget)}</p>}</div>
-<div><div className="flex justify-between text-xs mb-1"><span style={{ color: C.t2 }}>Credit balance (used / limit)</span><span className="tabular-nums">{fm(credUsed)} / {fm(CREDIT_LIMIT)}</span></div><Bar pct={cPct} color={cPct >= 85 ? C.red : C.am} /><div className="flex gap-2 mt-2"><input type="number" min="0" inputMode="decimal" value={cpAmt} onChange={(e) => setCpAmt(e.target.value)} placeholder="Pay off credit card" className="flex-1 min-w-0 rounded-xl px-3 py-2 text-sm outline-none" style={{ background: C.bg, color: C.t1 }} /><button onClick={payCredit} className="rounded-xl px-3 py-2 text-sm font-semibold shrink-0" style={{ background: C.blue, color: "#fff" }}>Pay</button></div></div>
-{fRows.map((r) => <div key={r.k} className="flex justify-between items-center text-sm border-t pt-2" style={{ borderColor: C.line }}><span className="min-w-0 truncate">{r.name}{r.credit && <span className="text-[10px] ml-1.5" style={{ color: C.am }}>{"\ud83d\udcb3"} Credit</span>}{r.rcpt && <button onClick={() => setRcView(r.rcpt)} className="ml-1.5" aria-label="View receipt">{"\ud83e\uddfe"}</button>}</span><span className="flex items-center gap-2 shrink-0"><span className="tabular-nums" style={{ color: r.inc ? C.em : C.red }}>{r.inc ? "+" : "\u2212"}{fm(r.amt)}</span>{r.led && <button onClick={() => setLedger((l) => l.filter((x) => x.id !== r.k))} aria-label={"Remove " + r.name} className="text-xs px-1" style={{ color: C.t3 }}>{"\u2715"}</button>}</span></div>)}
-<div className="space-y-2 border-t pt-3" style={{ borderColor: C.line }}><p className="text-xs font-semibold" style={{ color: C.t2 }}>Add income or expense ({baseCur})</p><div className="flex gap-2"><input value={txf.name} maxLength={30} onChange={(e) => setTxf({ ...txf, name: e.target.value })} placeholder="Name (e.g. Groceries)" className="flex-1 min-w-0 rounded-xl px-3 py-2 text-sm outline-none" style={{ background: C.bg, color: C.t1 }} /><input type="number" min="0" inputMode="decimal" value={txf.amt} onChange={(e) => setTxf({ ...txf, amt: e.target.value })} placeholder="Amount" className="w-24 rounded-xl px-3 py-2 text-sm outline-none" style={{ background: C.bg, color: C.t1 }} /></div><div className="flex gap-2 flex-wrap items-center"><Chip on={!txf.inc} onClick={() => setTxf({ ...txf, inc: false })}>Expense</Chip><Chip on={txf.inc} onClick={() => setTxf({ ...txf, inc: true, credit: false })}>Income</Chip>{!txf.inc && <Chip on={txf.credit} onClick={() => setTxf({ ...txf, credit: !txf.credit })}>{"\ud83d\udcb3"} Credit</Chip>}<button onClick={addTx} className="ml-auto rounded-xl px-4 py-2 text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>Add</button></div></div>
-</Card>
-)}
-</div>
+  <AreasView
+    data={{ C, CREDIT_LIMIT, areaList, areaTiles, baseCur, bPct, budget, budEdit, cPct, compact, cpAmt, credUsed, done, fRows, fm, isLocked, net, nowMin, off, priBadge, q, selArea, skipped, todayNow, totExp, totInc, txf, fmt }}
+    actions={{ CalendarClock, Check, Pencil, addTx, carryTaskToToday, completeTask, openDeleteChoice, openEd, payCredit, setArea, setBudget, setBudEdit, setCompact, setCpAmt, setLedger, setRcView, setSecs, setTxf, skipTask, toggleDone }}
+  />
 );
 
 return (

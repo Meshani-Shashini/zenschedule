@@ -26,6 +26,7 @@ import { useSecurity } from "./hooks/useSecurity";
 import { useHealth } from "./hooks/useHealth";
 import { useNotifications } from "./hooks/useNotifications";
 import { useFinance } from "./hooks/useFinance";
+import { useTasks } from "./hooks/useTasks";
 import { Card } from "./components/Card";
 import { Chip } from "./components/Chip";
 import { Empty } from "./components/Empty";
@@ -202,9 +203,6 @@ const SAVED = migrate(SAVED_RAW, makeMigrationDefaults(isoOf(new Date()), !!SAVE
 function App() {
 const [clock, setClock] = useState(new Date());
 const todayNow = isoOf(clock);
-const [mDateS, setMDateS] = useState(() => isoToFmt(isoOf(new Date()), "DMY"));
-const [durCustom, setDurCustom] = useState(false);
-const [badge, setBadge] = useState(false);
 const draftInit = useRef(false);
 const cliRef = useRef(null);
 const cliRef2 = useRef(null);
@@ -217,60 +215,24 @@ const [workHrs, setWorkHrs] = useState(() => { try { const v = JSON.parse(lsGet(
 const [isOverridden, setIsOverridden] = useState(() => lsGet("zs_whover", "0") === "1");
 const [tab, setTab] = useState("agenda");
 const [plat, setPlat] = useState(REAL || "ios");
-const [done, setDone] = useState(() => SAVED.done || {});
-const [backlog, setBacklog] = useState(() => SAVED.backlog || []);
-const [extras, setExtras] = useState(() => SAVED.extras || []);
-const [cli, setCli] = useState("");
-const [aCat, setACat] = useState(null);
-const [area, setArea] = useState(null);
-const [drawer, setDrawer] = useState(true);
-const [manual, setManual] = useState(false);
-const [mCode, setMCode] = useState("PT");
-const [mTitle, setMTitle] = useState("");
-const [mNum, setMNum] = useState("");
-const [mNotes, setMNotes] = useState("");
-const [mDate, setMDate] = useState(() => isoOf(new Date()));
-const [mHH, setMHH] = useState(() => p2(new Date().getHours()));
-const [mMM, setMMM] = useState(() => p2(new Date().getMinutes()));
-const [mPri, setMPri] = useState("Medium");
-const [sortPri, setSortPri] = useState(() => localStorage.getItem("zs_sortpri") !== "0"), [priSheet, setPriSheet] = useState(null);
-useEffect(() => { try { localStorage.setItem("zs_sortpri", sortPri ? "1" : "0"); } catch (e) {} }, [sortPri]);
-const [mSched, setMSched] = useState(true);
-const [mAlreadyDid, setMAlreadyDid] = useState(false);
-const [mKeys, setMKeys] = useState(false);
 const [toast, setToast] = useState("");
 const [scan, setScan] = useState(null);
-const [openB, setOpenB] = useState(null);
-const [q, setQ] = useState("");
-const [sortBy, setSortBy] = useState("time");
-const [compact, setCompact] = useState(!!SAVED.compact);
-const [ed, setEd] = useState(null);
-const [off, setOff] = useState(SAVED.off || {});
-const [secs, setSecs] = useState(false);
 const [remDef, setRemDef] = useState(SAVED.remDef || REM_DEF), [baseCur, setBaseCur] = useState(SAVED.baseCur || detectCur()), [autoRead, setAutoRead] = useState(!!SAVED.autoRead);
-
 const [snack, setSnack] = useState(null), [snackSec, setSnackSec] = useState(5);
 const [checks, setChecks] = useState(() => SAVED.checks || [{ id: "c1", text: "Milk", list: "Groceries", done: false }, { id: "c2", text: "Eggs", list: "Groceries", done: false }, { id: "c3", text: "Take out the trash", list: "Tasks", done: false }]);
-const [histO, setHistO] = useState(false), [histF, setHistF] = useState("y"), [chkO, setChkO] = useState(false), [chkList, setChkList] = useState("Tasks"), [chkIn, setChkIn] = useState(""), [mEndS, setMEndS] = useState("");
+const [histO, setHistO] = useState(false), [histF, setHistF] = useState("y"), [chkO, setChkO] = useState(false), [chkList, setChkList] = useState("Tasks"), [chkIn, setChkIn] = useState("");
 useEffect(() => { if (!snack) return; setSnackSec(5); const i = setInterval(() => setSnackSec((x) => Math.max(0, x - 1)), 1000), t = setTimeout(() => setSnack(null), 5000); return () => { clearInterval(i); clearTimeout(t); }; }, [snack]);
-useEffect(() => { setMEndS(""); }, [mCode]);
-const [touched, setTouched] = useState(SAVED.touched || []), [skipped, setSkipped] = useState(SAVED.skipped || {});
 const [smallText, setSmallText] = useState(!!SAVED.smallText);
-const [unl, setUnl] = useState(""), [pinIn, setPinIn] = useState(""), [mRepM, setMRepM] = useState(false);
+const [unl, setUnl] = useState(""), [pinIn, setPinIn] = useState("");
 const [updateAvailable, setUpdateAvailable] = useState(false);
 useEffect(() => { document.documentElement.classList.toggle("compact-mode", smallText); }, [smallText]);
 useEffect(() => { const q = new URLSearchParams(location.search); if (q.get("add")) setManual(true); }, []);
-
 const [repO, setRepO] = useState(false), [hgO, setHgO] = useState(false), [rcView, setRcView] = useState(""), [mRc, setMRc] = useState("");
-const [mPay, setMPay] = useState("Pending"), [micHelp, setMicHelp] = useState(false), [mDur, setMDur] = useState(""), [mHeavy, setMHeavy] = useState(true), [mRep, setMRep] = useState("once"), [restS, setRestS] = useState(SAVED.restS ?? 22), [restE, setRestE] = useState(SAVED.restE ?? 6);
-const [vp, setVp] = useState(null), [mRem, setMRem] = useState("default"), [mRemC, setMRemC] = useState(""), [mAmt, setMAmt] = useState(""), [mCur, setMCur] = useState(SAVED.baseCur || detectCur()), [mRate, setMRate] = useState("");
+const [micHelp, setMicHelp] = useState(false), [restS, setRestS] = useState(SAVED.restS ?? 22), [restE, setRestE] = useState(SAVED.restE ?? 6);
 const [selDate, setSelDate] = useState(todayNow);
 const [cal, setCal] = useState(null), [calDay, setCalDay] = useState(todayNow);
-const [mMode, setMMode] = useState("form");
-const [mTried, setMTried] = useState(false);
 const [theme, setTheme] = useState(() => { try { return localStorage.getItem("zs_theme") || "dark"; } catch (e) { return "dark"; } });
 const [undo, setUndo] = useState(null), [snz, setSnz] = useState(SAVED.snz || {}), [dis, setDis] = useState(SAVED.dis || {}), [exp, setExp] = useState(false);
-const [deleteChoice, setDeleteChoice] = useState(null);
 useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("zs_theme", theme); } catch (e) {} const m = document.querySelector("meta[name=theme-color]"); if (m) m.content = theme === "dark" ? "#0D0F12" : theme === "oled" ? "#000000" : "#F4F6F9"; }, [theme]);
 const [dv, setDv] = useState(() => { try { return JSON.parse(localStorage.getItem("zs_drive")) || {}; } catch (e) { return {}; } });
 const [dOpen, setDOpen] = useState(false), [dBusy, setDBusy] = useState(false), [dErr, setDErr] = useState(""), [listen, setListen] = useState(false);
@@ -280,13 +242,28 @@ const {
   setMissedOpen, setNfDate, setNfTime, setNfTitle, setNfTried, setNotifLog, setNotifO,
   setNotifOn, setNotifs, setPerm, setTestRes, setTriggerStatus, testRes, triggerStatus,
 } = useNotifications(SAVED);
+const finance = useFinance(SAVED);
 const {
   budEdit, budget, creditOpen, creditPaid, cpAmt, gAdd, gForm, goals, hName, habits, ledger,
   mCredit, setBudEdit, setBudget, setCreditOpen, setCreditPaid, setCpAmt, setGAdd, setGForm,
   setGoals, setHName, setHabits, setLedger, setMCredit, setSurplus, setTxf, surplus, txf,
-} = useFinance(SAVED);
+} = finance;
+const {
+  aCat, agendaCats, agendaDates, allItems, area, areaList, areaTiles, backlog, badge, compact, deleteChoice,
+  done, drawer, durCustom, ed, extras, mAlreadyDid, mAmt, mCode, mCur, mDate, mDateS, mDur, mEndS, mHeavy,
+  mHH, mKeys, mMM, mMode, mNotes, mNum, mPri, mRate, mRem, mRemC, mRep, mRepM, mSched, mTitle, mTried,
+  manual, mPay, off, openB, preview, priSheet, q, secs, selArea, selCat, shown, skipped, sortBy, sortPri,
+  tasks, todayTasks, touched, vBacklog, vp,
+  setACat, setArea, setBacklog, setBadge, setCompact, setDeleteChoice, setDone, setDrawer, setDurCustom,
+  setEd, setExtras, setMAlreadyDid, setMAmt, setMCode, setMCur, setMDate, setMDateS, setMDur, setMEndS,
+  setMHeavy, setMHH, setMKeys, setMMM, setMMode, setMNotes, setMNum, setMPay, setMPri, setMRate, setMRem,
+  setMRemC, setMRep, setMRepM, setMSched, setMTitle, setMTried, setManual, setOff, setOpenB, setPriSheet,
+  setQ, setSecs, setSkipped, setSortBy, setSortPri, setTouched, setVp, cli, setCli,
+} = useTasks({ saved: SAVED, selectedDate: selDate, categories: CATS, formatTime: fmt, parseCommand: parse, defaultCurrency: SAVED.baseCur || detectCur() });
 const tok = useRef(null), snap = useRef({}), savedAt = useRef(0), first = useRef(true), recRef = useRef(null);
 const patchDv = (p) => setDv((v) => { const n = { ...v, ...p }; try { localStorage.setItem("zs_drive", JSON.stringify(n)); } catch (e) {} return n; });
+const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2600); };
+const startSnack = (text, fn) => setSnack({ text, fn, k: Date.now() });
 const {
   adherence: adh, anchors, cForm, consult, consultState, deleteMedication, doses, emg, emgO,
   emptyMedForm, freq, mealCards, medEdit, medForm, medications, medSheet, openMedForm,
@@ -347,30 +324,11 @@ navigator.serviceWorker.addEventListener("message", onMessage);
 return () => navigator.serviceWorker.removeEventListener("message", onMessage);
 }, []);
 
-const tasks = useMemo(() => [...extras].sort((a, b) => a.t - b.t), [extras]);
-const allItems = [...tasks, ...backlog];
-const todayTasks = useMemo(() => tasks.filter((t) => t.date === selDate && !off[t.cat]).sort(sortPri ? byPriority : (a, b) => a.t - b.t), [tasks, off, selDate, sortPri]);
-const vBacklog = useMemo(() => backlog.filter((b) => !off[b.cat]), [backlog, off]);
 const secCats = CATS.map((c) => [c, allItems.filter((t) => t.cat === c).length + (c === "Health" ? medications.length : 0)]).filter((x) => x[1]);
-const agendaCats = useMemo(() => CATS.map((c) => [c, todayTasks.filter((t) => t.cat === c && !done[t.id] && !skipped[t.id]).length, todayTasks.filter((t) => t.cat === c).length]).filter((x) => x[2]), [todayTasks, done, skipped]);
-const selCat = agendaCats.some((x) => x[0] === aCat) ? aCat : null;
-const shown = todayTasks.filter((t) => !selCat || t.cat === selCat);
-const agendaDates = [...new Set(shown.map((t) => t.date))].sort();
-const areaTiles = useMemo(() => CATS.map((c) => [c, allItems.filter((t) => t.cat === c).length]).filter((x) => x[1] && !off[x[0]]), [tasks, backlog, off]);
-const selArea = areaTiles.some((x) => x[0] === area) ? area : null;
-const PRI = { High: 0, Medium: 1, Low: 2 };
-const areaList = useMemo(() => {
-const s = q.trim().toLowerCase();
-const tk = (t) => (t.t != null ? t.date + fmt(t.t) : "9999");
-const cmp = { time: (a, b) => tk(a).localeCompare(tk(b)), priority: (a, b) => PRI[a.pri || "Medium"] - PRI[b.pri || "Medium"] || tk(a).localeCompare(tk(b)), category: (a, b) => a.cat.localeCompare(b.cat) || tk(a).localeCompare(tk(b)) }[sortBy];
-return [...tasks, ...backlog].filter((t) => !off[t.cat] && (!selArea || t.cat === selArea) && (!s || t.title.toLowerCase().includes(s) || t.id.toLowerCase().includes(s))).sort(cmp);
-}, [tasks, backlog, selArea, q, sortBy, off]);
-const preview = parse(cli, allItems);
 
-const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2600); };
 const {
   bioAvail, bioOn, bioRun, chooseMode, failPad, lockRemain, locked, loginDone, padBusy, padErr,
-  padPress, padShake, padVal, pin, removePin, repLock, reportsUnlocked, resetPad, secLen,
+  padPress, padShake, padVal, pin, removePin, repLock, reportsUnlocked, resetPad, sec, secLen,
   setLock, setLocked, setPadVal, setRepLock, setReportsUnlocked, setSetLock, setSettingsUnlocked,
   setSetup, setup, setupDone, settingsUnlocked, verifyPin,
 } = useSecurity({ savedPin: SAVED.pin, tab, flash });
@@ -490,7 +448,6 @@ const totInc = fRows.filter((r) => r.inc).reduce((a, r) => a + r.amt, 0), totExp
 const credUsed = Math.max(0, creditOpen + fRows.filter((r) => !r.inc && r.credit).reduce((a, r) => a + r.amt, 0) - creditPaid);
 const bPct = budget > 0 ? Math.min(100, Math.round((totExp / budget) * 100)) : 0, cPct = Math.min(100, Math.round((credUsed / CREDIT_LIMIT) * 100));
 const addTx = () => { if (!txf.name.trim() || !(+txf.amt > 0)) { flash("Enter a name and an amount"); return; } setLedger((l) => [...l, { id: "L" + Date.now(), name: txf.name.trim(), amt: +txf.amt, inc: txf.inc, credit: !txf.inc && txf.credit, date: todayNow }]); setTxf({ name: "", amt: "", inc: false, credit: false }); flash("Added to Finance overview"); };
-const startSnack = (text, fn) => setSnack({ text, fn, k: Date.now() });
 const deleteTaskItems = (item, scope = "one") => {
   const all = [...extras, ...backlog];
   const targets = taskSeriesTargets(all, item, scope);
@@ -933,23 +890,6 @@ const Health = (
   />
 );
 
-const areaRow = (t) => {
-const isD = !!done[t.id];
-const when = t.t != null ? (t.date !== todayNow ? t.date + " " : "") + fmt(t.t) : "Unscheduled";
-const status = taskStatus(t, done, skipped, { today: todayNow, nowMin });
-const overdueActions = status === "Overdue" ? <div className="grid grid-cols-4 gap-1 mt-2"><button onClick={() => completeTask(t)} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: C.em, color: "#fff" }}>Complete</button><button onClick={() => openEd(t, "resched")} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: C.card, color: C.blue }}>Reschedule</button><button onClick={() => carryTaskToToday(t)} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: C.card, color: C.am }}>Carry over</button><button onClick={() => skipTask(t)} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: C.card, color: C.t3 }}>Skip</button></div> : null;
-const tick = <button onClick={() => toggleDone(t)} aria-label="Toggle complete" className="w-6 h-6 shrink-0 rounded-full border flex items-center justify-center" style={{ borderColor: isD ? C.em : C.line, background: isD ? C.em : "transparent" }}>{isD && <Check size={14} color="#fff" />}</button>;
-const acts = <div className="flex gap-1 shrink-0"><button onClick={() => openEd(t, "edit")} aria-label={"Edit " + t.title} className="w-11 h-11 rounded-lg flex items-center justify-center" style={{ background: C.line, color: C.t2 }}><Pencil size={16} /></button><button onClick={() => openEd(t, "resched")} aria-label={"Reschedule " + t.title} className="w-11 h-11 rounded-lg flex items-center justify-center" style={{ background: C.line, color: C.blue }}><CalendarClock size={16} /></button><button onClick={() => openDeleteChoice(t)} aria-label={"Delete " + t.title} className="w-11 h-11 rounded-lg flex items-center justify-center" style={{ background: C.line, color: C.red }}>{"\u2715"}</button></div>;
-const tag = <span className="text-[10px] font-semibold" style={{ color: t.id.startsWith("BK") ? C.am : C.blue }}>{t.id}</span>;
-const lk = isLocked(t.id) ? <span className="text-[10px] ml-1.5" style={{ color: C.t3 }}>{"\ud83d\udd12"} Locked</span> : null;
-const pr = priBadge(t);
-const tx = { color: isD ? C.t3 : C.t1, textDecoration: isD ? "line-through" : "none" };
-return compact ? (
-<div key={t.id} className="flex items-center gap-2 rounded-xl px-2.5 py-2" style={{ background: C.card }}>{tick}<div className="flex-1 min-w-0 flex items-center gap-1.5">{tag}{lk}<span className="text-sm truncate" style={tx}>{t.title}</span></div><span className="text-[11px] tabular-nums shrink-0" style={{ color: C.t2 }}>{t.t != null ? fmt(t.t) : "\u2014"}</span>{acts}</div>
-) : (
-<Card key={t.id} className="space-y-1"><div className="flex gap-3 items-start"><span className="mt-0.5">{tick}</span><div className="flex-1 min-w-0">{tag}{lk}{pr}{status === "Overdue" && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.red }}>Overdue</span>}{status === "Skipped" && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.t3 }}>Skipped</span>}<p className="text-sm" style={tx}>{t.title}</p>{t.notes && <p className="text-xs" style={{ color: C.t3 }}>{t.notes}</p>}<p className="text-[11px] mt-0.5" style={{ color: C.t2 }}>{t.cat} {"\u00b7"} {when}</p></div>{acts}</div>{overdueActions}</Card>
-);
-};
 const areaControls = (
   <AreaControls
     data={{ C, areaTiles, compact, q, selArea, sortBy }}

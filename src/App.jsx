@@ -12,6 +12,7 @@ import { missedRemindersBetween, syncNotificationTriggers } from "./lib/reminder
 import { validate } from "./lib/validate";
 import { inWH, whSpan, whStats } from "./lib/workingHours";
 import { parseVoice } from "./lib/voice";
+import { PinPad } from "./components/PinPad";
 import { loadTesseract } from "./lib/ocr";
 import { loadGoogleIdentity } from "./lib/drive";
 import { hashPin } from "./lib/security";
@@ -937,10 +938,19 @@ const loginDone = async (code) => { if (await verifyPin(code)) { if (!(sec && se
 const bioRun = async (onOk) => { try { await bioAuth(sec.cred); resetPad(); onOk(); } catch (e) { setPadErr(bioErrMsg(e) + " Use your PIN instead."); } };
 useEffect(() => { if (locked && bioOn && !bioAuto.current) { bioAuto.current = true; bioRun(() => setLocked(false)); } }, [locked, bioOn]);
 const padPress = (d, len, onDone) => { if (lockRemain > 0 || padBusy) return; const v = (padVal + d).slice(0, len); setPadVal(v); setPadErr(""); if (v.length === len) { setPadBusy(true); setTimeout(async () => { try { await onDone(v); } finally { setPadBusy(false); } }, 120); } };
-const pinPad = (len, onDone, bioHandler) => (<div className="space-y-4 w-full max-w-xs mx-auto">
-<div key={padShake} className="flex justify-center gap-3" style={padShake ? { animation: "zsShake .4s" } : {}} role="status" aria-label={padVal.length + " of " + len + " digits entered"}>{Array.from({ length: len }, (_, i) => <span key={i} className="w-4 h-4 rounded-full" style={{ background: i < padVal.length ? (padErr ? C.red : C.blue) : "transparent", border: "2px solid " + (padErr ? C.red : C.t3) }} />)}</div>
-<p className="text-xs text-center min-h-[1rem]" style={{ color: C.red }} role="alert">{lockRemain > 0 ? "Too many attempts. Try again in " + lockRemain + "s" : padErr}</p>
-<div className="grid grid-cols-3 gap-3">{["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => <button key={d} onClick={() => padPress(d, len, onDone)} aria-label={d} disabled={lockRemain > 0} className="h-16 rounded-2xl text-2xl font-semibold" style={{ background: C.card, color: C.t1 }}>{d}</button>)}{bioHandler ? <button onClick={() => bioRun(bioHandler)} aria-label="Use biometrics" className="h-16 rounded-2xl text-2xl" style={{ background: C.card, color: C.blue }}>{"\ud83e\uddec"}</button> : <span />}<button onClick={() => padPress("0", len, onDone)} aria-label="0" disabled={lockRemain > 0} className="h-16 rounded-2xl text-2xl font-semibold" style={{ background: C.card, color: C.t1 }}>0</button><button onClick={() => setPadVal((v) => v.slice(0, -1))} aria-label="Delete last digit" className="h-16 rounded-2xl text-2xl" style={{ background: C.card, color: C.t2 }}>{"\u232b"}</button></div></div>);
+const pinPad = (len, onDone, bioHandler) => (
+  <PinPad
+    len={len}
+    padVal={padVal}
+    padErr={padErr}
+    lockRemain={lockRemain}
+    padShake={padShake}
+    padBusy={padBusy}
+    onDigit={(digit) => padPress(digit, len, onDone)}
+    onDelete={() => setPadVal((value) => value.slice(0, -1))}
+    onBiometric={bioHandler ? () => bioRun(bioHandler) : null}
+  />
+);
 const LoginScreen = (<div className="absolute inset-0 z-[100] flex flex-col items-center justify-center gap-4 p-6" style={{ background: C.bg }}><p className="text-3xl" aria-hidden>{"\ud83d\udd12"}</p><p className="text-xl font-bold">ZenSchedule is locked</p><p className="text-xs text-center" style={{ color: C.t2 }}>{bioOn ? "Use biometrics, or enter your PIN" : "Enter your PIN"}</p>{pinPad(secLen, loginDone, bioOn ? () => setLocked(false) : null)}</div>);
 const setupDone = async (code) => { if (setup.stage === "enter") { setSetup({ ...setup, stage: "confirm", first: code }); resetPad(); } else if (code !== setup.first) { failPad("PINs didn't match. Start again."); setSetup({ ...setup, stage: "enter", first: "" }); } else if (await setupPin(code, setup.len)) { setSetup(null); resetPad(); flash("PIN saved securely"); } };
 const chooseMode = async (m) => { if (!pin) { flash("Set a PIN first. It is your backup sign-in."); return; } if (m === "pin") { const n = { ...sec, mode: "pin" }; saveSec(n); setSec(n); flash("PIN sign-in selected"); return; } if (!bioAvail) { flash("Biometrics aren't available on this device."); return; } try { const id = await bioEnroll(), n = { ...sec, mode: "bio", cred: id }; saveSec(n); setSec(n); flash("Biometric sign-in enabled. Your PIN stays as backup."); } catch (e) { flash(bioErrMsg(e)); } };

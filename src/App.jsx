@@ -3,6 +3,7 @@ import { Agenda as AgendaView } from "./views/Agenda";
 import { AreaControls, Areas as AreasView } from "./views/Areas";
 import { Cli as CliView } from "./views/Cli";
 import { Health as HealthView } from "./views/Health";
+import { SettingsView as SettingsViewComponent } from "./views/SettingsView";
 import { fmt, maskDate, p2, parseTimeS } from "./lib/time";
 import { addDays, addMon, isoOf, parseDateS, streakOf } from "./lib/dates";
 import { nextId, parse, parseNotifArgs } from "./lib/parse";
@@ -959,7 +960,6 @@ const LoginScreen = (<div className="absolute inset-0 z-[100] flex flex-col item
 const setupDone = async (code) => { if (setup.stage === "enter") { setSetup({ ...setup, stage: "confirm", first: code }); resetPad(); } else if (code !== setup.first) { failPad("PINs didn't match. Start again."); setSetup({ ...setup, stage: "enter", first: "" }); } else if (await setupPin(code, setup.len)) { setSetup(null); resetPad(); flash("PIN saved securely"); } };
 const chooseMode = async (m) => { if (!pin) { flash("Set a PIN first. It is your backup sign-in."); return; } if (m === "pin") { const n = { ...sec, mode: "pin" }; saveSec(n); setSec(n); flash("PIN sign-in selected"); return; } if (!bioAvail) { flash("Biometrics aren't available on this device."); return; } try { const id = await bioEnroll(), n = { ...sec, mode: "bio", cred: id }; saveSec(n); setSec(n); flash("Biometric sign-in enabled. Your PIN stays as backup."); } catch (e) { flash(bioErrMsg(e)); } };
 const removePin = () => { if (confirm("Remove your PIN and biometric sign-in?")) { saveSec(null); setSec(null); setLocked(false); flash("PIN removed"); } };
-const SecurityPanel = (<div className="space-y-3"><p className="text-xs" style={{ color: C.t2 }}>Sign-in method</p>
 <div className="grid grid-cols-2 gap-2"><button onClick={() => chooseMode("pin")} aria-pressed={!bioOn} className="rounded-xl py-3 text-sm font-semibold" style={{ background: !bioOn ? C.blue : C.card, color: !bioOn ? "#fff" : C.t1 }}>{"\ud83d\udd22"} PIN code</button><button onClick={() => chooseMode("bio")} aria-pressed={bioOn} className="rounded-xl py-3 text-sm font-semibold" style={{ background: bioOn ? C.blue : C.card, color: bioOn ? "#fff" : bioAvail ? C.t1 : C.t3 }}>{"\ud83e\uddec"} Biometrics</button></div>
 <p className="text-xs" style={{ color: C.t2 }}>{bioAvail ? "Your PIN always works as a backup if fingerprint or face recognition fails." : "Biometrics aren't available on this device or browser, so the PIN is used."}</p>
 {setup ? <div className="space-y-3"><p className="text-sm text-center font-semibold">{setup.stage === "enter" ? "Enter a new " + setup.len + "-digit PIN" : "Confirm your PIN"}</p>{pinPad(setup.len, setupDone, null)}<button onClick={() => { setSetup(null); resetPad(); }} className="w-full text-xs underline" style={{ color: C.t2 }}>Cancel</button></div> : <div className="space-y-2"><div className="grid grid-cols-2 gap-2"><button onClick={() => { setSetup({ stage: "enter", first: "", len: 4 }); resetPad(); }} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>{pin ? "Change PIN" : "Set PIN"}</button>{pin && <button onClick={removePin} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.red }}>Remove PIN</button>}</div></div>}</div>);
@@ -984,39 +984,13 @@ const ReportsView = !hasReportAccess ? unlockPanel("reports") : (<div className=
 <div className="grid grid-cols-2 gap-2"><button onClick={() => setHistO(true)} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83d\uddc2"} History</button><button onClick={() => setVitO(true)} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83e\ude7a"} Vitals log</button></div>
 <button onClick={shareToday} className="w-full rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83d\udcac"} Share this day's schedule (WhatsApp)</button>
 <div className="grid grid-cols-2 gap-2"><button onClick={exportCsv} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>Export CSV</button><button onClick={exportPdf} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>Export PDF</button></div></div>);
-const SettingsView = !hasSettingsAccess ? unlockPanel("settings") : (<div className="space-y-4"><h2 className="text-lg font-bold">Settings</h2>
-<div className="space-y-3"><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Profile</p>
-<button onClick={() => setEmgO(true)} className="w-full rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83d\ude91"} Emergency card</button>
-</div>
-<div className="space-y-3 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Preferences &amp; Customization</p>
-<label className="flex items-center justify-between gap-3 text-sm">Base currency<select value={baseCur} onChange={(e) => { setBaseCur(e.target.value); setMCur(e.target.value); }} className="rounded-xl px-2 py-2 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{CURS.map((c) => <option key={c}>{c}</option>)}</select></label>
-<label className="flex items-center justify-between gap-3 text-sm">Rest period (Home chores warn)<span className="flex items-center gap-1"><select value={restS} onChange={(e) => setRestS(+e.target.value)} className="rounded-xl px-2 py-2 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{Array.from({ length: 24 }, (_, i) => <option key={i} value={i}>{p2(i)}:00</option>)}</select>{"\u2013"}<select value={restE} onChange={(e) => setRestE(+e.target.value)} className="rounded-xl px-2 py-2 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{Array.from({ length: 24 }, (_, i) => <option key={i} value={i}>{p2(i)}:00</option>)}</select></span></label>
-<p className="text-xs" style={{ color: C.t2 }}>Default reminder before a task, per tab (you can override it on each task)</p>
-{Object.keys(REM_DEF).map((g) => <label key={g} className="flex items-center justify-between gap-3 text-sm">{g === "Official" ? "Work / Official" : g}<select value={remDef[g]} onChange={(e) => setRemDef((r) => ({ ...r, [g]: +e.target.value }))} className="rounded-xl px-2 py-2 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{REM_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>)}
-<label className="flex items-center justify-between gap-3 text-sm">Smaller text (compact view)<input type="checkbox" checked={smallText} onChange={(e) => setSmallText(e.target.checked)} aria-label="Smaller text, compact view" className="w-5 h-5" /></label>
-</div>
-<div className="space-y-3 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Working hours</p>
-<label className="flex items-center justify-between gap-3 text-sm">Override Default Working Hours<input type="checkbox" checked={isOverridden} onChange={(e) => setIsOverridden(e.target.checked)} aria-label="Override default working hours" className="w-5 h-5" /></label>
-<p className="text-xs" style={{ color: C.t2 }}>{isOverridden ? "Using your custom working hours." : "Using the system default (" + fmt(DEFAULT_WH.start) + "\u2013" + fmt(DEFAULT_WH.end) + "). Tick the box to set your own."}</p>
-<div className="grid grid-cols-2 gap-2">{[["start", "Start time"], ["end", "End time"]].map(([k, l]) => <label key={k} className="text-xs block" style={{ color: C.t2 }}>{l} (24h)<div className="flex items-center gap-1 mt-1"><select disabled={!isOverridden} aria-label={l + " hour"} value={p2(Math.floor(workHrs[k] / 60))} onChange={(e) => setWhPart(k, "h", e.target.value)} className="rounded-xl px-2 py-2 text-sm outline-none disabled:opacity-50" style={{ background: C.card, color: C.t1 }}>{Array.from({ length: 24 }, (_, i) => p2(i)).map((v) => <option key={v}>{v}</option>)}</select><span>:</span><select disabled={!isOverridden} aria-label={l + " minute"} value={p2(workHrs[k] % 60)} onChange={(e) => setWhPart(k, "m", e.target.value)} className="rounded-xl px-2 py-2 text-sm outline-none disabled:opacity-50" style={{ background: C.card, color: C.t1 }}>{["00", "15", "30", "45"].map((v) => <option key={v}>{v}</option>)}</select></div></label>)}</div>
-<p className="text-sm tabular-nums">Active: {fmt(effWH.start)}{"\u2013"}{fmt(effWH.end)} {"\u00b7"} {hm(effSpan)} per day{effWH.end <= effWH.start ? " (overnight)" : ""}</p>
-{isOverridden && <button onClick={() => setWorkHrs({ ...DEFAULT_WH })} className="text-xs underline" style={{ color: C.t2 }}>Reset custom hours to default</button>}
-</div>
-<div className="space-y-3 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Notifications</p>
-<button onClick={() => setNotifO(true)} className="w-full rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83d\udd14"} Notification tests & commands</button>
-<p className="text-xs" style={{ color: C.t2 }}>A web app cannot reliably run while it is closed. This browser may schedule reminders through its service worker, but delivery depends on browser and device support. Unsupported or missed reminders are listed the next time ZenSchedule opens.</p>
-<p className="text-xs" role="status" style={{ color: C.t3 }}>{triggerStatus}</p>
-</div>
-<div className="space-y-3 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Security &amp; Access</p>
-{SecurityPanel}
-<button onClick={enableNotif} className="w-full rounded-xl py-2.5 text-sm font-semibold" style={{ background: C.card, color: notifOn ? C.em : C.t1 }}>{notifOn ? "\ud83d\udd14 Browser notifications on" : "Enable browser notifications"}</button>
-<label className="flex items-center justify-between gap-3 text-sm">Read reminders aloud automatically<input type="checkbox" checked={autoRead} onChange={(e) => setAutoRead(e.target.checked)} className="w-5 h-5" /></label>
-{pin && <><label className="flex items-center justify-between gap-3 text-sm">Require PIN to open Settings<input type="checkbox" checked={setLock} onChange={(e) => setSetLock(e.target.checked)} className="w-5 h-5" /></label><label className="flex items-center justify-between gap-3 text-sm">Require PIN to open Reports<input type="checkbox" checked={repLock} onChange={(e) => setRepLock(e.target.checked)} className="w-5 h-5" /></label></>}
-</div>
-<div className="space-y-3 pt-4 border-t" style={{ borderColor: C.line }}><p className="text-xs font-bold uppercase tracking-wide" style={{ color: C.blue }}>Data management</p>
-<div className="grid grid-cols-3 gap-2"><button onClick={backupJson} className="rounded-xl py-2.5 text-xs font-semibold text-center cursor-pointer" style={{ background: C.card, color: C.t1 }}>{"\u2b07"} Backup</button><label className="rounded-xl py-2.5 text-xs font-semibold text-center cursor-pointer" style={{ background: C.card, color: C.t1 }}>{"\u2b06"} Restore<input type="file" accept=".json,application/json" hidden onChange={restoreJson} /></label><button onClick={clearAll} className="rounded-xl py-2.5 text-xs font-semibold text-center cursor-pointer" style={{ background: C.card, color: C.t1 }} >{"\ud83d\uddd1"} Clear all</button></div>
-</div>
-</div>);
+const SettingsView = (
+  <SettingsViewComponent
+    data={{ C, CURS, DEFAULT_WH, REM_DEF, REM_OPTS, autoRead, baseCur, bioAvail, bioOn, effSpan, effWH, fmt, hm, isOverridden, lockRemain, notifOn, padBusy, padErr, padShake, padVal, pin, remDef, repLock, restE, restS, secLen, setLock, setup, smallText, triggerStatus, workHrs }}
+    actions={{ backupJson, chooseMode, clearAll, enableNotif, p2, padPress, removePin, resetPad, restoreJson, setAutoRead, setBaseCur, setEmgO, setIsOverridden, setMCur, setNotifO, setPadVal, setRemDef, setRepLock, setRestE, setRestS, setSetLock, setSetup, setSmallText, setWorkHrs, setWhPart, setupDone }}
+    lockedContent={!hasSettingsAccess ? unlockPanel("settings") : null}
+  />
+);
 const Agenda = (
   <AgendaView
     data={{ C, agendaDates, backlog, dDone, dOverdue, dPct, dSkipped, dTot, done, extras, finAllPend, finTotal, fmt, isoToFmt, openB, priBadge, selDate, shown, todayNow, vBacklog, drawer }}

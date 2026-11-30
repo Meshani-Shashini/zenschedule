@@ -725,7 +725,7 @@ const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([by
 } catch (e) { console.error(e); flash("PDF export failed. Try Export CSV."); } };
 const QUICK = [["Take Vitamins", "HC"], ["Lunch", "PT"], ["Pay Bill", "FI"], ["Call Doctor", "HC"], ["Water Plants", "HM"], ["Workout", "FN"]];
 const vctx = (id, orig) => { const n = new Date(); return { today: isoOf(n), nowMin: n.getHours() * 60 + n.getMinutes(), items: allItems, id, orig }; };
-const cliBase = () => preview ? validate(preview.cat, { title: preview.title, date: preview.date || selDate, time: toMin(preview.time) }, vctx(null)) : cli.trim() ? validate("Personal", { title: cli.trim(), date: selDate }, vctx(null)) : {};
+const cliBase = () => preview ? validate(preview.cat, { title: preview.title, date: preview.date || selDate, time: toMin(preview.time) }, vctx(null)) : (cli || "").trim() ? validate("Personal", { title: (cli || "").trim(), date: selDate }, vctx(null)) : {};
 const cliCheck = () => { const e = cliBase(); if (preview && preview.time && toMin(preview.time) == null) e.time = "Time must be a valid HH:MM (00:00 to 23:59)";
 if (preview && preview.dateBad) e.date = "Date must be DDMMMYY, e.g. 14oct26";
 if (preview && preview.dur !== undefined && (preview.dur < 1 || preview.dur > 720)) e.dur = "Duration must be 1 to 720 minutes";

@@ -109,7 +109,7 @@ export const useTasks = ({ saved, selectedDate, categories, formatTime, parseCom
     done, drawer, durCustom, ed, extras, mAlreadyDid, mAmt, mCode, mCur, mDate, mDateS, mDur, mEndS, mHeavy,
     mHH, mKeys, mMM, mMode, mNotes, mNum, mPri, mRate, mRem, mRemC, mRep, mRepM, mSched, mTitle, mTried,
     manual, mPay, off, openB, preview, priSheet, q, secs, selArea, selCat, shown, skipped, sortBy, sortPri,
-    tasks, todayTasks, touched, vBacklog, vp,
+    tasks, todayTasks, touched, vBacklog, vp, cli,
     setACat, setArea, setBacklog, setBadge, setCompact, setDeleteChoice, setDone, setDrawer, setDurCustom,
     setEd, setExtras, setMAlreadyDid, setMAmt, setMCode, setMCur, setMDate, setMDateS, setMDur, setMEndS,
     setMHeavy, setMHH, setMKeys, setMMM, setMMode, setMNotes, setMNum, setMPay, setMPri, setMRate, setMRem,

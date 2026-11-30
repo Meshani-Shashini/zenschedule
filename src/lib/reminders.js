@@ -10,6 +10,16 @@ export const supportsNotificationTriggers = (scope, registration) =>
   typeof registration?.showNotification === "function" &&
   typeof registration?.getNotifications === "function";
 
+export const showReminderNotification = async (registration, title, options, NotificationConstructor) => {
+  if (typeof registration?.showNotification === "function") {
+    return registration.showNotification(title, options);
+  }
+  if (typeof NotificationConstructor !== "function") {
+    throw new Error("Browser notifications are unavailable.");
+  }
+  return new NotificationConstructor(title, options);
+};
+
 export const syncNotificationTriggers = async (registration, events, TimestampTrigger, now = Date.now()) => {
   if (!supportsNotificationTriggers({ TimestampTrigger }, registration)) {
     return { supported: false, scheduled: 0 };

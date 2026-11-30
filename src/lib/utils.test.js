@@ -11,7 +11,7 @@ import { parseVoice } from "./voice";
 import { medicationDaysRemaining, medicationRefillNeeded, migrateMedications, normalizeMedication } from "./medications";
 import { removeTaskTargets, taskSeriesTargets } from "./taskDelete";
 import { taskStatus, taskStatusCounts } from "./taskStatus";
-import { missedRemindersBetween, syncNotificationTriggers } from "./reminders";
+import { missedRemindersBetween, showReminderNotification, syncNotificationTriggers } from "./reminders";
 
 describe("time and dates", () => {
   it("formats clock minutes and handles values across midnight", () => {
@@ -73,6 +73,29 @@ describe("notification reminders", () => {
     ];
     expect(missedRemindersBetween(events, 100, 200, new Set(["seen"])).map((event) => event.key))
       .toEqual(["due"]);
+  });
+
+  it("uses service-worker notifications when available and falls back to the page API", async () => {
+    const calls = [];
+    const options = { body: "Test" };
+    const registration = {
+      showNotification: async (title, notificationOptions) => calls.push(["worker", title, notificationOptions]),
+    };
+    class NotificationConstructor {
+      constructor(title, notificationOptions) {
+        calls.push(["page", title, notificationOptions]);
+      }
+    }
+
+    await showReminderNotification(registration, "Reminder", options, NotificationConstructor);
+    await showReminderNotification(null, "Fallback", options, NotificationConstructor);
+
+    expect(calls).toEqual([
+      ["worker", "Reminder", options],
+      ["page", "Fallback", options],
+    ]);
+    await expect(showReminderNotification(null, "Unavailable", options, undefined))
+      .rejects.toThrow("Browser notifications are unavailable.");
   });
 
   it("schedules future notifications with TimestampTrigger and handles unsupported browsers", async () => {

@@ -24,6 +24,7 @@ import { loadTesseract } from "./lib/ocr";
 import { loadGoogleIdentity } from "./lib/drive";
 import { useSecurity } from "./hooks/useSecurity";
 import { useHealth } from "./hooks/useHealth";
+import { useNotifications } from "./hooks/useNotifications";
 import { Card } from "./components/Card";
 import { Chip } from "./components/Chip";
 import { Empty } from "./components/Empty";
@@ -246,8 +247,8 @@ const [ed, setEd] = useState(null);
 const [off, setOff] = useState(SAVED.off || {});
 const [secs, setSecs] = useState(false);
 const [remDef, setRemDef] = useState(SAVED.remDef || REM_DEF), [baseCur, setBaseCur] = useState(SAVED.baseCur || detectCur()), [autoRead, setAutoRead] = useState(!!SAVED.autoRead);
-const [notifs, setNotifs] = useState(SAVED.notifs || []), [perm, setPerm] = useState(() => ("Notification" in window ? Notification.permission : "unsupported")), [notifO, setNotifO] = useState(false), [missedList, setMissedList] = useState([]), [missedOpen, setMissedOpen] = useState(false), [triggerStatus, setTriggerStatus] = useState("checking"), [nfTitle, setNfTitle] = useState(""), [nfDate, setNfDate] = useState(""), [nfTime, setNfTime] = useState(""), [nfTried, setNfTried] = useState(false), [cmdIn, setCmdIn] = useState(""), [cmdLog, setCmdLog] = useState([]), [testRes, setTestRes] = useState(null);
-const [snack, setSnack] = useState(null), [snackSec, setSnackSec] = useState(5), [notifLog, setNotifLog] = useState(SAVED.notifLog || []), logSeen = useRef({});
+
+const [snack, setSnack] = useState(null), [snackSec, setSnackSec] = useState(5);
 const [checks, setChecks] = useState(() => SAVED.checks || [{ id: "c1", text: "Milk", list: "Groceries", done: false }, { id: "c2", text: "Eggs", list: "Groceries", done: false }, { id: "c3", text: "Take out the trash", list: "Tasks", done: false }]);
 const [histO, setHistO] = useState(false), [histF, setHistF] = useState("y"), [chkO, setChkO] = useState(false), [chkList, setChkList] = useState("Tasks"), [chkIn, setChkIn] = useState(""), [mEndS, setMEndS] = useState("");
 useEffect(() => { if (!snack) return; setSnackSec(5); const i = setInterval(() => setSnackSec((x) => Math.max(0, x - 1)), 1000), t = setTimeout(() => setSnack(null), 5000); return () => { clearInterval(i); clearTimeout(t); }; }, [snack]);
@@ -261,8 +262,7 @@ useEffect(() => { const q = new URLSearchParams(location.search); if (q.get("add
 const [habits, setHabits] = useState(() => SAVED.habits || [{ id: "h1", name: "Drink water", log: [] }, { id: "h2", name: "Workout", log: [] }, { id: "h3", name: "Read", log: [] }]);
 const [goals, setGoals] = useState(() => (SAVED.goals || [{ id: "g1", name: "Buy Laptop", target: 150000, saved: 0 }]).map((g) => ({ ...g, saved: Math.min(g.saved, g.target) })));
 const [surplus, setSurplus] = useState(() => (SAVED.surplus || 0) + (SAVED.goals || []).reduce((a, g) => a + Math.max(0, g.saved - g.target), 0));
-const [notifOn, setNotifOn] = useState(!!SAVED.notifOn), [repO, setRepO] = useState(false), [hgO, setHgO] = useState(false), [rcView, setRcView] = useState(""), [mRc, setMRc] = useState(""), [hName, setHName] = useState(""), [gForm, setGForm] = useState({ name: "", target: "" }), [gAdd, setGAdd] = useState({});
-const notifSeen = useRef({});
+const [repO, setRepO] = useState(false), [hgO, setHgO] = useState(false), [rcView, setRcView] = useState(""), [mRc, setMRc] = useState(""), [hName, setHName] = useState(""), [gForm, setGForm] = useState({ name: "", target: "" }), [gAdd, setGAdd] = useState({});
 const [ledger, setLedger] = useState(() => SAVED.ledger || []);
 const [budget, setBudget] = useState(SAVED.budget ?? 0), [creditOpen, setCreditOpen] = useState(SAVED.creditOpen ?? 0), [budEdit, setBudEdit] = useState(false), [mCredit, setMCredit] = useState(false), [txf, setTxf] = useState({ name: "", amt: "", inc: false, credit: false });
 const [mPay, setMPay] = useState("Pending"), [micHelp, setMicHelp] = useState(false), [mDur, setMDur] = useState(""), [mHeavy, setMHeavy] = useState(true), [mRep, setMRep] = useState("once"), [restS, setRestS] = useState(SAVED.restS ?? 22), [restE, setRestE] = useState(SAVED.restE ?? 6);
@@ -277,7 +277,13 @@ const [deleteChoice, setDeleteChoice] = useState(null);
 useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("zs_theme", theme); } catch (e) {} const m = document.querySelector("meta[name=theme-color]"); if (m) m.content = theme === "dark" ? "#0D0F12" : theme === "oled" ? "#000000" : "#F4F6F9"; }, [theme]);
 const [dv, setDv] = useState(() => { try { return JSON.parse(localStorage.getItem("zs_drive")) || {}; } catch (e) { return {}; } });
 const [dOpen, setDOpen] = useState(false), [dBusy, setDBusy] = useState(false), [dErr, setDErr] = useState(""), [listen, setListen] = useState(false);
-const tok = useRef(null), snap = useRef({}), savedAt = useRef(0), first = useRef(true), recRef = useRef(null), missedApplied = useRef(false);
+const {
+  cmdIn, cmdLog, logSeen, missedApplied, missedList, missedOpen, nfDate, nfTime, nfTitle, nfTried,
+  notifLog, notifO, notifOn, notifSeen, notifs, perm, setCmdIn, setCmdLog, setMissedList,
+  setMissedOpen, setNfDate, setNfTime, setNfTitle, setNfTried, setNotifLog, setNotifO,
+  setNotifOn, setNotifs, setPerm, setTestRes, setTriggerStatus, testRes, triggerStatus,
+} = useNotifications(SAVED);
+const tok = useRef(null), snap = useRef({}), savedAt = useRef(0), first = useRef(true), recRef = useRef(null);
 const patchDv = (p) => setDv((v) => { const n = { ...v, ...p }; try { localStorage.setItem("zs_drive", JSON.stringify(n)); } catch (e) {} return n; });
 const {
   adherence: adh, anchors, cForm, consult, consultState, deleteMedication, doses, emg, emgO,
@@ -443,7 +449,6 @@ useEffect(() => { const m = +mMM; if (m % tstep) { const up = Math.ceil(m / tste
 useEffect(() => { if (!draftInit.current) { draftInit.current = true; try { const d = JSON.parse(localStorage.getItem("zs_draft") || "null"); if (d && d.mDate) { setMDate(d.mDate); setMHH(d.mHH); setMMM(d.mMM); setMDur(d.mDur || ""); setMEndS(d.mEndS || ""); } } catch (e) {} return; } const t = setTimeout(() => { try { localStorage.setItem("zs_draft", JSON.stringify({ mDate, mHH, mMM, mDur, mEndS })); setBadge(true); setTimeout(() => setBadge(false), 2000); } catch (e) {} }, 400); return () => clearTimeout(t); }, [mDate, mHH, mMM, mDur, mEndS, todayNow]);
 const minOpts = (cur) => [...new Set([...Array.from({ length: 60 / tstep }, (_, i) => p2(i * tstep)), cur])].sort();
 const dfErr = parseDateS(mDateS, "DMY") ? "" : mDateS.length < 10 ? "Enter the date as DD/MM/YYYY" : "That date doesn't exist. Use DD/MM/YYYY";
-useEffect(() => { if (notifO && "Notification" in window) setPerm(Notification.permission); }, [notifO]);
 const validateNotif = (title, dateIso, minutes) => { if (!String(title).trim()) return "Title is required"; if (String(title).trim().length > 40) return "Title is too long (max 40 characters)"; if (!dateIso) return "Date must be in DD/MM/YYYY format"; if (minutes == null) return "Time must be in 24-hour HH:mm format (e.g. 14:30)"; if (new Date(dateIso + "T00:00:00").getTime() + minutes * 60000 <= Date.now()) return "That date and time is in the past"; return ""; };
 const saveNotif = (title, dateIso, minutes) => { const err = validateNotif(title, dateIso, minutes); if (err) return err; setNotifs((n) => [...n, { id: "N" + Date.now().toString(36), title: String(title).trim(), date: dateIso, t: minutes }]); return ""; };
 const sysNotify = (title, body) => { const o = { body, icon: "icon-192.png", tag: "zs-" + Date.now() }; const reg = navigator.serviceWorker && navigator.serviceWorker.getRegistration ? navigator.serviceWorker.getRegistration() : Promise.resolve(null); return reg.then((r) => (r ? r.showNotification(title, o) : new Notification(title, o))); };

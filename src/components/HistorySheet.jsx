@@ -1,7 +1,12 @@
 import { addDays } from "../lib/dates";
-import { Chip } from "./Chip";
+import { Badge } from "./Badge";
+import { Button } from "./Button";
 import { Empty } from "./Empty";
+import { IconButton } from "./IconButton";
+import { ListRow } from "./ListRow";
+import { SegmentedControl } from "./SegmentedControl";
 import { Sheet } from "./Sheet";
+import { Bell, CheckCircle2, Circle, Trash2 } from "./icons";
 
 export const HistorySheet = ({ open, tasks, done, notifications, today, formatTime, formatDate, filter, setFilter, onDelete, onClose }) => {
   if (!open) return null;
@@ -11,48 +16,93 @@ export const HistorySheet = ({ open, tasks, done, notifications, today, formatTi
     ...tasks.filter((task) => task.date && task.date < today).map((task) => ({
       key: "t" + task.id,
       kind: "task",
+      type: "task",
       id: task.id,
       date: task.date,
       text: task.title,
       completed: !!done[task.id],
-      sub: (done[task.id] ? "Completed " + formatDate(done[task.id], "DMY") : "Not completed") +
-        (task.t != null ? " \u00b7 " + formatTime(task.t) : ""),
+      sub: (done[task.id] ? "Completed" : "Not completed") +
+        (task.t != null ? " · " + formatTime(task.t) : ""),
     })),
     ...notifications.map((notification) => ({
       key: "n" + notification.id,
       kind: "alert",
+      type: "alert:" + notification.kind,
       id: notification.id,
       date: notification.d,
       text: notification.title,
-      sub: notification.kind + " reminder \u00b7 " + notification.at,
+      sub: notification.kind + " reminder · " + notification.at,
     })),
   ];
   const shown = filter === "y" ? items.filter((item) => item.date === yesterday) : items.filter((item) => item.date < today);
-  const dates = [...new Set(shown.map((item) => item.date))].sort().reverse();
+  const groups = shown.reduce((all, item) => {
+    const key = JSON.stringify([item.type, item.text]);
+    const group = all.find((entry) => entry.key === key);
+    if (group) group.items.push(item);
+    else all.push({ key, items: [item] });
+    return all;
+  }, []).map((group) => {
+    const latest = group.items.reduce((current, item) => item.date > current.date ? item : current, group.items[0]);
+    return { ...group, item: latest, date: latest.date };
+  });
+  const dates = [...new Set(groups.map((group) => group.date))].sort().reverse();
 
   return (
     <Sheet title="History & Notifications" onClose={onClose}>
-      <div className="flex gap-2">
-        <Chip on={filter === "y"} onClick={() => setFilter("y")}>Yesterday</Chip>
-        <Chip on={filter === "a"} onClick={() => setFilter("a")}>All earlier dates</Chip>
-      </div>
-      {shown.length === 0 && <Empty>{filter === "y" ? "Nothing from yesterday." : "No earlier history."}</Empty>}
+      <SegmentedControl
+        options={[
+          { value: "y", label: "Yesterday" },
+          { value: "a", label: "Earlier" },
+        ]}
+        value={filter}
+        onChange={setFilter}
+      />
+      {groups.length === 0 && <Empty>{filter === "y" ? "Nothing from yesterday." : "No earlier history."}</Empty>}
       {dates.map((date) => (
-        <div key={date} className="space-y-2">
-          <p className="text-xs font-bold uppercase" style={{ color: "var(--blue)" }}>{date === yesterday ? "Yesterday \u00b7 " + formatDate(date, "DMY") : formatDate(date, "DMY")}</p>
-          {shown.filter((item) => item.date === date).map((item) => (
-            <div key={item.key} className="flex items-center gap-2 border-t pt-2" style={{ borderColor: "var(--line)" }}>
-              <span aria-hidden>{item.kind === "task" ? (item.completed ? "\u2705" : "\u2b1c") : "\ud83d\udd14"}</span>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm truncate">{item.text}</p>
-                <p className="text-xs" style={{ color: "var(--t2)" }}>{item.sub}</p>
-              </div>
-              <button onClick={() => onDelete([item])} aria-label={"Delete " + item.text} className="text-sm px-2" style={{ color: "var(--red)" }}>{"\ud83d\uddd1"}</button>
-            </div>
-          ))}
+        <div key={date}>
+          <p className="pb-1" style={{ color: "var(--t2)", fontSize: "var(--fs-xs)", fontWeight: 600 }}>
+            {date === yesterday ? "Yesterday · " + formatDate(date, "DMY") : formatDate(date, "DMY")}
+          </p>
+          {groups.filter((group) => group.date === date).map(({ items: groupItems, item }) => {
+            const Icon = item.kind === "alert" ? Bell : item.completed ? CheckCircle2 : Circle;
+            const iconColor = item.kind === "alert" ? "var(--t2)" : item.completed ? "var(--em)" : "var(--t2)";
+            return (
+              <ListRow
+                key={groupItems[0].key}
+                leading={<Icon aria-hidden="true" size={20} strokeWidth={1.75} style={{ color: iconColor }} />}
+                title={
+                  <span className="font-semibold">
+                    {item.text} {groupItems.length > 1 && <Badge>x{groupItems.length}</Badge>}
+                  </span>
+                }
+                subtitle={<span style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>{item.sub}</span>}
+                right={
+                  <IconButton
+                    icon={Trash2}
+                    label={`Delete ${item.text}`}
+                    size={20}
+                    iconSize={20}
+                    style={{ color: "var(--red)" }}
+                    onClick={() => onDelete(groupItems)}
+                  />
+                }
+              />
+            );
+          })}
         </div>
       ))}
-      {filter === "y" && shown.length > 0 && <button onClick={() => onDelete(shown)} className="w-full rounded-xl py-3 text-sm font-semibold" style={{ background: "var(--red)", color: "#fff" }}>Clear all yesterday's items ({shown.length})</button>}
+      {filter === "y" && shown.length > 0 && (
+        <Button
+          variant="ghost"
+          className="w-full"
+          onClick={() => onDelete(shown)}
+        >
+          <span className="flex items-center justify-center gap-2" style={{ width: "100%", color: "var(--red)" }}>
+            <Trash2 aria-hidden="true" size={20} strokeWidth={1.75} />
+            <span>Clear all yesterday&apos;s items ({shown.length})</span>
+          </span>
+        </Button>
+      )}
     </Sheet>
   );
 };

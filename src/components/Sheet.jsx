@@ -1,11 +1,30 @@
-export const Sheet = ({ title, onClose, children }) => (
+import { IconButton } from "./IconButton";
+import { X } from "./icons";
+
+export const Sheet = ({ title, onClose, children, footer }) => (
   <div className="zs-sheet-backdrop absolute inset-0 z-30 flex items-end" style={{ background: "#000A" }}>
-    <div className="zs-sheet-panel w-full rounded-t-3xl p-4 space-y-3 max-h-[85%] overflow-y-auto" style={{ background: "var(--bg)", border: "1px solid var(--line)", paddingBottom: "calc(var(--sab) + 16px)" }}>
-      <div className="glass sticky top-0 z-10 flex justify-between items-center">
+    <div
+      className="zs-sheet-panel flex w-full max-h-[85%] flex-col overflow-hidden rounded-t-3xl"
+      style={{ background: "var(--bg)", border: "1px solid var(--line)" }}
+    >
+      <div className="glass sticky top-0 z-10 flex shrink-0 items-center justify-between px-4 py-2">
         <h3 className="font-semibold">{title}</h3>
-        <button onClick={onClose} aria-label="Close" style={{ color: "var(--t2)" }}>×</button>
+        <IconButton icon={X} label="Close" onClick={onClose} />
       </div>
-      {children}
+      <div
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-3"
+        style={{ paddingBottom: footer ? undefined : "calc(var(--sab) + 16px)" }}
+      >
+        {children}
+      </div>
+      {footer && (
+        <div
+          className="glass sticky bottom-0 z-10 shrink-0 border-t px-4 pt-2"
+          style={{ borderColor: "var(--line)", paddingBottom: "calc(var(--sab) + 12px)" }}
+        >
+          {footer}
+        </div>
+      )}
     </div>
   </div>
 );

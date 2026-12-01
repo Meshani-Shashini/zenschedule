@@ -43,6 +43,7 @@ import { useTasks } from "./hooks/useTasks";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 import { Card } from "./components/Card";
 import { Badge } from "./components/Badge";
+import { Button } from "./components/Button";
 import { Chip } from "./components/Chip";
 import { IconButton } from "./components/IconButton";
 import { OverflowMenu } from "./components/OverflowMenu";
@@ -50,13 +51,36 @@ import { Empty } from "./components/Empty";
 import { Bar } from "./components/Bar";
 import { Err } from "./components/Err";
 import { Sheet } from "./components/Sheet";
+import { Accordion } from "./components/Accordion";
+import { ListRow } from "./components/ListRow";
+import { SegmentedControl } from "./components/SegmentedControl";
 import { TaskRow } from "./components/TaskRow";
+import { Toggle } from "./components/Toggle";
 import { Dash as DashboardView } from "./views/Dash";
 import { ChartsView as ChartsViewComponent } from "./views/ChartsView";
 import { ReportsView as ReportsViewComponent } from "./views/ReportsView";
-import { ArrowUpDown, Menu } from "lucide-react";
+import {
+  ArrowUpDown,
+  Briefcase,
+  CheckCircle2,
+  Clock,
+  Dumbbell,
+  Film,
+  History,
+  Home as HomeIcon,
+  Info,
+  Menu,
+  ShoppingBag,
+  User,
+  Users,
+  Volume2,
+  Wallet,
+  Wrench,
+  Zap,
+} from "lucide-react";
 import {
   AlertTriangle,
+  BarChart3,
   Bell,
   CalendarClock,
   CalendarDays,
@@ -71,8 +95,11 @@ import {
   Download,
   Droplet,
   Eye,
+  EyeOff,
+  FileText,
   Gear,
   HeartPulse,
+  LayoutDashboard,
   LayoutGrid,
   List,
   Mic,
@@ -81,6 +108,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Settings,
   Sun,
   Terminal,
   WifiOff,
@@ -91,6 +119,18 @@ const C = { bg: "var(--bg)", card: "var(--card)", line: "var(--line)", blue: "va
 const CATS = ["Personal", "Official", "Health", "Fitness", "Home", "Finance", "Maintenance", "Entertainment"];
 const CODES = { PT: "Personal", PS: "Personal", OT: "Official", OM: "Official", HC: "Health", FN: "Fitness", HM: "Home", FI: "Finance", MT: "Maintenance", EN: "Entertainment" };
 const CODE_NAMES = { PT: "Personal task", PS: "Personal shopping", OT: "Official task", OM: "Official meeting", HC: "Health care", FN: "Fitness", HM: "Home", FI: "Finance", MT: "Maintenance", EN: "Entertainment" };
+const TASK_CATEGORIES = [
+  { code: "PT", label: "Personal", icon: User },
+  { code: "PS", label: "Shopping", icon: ShoppingBag },
+  { code: "OT", label: "Work", icon: Briefcase },
+  { code: "OM", label: "Meeting", icon: Users },
+  { code: "HC", label: "Health", icon: HeartPulse },
+  { code: "FN", label: "Fitness", icon: Dumbbell },
+  { code: "HM", label: "Home", icon: HomeIcon },
+  { code: "FI", label: "Finance", icon: Wallet },
+  { code: "MT", label: "Maintenance", icon: Wrench },
+  { code: "EN", label: "Fun", icon: Film },
+];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MEALS = [["Breakfast", 0], ["Lunch", 300], ["Dinner", 660], ["Bedtime", 900]];
 const all7 = [1, 1, 1, 1, 1, 1, 1];
@@ -204,7 +244,6 @@ const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e)
 const readLastActive = () => { try { const value = Number(localStorage.getItem(LAST_ACTIVE_KEY)); return value > 0 ? value : Date.now(); } catch (e) { return Date.now(); } };
 const saveLastActive = (value) => { try { localStorage.setItem(LAST_ACTIVE_KEY, String(value)); } catch (e) {} };
 const readPendingMissed = () => { try { const value = JSON.parse(localStorage.getItem(MISSED_PENDING_KEY) || "[]"); return Array.isArray(value) ? value.filter((event) => event && typeof event.key === "string" && Number.isFinite(event.when)) : []; } catch (e) { return []; } };
-const DURS = [15, 30, 45, 60, 90, 120, 180];
 const PRI_BG = { High: "#EF444426", Medium: "#F59E0B26", Low: "#10B98126" };
 const makeMigrationDefaults = (today, existing = false) => ({
   extras: [], backlog: [], done: {}, taken: {},
@@ -228,8 +267,18 @@ const draftInit = useRef(false);
 const cliRef = useRef(null);
 const cliRef2 = useRef(null);
 const stripRef = useRef(null);
-const [stripBase, setStripBase] = useState(todayNow);
 const [navO, setNavO] = useState(false);
+useEffect(() => {
+  if (!navO) return undefined;
+  const closeOnEscape = (event) => {
+    if (event.key === "Escape") setNavO(false);
+  };
+  document.addEventListener("keydown", closeOnEscape);
+  return () => document.removeEventListener("keydown", closeOnEscape);
+}, [navO]);
+const [fabHidden, setFabHidden] = useState(false);
+const [mTitleFocused, setMTitleFocused] = useState(false);
+const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
 const [gatePin, setGatePin] = useState("");
 const [repF, setRepF] = useState({ p: "month", c: "All" });
 const [workHrs, setWorkHrs] = useState(() => { try { const v = JSON.parse(lsGet("zs_wh", "null")); return v && v.start >= 0 && v.end >= 0 ? v : { ...DEFAULT_WH }; } catch (e) { return { ...DEFAULT_WH }; } });
@@ -283,7 +332,7 @@ const {
 } = useTasks({ saved: SAVED, selectedDate: selDate, categories: CATS, formatTime: fmt, parseCommand: parse, defaultCurrency: SAVED.baseCur || detectCur() });
 const tok = useRef(null), snap = useRef({}), savedAt = useRef(0), first = useRef(true), recRef = useRef(null);
 const patchDv = (p) => setDv((v) => { const n = { ...v, ...p }; try { localStorage.setItem("zs_drive", JSON.stringify(n)); } catch (e) {} return n; });
-const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2600); };
+const flash = (m) => { setToast(m); setTimeout(() => setToast(""), m.endsWith(" · Google Drive") ? 2500 : 2600); };
 const startSnack = (text, fn) => setSnack({ text, fn, k: Date.now() });
 const {
   adherence: adh, anchors, cForm, consult, consultState, deleteMedication, doses, emg, emgO,
@@ -472,6 +521,9 @@ const priBadge = (t) => {
   );
 };
 const hasEnd = mSched;
+const hasDuration = mSched || mCode === "FN";
+const selectedDuration = durCustom || mEndS || ![15, 30, 60].includes(durEff) ? "custom" : String(durEff);
+const endSummary = `Start ${fmt(mTime)} \u2192 End ${fmt(endEff)} \u00b7 ${durEff > 0 ? durEff : 0} min (End = Start + Duration)`;
 const endErr = hasEnd ? (durEff <= 0 ? "End time can't be earlier than the start time" : endEff >= 1440 ? "End time must be before 24:00. Shorten the duration or start earlier" : "") : "";
 const durErr = mCode === "FN" && durEff > 0 ? (durEff < 5 ? "Workout duration must be at least 5 minutes" : durEff > 180 ? "Workout duration can't exceed 3 hours (180 min)" : "") : "";
 const burnout = mCode === "FN" && mHeavy && (() => { const dN = (d) => Math.round(new Date(d + "T00:00:00") / 864e5), all = [...tasks.filter((t) => t.cat === "Fitness" && t.heavy && t.date).map((t) => dN(t.date)), dN(mDate)], x = dN(mDate); if (all.filter((d) => d === x).length > 3) return true; for (let st = x - 6; st <= x; st++) if (all.filter((d) => d >= st && d <= st + 6).length > 3) return true; return false; })();
@@ -578,6 +630,11 @@ const BADGES = (t) => {
 };
 const wd = (clock.getDay() + 6) % 7;
 const alarm = [...tasks.filter((t) => t.t != null && t.date && !done[t.id] && !skipped[t.id] && !off[t.cat]).map((t) => ({ key: t.id + todayNow, title: t.title, notes: t.notes || "", at: t.t, mins: (new Date(t.date + "T00:00:00").getTime() + t.t * 60000 - clock.getTime()) / 60000, lead: remOf(t), kind: isTS(t) ? "Reminder" : "Task" })), ...notifs.map((n) => ({ key: n.id + n.date, title: n.title, notes: "", at: n.t, mins: (new Date(n.date + "T00:00:00").getTime() + n.t * 60000 - clock.getTime()) / 60000, lead: 0, kind: "Notification" })), ...(off.Health ? [] : doses.filter((m) => (freq[m.id] || m.days)[wd] && !taken[m.id + "|" + todayNow]).map((m) => ({ key: m.id + todayNow, title: m.name + " " + m.dose, notes: m.meal, at: m.at, mins: m.at - nowMin, lead: 30, kind: "Medication" })))].find((a) => a.mins <= a.lead && a.mins >= -60 && !(snz[a.key] > nowMin) && !dis[a.key]);
+const alarmTimeText = alarm && (alarm.mins < 0
+  ? hm(Math.ceil(Math.abs(alarm.mins))) + " overdue"
+  : alarm.mins <= 0
+    ? "Due now"
+    : (alarm.mins < 60 ? Math.ceil(alarm.mins) + "m" : hm(Math.ceil(alarm.mins))) + " left");
 const buildReminderEvents = useMemo(() => (after, through) => {
   const events = [];
   const addEvent = (key, title, kind, body, date, minutes) => {
@@ -844,6 +901,7 @@ setScan(null); setTab("agenda"); setDrawer(true);
 const press = (k) => setMNum((v) => (k === "C" ? "" : k === "\u232b" ? v.slice(0, -1) : (v + k).slice(0, 8)));
 const quickAdd = () => { const n = new Date(); setMDate(isoOf(n)); { let h = n.getHours(), mi = Math.ceil(n.getMinutes() / 15) * 15; if (mi >= 60) { mi = 0; h = (h + 1) % 24; if (h === 0) setMDate(addDays(isoOf(n), 1)); } setMHH(p2(h)); setMMM(p2(mi)); } setMSched(true); setMAlreadyDid(false); setMMode("form"); setMTried(false); setManual(true); };
 const anySheetOpen = Boolean(locked || navO || cal || secs || ed || deleteChoice || scan || consult || manual || dOpen || medSheet || emgO || vitO || histO || chkO || missedOpen || notifO || priSheet || rcView || hgO || micHelp || vp);
+const areaFinanceFormOpen = tab === "areas" && !off.Finance;
 
 const ios = plat === "ios";
 const frame = !REAL;
@@ -854,33 +912,101 @@ const rootStyle = frame ? { ...vars, width: 390, height: 784, background: C.bg, 
 const navs = [["agenda", "Agenda", CalendarClock], ["cli", "CLI Add", Terminal], ["health", "Health", HeartPulse], ["areas", "Areas", LayoutGrid]];
 const hh = String(clock.getHours()).padStart(2, "0") + ":" + String(clock.getMinutes()).padStart(2, "0");
 
-const stripDays = Array.from({ length: 91 }, (_, k) => addDays(stripBase, k - 45));
-useEffect(() => { if (stripDays.indexOf(selDate) < 5 || stripDays.indexOf(selDate) > 85) setStripBase(selDate); }, [selDate]);
-useEffect(() => { const el = stripRef.current, idx = stripDays.indexOf(selDate); if (!el || idx < 0) return; const pitch = el.scrollWidth / stripDays.length, left = (idx - 2) * pitch; if (pitch * idx < el.scrollLeft - 1 || pitch * (idx + 1) > el.scrollLeft + el.clientWidth + 1) el.scrollTo({ left, behavior: el.scrollWidth && el.dataset.ready ? "smooth" : "auto" }); el.dataset.ready = "1"; }, [selDate, stripBase]);
-const pageStrip = (dir) => { const el = stripRef.current; if (el) el.scrollBy({ left: dir * el.clientWidth, behavior: "smooth" }); };
+const stripDays = Array.from({ length: 15 }, (_, index) => addDays(selDate, index - 7));
+const selectedDay = new Date(selDate + "T00:00:00");
+const selectedDateLabel = selDate === todayNow
+  ? "Today"
+  : `${selectedDay.toLocaleDateString("en-GB", { weekday: "short" })}, ${selectedDay.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+const stripTasksByDate = useMemo(() => {
+  const grouped = {};
+  tasks.forEach((task) => {
+    if (task.date && !off[task.cat]) (grouped[task.date] = grouped[task.date] || []).push(task);
+  });
+  return grouped;
+}, [tasks, off]);
+const dots = (date, selected, byDate = stripTasksByDate) => {
+  const items = (byDate[date] || []).slice().sort(byPriority);
+  return (
+    <span className="flex h-2 items-center gap-0.5">
+      {items.slice(0, 3).map((task, index) => (
+        <span key={index} className="h-1.5 w-1.5 rounded-full" style={{ background: selected ? "#fff" : PRI_COL[task.pri || "Medium"] }} />
+      ))}
+      {items.length > 3 && <span className="text-[9px] font-bold leading-none" style={{ color: selected ? "#fff" : C.t2 }}>+{items.length - 3}</span>}
+    </span>
+  );
+};
+useEffect(() => {
+  const selectedTile = stripRef.current?.querySelector(`[data-date="${selDate}"]`);
+  if (!selectedTile) return;
+  const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  selectedTile.scrollIntoView({ behavior, block: "nearest", inline: "center" });
+}, [selDate]);
+const hiddenSections = Object.values(off).some(Boolean);
 const dateBar = (
-<div className="pt-1 pb-2 space-y-2">
-<div className="flex items-center gap-1">
-<button onClick={() => pageStrip(-1)} aria-label="Previous dates" className="w-11 h-14 shrink-0 rounded-xl flex items-center justify-center" style={{ background: C.card, color: C.t1 }}><ChevronLeft size={22} /></button>
-<div ref={stripRef} className="flex-1 min-w-0 flex gap-2 overflow-x-auto" style={{ scrollSnapType: "x mandatory", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
-{stripDays.map((d) => {
-const on = d === selDate, has = tasks.some((t) => t.date === d && !off[t.cat]);
-return (
-<button key={d} onClick={() => setSelDate(d)} aria-label={d} aria-pressed={on} className="w-11 h-14 rounded-xl flex flex-col items-center justify-center shrink-0" style={{ scrollSnapAlign: "start", background: on ? C.blue : C.card, color: on ? "#fff" : C.t2 }}>
-<span className="text-xs font-bold uppercase leading-none">{DAYS[(new Date(d + "T00:00:00").getDay() + 6) % 7]}</span>
-<span className="text-xl font-bold tabular-nums leading-tight" style={{ color: on ? "#fff" : d === todayNow ? C.blue : C.t1 }}>{d.slice(8)}</span>
-<span className="w-1.5 h-1.5 rounded-full" style={{ background: has ? (on ? "#fff" : C.em) : "transparent" }} />
-</button>
-);
-})}
-</div>
-<button onClick={() => pageStrip(1)} aria-label="Next dates" className="w-11 h-14 shrink-0 rounded-xl flex items-center justify-center" style={{ background: C.card, color: C.t1 }}><ChevronRight size={22} /></button>
-</div>
-<div className="flex items-center gap-2">
-<span className="flex-1 min-w-0 truncate text-sm font-semibold">{new Date(selDate + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</span>
-<button onClick={() => { setCal({ y: +selDate.slice(0, 4), m: +selDate.slice(5, 7) - 1, view: "month", pick: "sel", wk: selDate }); setCalDay(selDate); }} aria-label="Open calendar" title="Open calendar" className="w-11 h-11 shrink-0 rounded-xl flex items-center justify-center" style={{ background: C.card, color: C.blue }}><CalendarDays size={22} /></button>
-{tab === "agenda" && <button onClick={() => setSecs(true)} aria-label="Show or hide sections" title="Show or hide sections" className="w-11 h-11 shrink-0 rounded-xl flex items-center justify-center" style={{ background: C.card, color: C.blue }}><Eye size={22} /></button>}
-</div>
+<div className="space-y-1">
+  <div className="flex h-11 items-center justify-between gap-2">
+    <div className="min-w-0">
+      <p className="truncate" style={{ fontSize: "var(--fs-lg)", fontWeight: 700 }}>
+        {selectedDateLabel}
+      </p>
+      <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>{selDate.slice(0, 4)}</p>
+    </div>
+    <div className="flex shrink-0 items-center gap-0.5">
+      <IconButton
+        icon={CalendarDays}
+        label="Open calendar"
+        onClick={() => { setCal({ y: +selDate.slice(0, 4), m: +selDate.slice(5, 7) - 1, view: "month", pick: "sel", wk: selDate }); setCalDay(selDate); }}
+      />
+      {tab === "agenda" && <IconButton icon={hiddenSections ? EyeOff : Eye} label="Show or hide sections" onClick={() => setSecs(true)} />}
+      {selDate !== todayNow && <Button variant="secondary" size="sm" onClick={() => setSelDate(todayNow)}>Today</Button>}
+    </div>
+  </div>
+  <div
+    ref={stripRef}
+    className="flex min-w-0 gap-1.5 overflow-x-auto px-3"
+    style={{
+      scrollSnapType: "x mandatory",
+      scrollPaddingInline: 12,
+      scrollbarWidth: "none",
+      WebkitOverflowScrolling: "touch",
+      maskImage: "linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent)",
+      WebkitMaskImage: "linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent)",
+    }}
+  >
+    {stripDays.map((date) => {
+      const selected = date === selDate;
+      const isToday = date === todayNow;
+      return (
+        <button
+          key={date}
+          data-date={date}
+          onClick={() => setSelDate(date)}
+          aria-label={date}
+          aria-pressed={selected}
+          className="flex shrink-0 flex-col items-center justify-center"
+          style={{
+            width: 48,
+            minWidth: 48,
+            height: 60,
+            minHeight: 60,
+            borderRadius: 14,
+            scrollSnapAlign: "center",
+            background: selected ? "var(--blue)" : "var(--card)",
+            color: selected ? "#fff" : "var(--t1)",
+            boxShadow: isToday && !selected ? "inset 0 0 0 1.5px var(--blue)" : "none",
+          }}
+        >
+          <span style={{ color: selected ? "rgba(255,255,255,.8)" : "var(--t2)", fontSize: "var(--fs-xs)" }}>
+            {DAYS[(new Date(date + "T00:00:00").getDay() + 6) % 7]}
+          </span>
+          <span className="tabular-nums" style={{ color: selected ? "#fff" : "var(--t1)", fontSize: "var(--fs-md)", fontWeight: 700 }}>
+            {date.slice(8)}
+          </span>
+          {dots(date, selected)}
+        </button>
+      );
+    })}
+  </div>
 </div>
 );
 const agendaChips = (
@@ -970,7 +1096,16 @@ return (
 <div className={plat + (REAL ? "" : " min-h-screen flex flex-col items-center justify-center gap-3 p-4")} style={{ background: C.deep, color: C.t1, fontFamily: FONTS }}>
 <style>{PCSS}</style>
 {!REAL && <div className="flex rounded-full p-1 text-xs font-semibold" style={{ background: C.card }}>{[["ios", "iOS"], ["android", "Android"]].map(([p, l]) => <button key={p} onClick={() => setPlat(p)} className="rounded-full px-4 py-1.5" style={{ background: plat === p ? C.blue : "transparent", color: plat === p ? "#fff" : C.t2 }}>{l}</button>)}</div>}
-<div className="zs relative overflow-hidden flex flex-col" style={rootStyle}>
+<div
+  className="zs relative overflow-hidden flex flex-col"
+  style={rootStyle}
+  onFocusCapture={(event) => {
+    if (event.target.matches("input, textarea")) setFabHidden(true);
+  }}
+  onBlurCapture={(event) => {
+    if (!event.relatedTarget?.matches?.("input, textarea")) setFabHidden(false);
+  }}
+>
 {needRefresh && <div className="absolute top-2 left-1/2 -translate-x-1/2 z-[80] flex items-center rounded-full" style={{ background: C.blue, color: "#fff" }}><button onClick={update} className="rounded-full px-4 py-2 text-xs font-semibold">Update available, tap to reload</button><button onClick={dismiss} aria-label="Dismiss update banner" className="rounded-full px-3 py-2 text-sm font-semibold">{"\u00d7"}</button></div>}
 <div className="shrink-0" style={topBar}>
 {frame ? <StatusBar plat={plat} time={hh} /> : <div style={{ height: "var(--sb)" }} />}
@@ -992,7 +1127,60 @@ return (
 {tab === "agenda" && <div className="px-4">{agendaChips}</div>}
 {tab === "areas" && <div className="px-4 pt-1">{areaControls}</div>}
 </div>
-<main className="flex-1 min-h-0 overflow-y-auto px-4 pt-3" style={{ paddingBottom: "calc(88px + env(safe-area-inset-bottom))" }}>{tab === "dash" ? <DashboardView data={{ C, baseCur, dDone, dTot, dSkipped, dOverdue, net, fm, finAllPend, monthDone, monthSkipped, monthOverdue, effWH, isOverridden, wst, effSpan, hm, dashItems, fmt, priBadge }} actions={{ openHabits: () => setHgO(true), openChecklist: () => setChkO(true) }} /> : tab === "charts" ? <ChartsViewComponent data={{ C, PAL, doneRate, budget, totExp, bestStreak, monthKey, pie, expBy, catBy, habits, todayNow, goals }} /> : tab === "reports" ? ReportsView : tab === "settings" ? SettingsView : tab === "agenda" ? Agenda : tab === "cli" ? Cli : tab === "health" ? Health : Areas}</main>
+<main className="flex-1 min-h-0 overflow-y-auto px-4 pt-3" style={{ paddingBottom: "calc(88px + env(safe-area-inset-bottom))" }}>
+{alarm && (
+  <div
+    className="zs-alarm-banner flex flex-col gap-2"
+    style={{
+      position: "sticky",
+      top: 0,
+      zIndex: 30,
+      margin: "8px 12px",
+      padding: "var(--space-3)",
+      border: "1px solid var(--red)",
+      borderRadius: "var(--radius-lg)",
+      background: "color-mix(in srgb, var(--red) 12%, var(--card))",
+    }}
+  >
+    <div className="flex min-w-0 items-center gap-2">
+      <Bell size={20} strokeWidth={1.75} color="var(--red)" aria-hidden="true" />
+      <span className="truncate" style={{ color: "var(--red)", fontSize: "var(--fs-xs)", fontWeight: 600 }}>
+        {alarm.kind.toUpperCase()} {"\u00b7"} {fmt(alarm.at)}
+      </span>
+      <span className="ml-auto shrink-0" style={{ color: "var(--red)", fontSize: "var(--fs-xs)", fontWeight: 600 }}>
+        {alarmTimeText}
+      </span>
+    </div>
+    <p
+      style={{
+        display: "-webkit-box",
+        overflow: "hidden",
+        WebkitBoxOrient: "vertical",
+        WebkitLineClamp: 2,
+        fontSize: "var(--fs-md)",
+        fontWeight: 600,
+      }}
+    >
+      {alarm.title}
+    </p>
+    <div className="flex items-center justify-end gap-1">
+      <Button
+        variant="primary"
+        size="sm"
+        icon={Clock}
+        onClick={() => { setSnz((current) => ({ ...current, [alarm.key]: nowMin + 15 })); flash("Snoozed until " + fmt(nowMin + 15)); }}
+      >
+        Snooze 15m
+      </Button>
+      <IconButton icon={Volume2} label="Read aloud" onClick={() => speak(readText(alarm))} />
+      <Button variant="ghost" size="sm" onClick={() => setDis((current) => ({ ...current, [alarm.key]: 1 }))}>
+        Dismiss
+      </Button>
+    </div>
+  </div>
+)}
+{tab === "dash" ? <DashboardView data={{ C, baseCur, dDone, dTot, dSkipped, dOverdue, net, fm, finAllPend, monthDone, monthSkipped, monthOverdue, effWH, isOverridden, wst, effSpan, hm, dashItems, fmt, priBadge }} actions={{ openHabits: () => setHgO(true), openChecklist: () => setChkO(true) }} /> : tab === "charts" ? <ChartsViewComponent data={{ C, PAL, doneRate, budget, totExp, bestStreak, monthKey, pie, expBy, catBy, habits, todayNow, goals }} /> : tab === "reports" ? ReportsView : tab === "settings" ? SettingsView : tab === "agenda" ? Agenda : tab === "cli" ? Cli : tab === "health" ? Health : Areas}
+</main>
 <nav className="glass absolute bottom-0 left-0 right-0 flex items-start px-2" style={navBar}>
 {navs.map(([k, l, I]) => { const on = tab === k; return (
 <button key={k} onClick={() => setTab(k)} className="flex-1 flex flex-col items-center gap-0.5 pt-2 font-medium" style={{ color: on ? C.blue : C.t3, fontSize: ios ? 10 : 12 }}>
@@ -1000,7 +1188,7 @@ return (
 </button>
 ); })}
 </nav>
-{(tab === "agenda" || tab === "cli" || tab === "areas") && !anySheetOpen && <div className="absolute right-4 z-[26]" style={{ bottom: "calc(var(--nh) + var(--sab) + 12px)" }}>
+{(tab === "agenda" || tab === "cli" || tab === "areas") && !anySheetOpen && !fabHidden && !areaFinanceFormOpen && !alarm && <div className="absolute right-4 z-[26]" style={{ bottom: "calc(var(--nh) + var(--sab) + 12px)" }}>
 <IconButton icon={Plus} label="Quick add task" size={56} className="zs-fab" onClick={quickAdd} />
 </div>}
 {frame && <span className="absolute left-1/2 -translate-x-1/2 rounded-full" style={{ zIndex: 26, bottom: ios ? 8 : 6, width: ios ? 134 : 108, height: ios ? 5 : 4, background: "var(--t1)", opacity: 0.6 }} />}
@@ -1012,7 +1200,6 @@ const goM = (k) => { const d = new Date(cal.y, cal.m + k, 1); setCal({ ...cal, y
 const wkS = addDays(cal.wk, -((new Date(cal.wk + "T00:00:00").getDay() + 6) % 7)), wkDays = Array.from({ length: 7 }, (_, i) => addDays(wkS, i));
 const goW = (k) => { const d = addDays(cal.wk, 7 * k); setCal({ ...cal, wk: d, y: +d.slice(0, 4), m: +d.slice(5, 7) - 1 }); };
 const pick = (k) => { if (cal.pick === "form") { setMDate(k); setCal(null); } else { setCalDay(k); } };
-const dots = (k, on) => { const l = (byDate[k] || []).slice().sort(byPriority); return <span className="flex items-center gap-0.5 h-2">{l.slice(0, 3).map((t, i) => <span key={i} className="w-1.5 h-1.5 rounded-full" style={{ background: on ? "#fff" : PRI_COL[t.pri || "Medium"] }} />)}{l.length > 3 && <span className="text-[9px] leading-none font-bold" style={{ color: on ? "#fff" : C.t2 }}>+{l.length - 3}</span>}</span>; };
 const dayTasks = (byDate[calDay] || []).slice().sort(byPriority), view = cal.view || "month";
 const title = view === "month" ? new Date(cal.y, cal.m, 1).toLocaleString("en-GB", { month: "long", year: "numeric" }) : wkDays[0].slice(5).replace("-", "/") + " \u2013 " + wkDays[6].slice(5).replace("-", "/") + " " + wkDays[6].slice(0, 4);
 return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ background: C.bg }} role="dialog" aria-label="Calendar">
@@ -1046,8 +1233,30 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 </Sheet>
 )}
 {manual && (
-<Sheet title="New task" onClose={() => setManual(false)}>
-<div className="flex gap-2"><Chip on={mMode === "form"} onClick={() => setMMode("form")}>Form</Chip><Chip on={mMode === "cmd"} onClick={() => setMMode("cmd")}>Quick command</Chip></div>
+<Sheet
+  title="New task"
+  onClose={() => setManual(false)}
+  footer={
+    <Button
+      className="w-full"
+      disabled={mMode === "cmd" ? !cli.trim() : mBlocked}
+      onClick={() => {
+        if (mMode === "cmd") {
+          if (runCli()) setManual(false);
+        } else {
+          confirmManual();
+        }
+      }}
+    >
+      {mMode === "cmd" ? "Add" : mSched ? "Schedule at " + mHH + ":" + mMM : "Save to backlog"}
+    </Button>
+  }
+>
+<SegmentedControl
+  options={[{ value: "form", label: "Form" }, { value: "cmd", label: "Quick command" }]}
+  value={mMode}
+  onChange={setMMode}
+/>
 {mMode === "cmd" && <>
 <input ref={cliRef2} autoFocus value={cli} onChange={(e) => setCli(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && runCli()) setManual(false); }} placeholder="=PT Call bank, 2026-10-01 10:00, High Priority" className="w-full rounded-xl px-3 py-2.5 text-sm outline-none font-mono" style={{ background: C.deep, color: C.em }} />
 <div className="flex flex-wrap gap-1.5">{Object.keys(CODES).map((k) => <button key={k} onClick={() => fillCli(k, cliRef2)} className="rounded-lg px-2.5 py-1.5 text-xs font-mono font-semibold" style={{ background: C.card, color: C.blue }}>={k}</button>)}</div>
@@ -1062,57 +1271,334 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 ) : <p className="text-xs" style={{ color: C.t3 }}>Start with a shortcode like =PT, or type plain text to save it to the backlog.</p>}
 {preview && toMin(preview.time) != null && isPastSchedule(preview.date || selDate, toMin(preview.time)) && <p className="text-xs rounded-lg px-3 py-2" style={{ background: "#F59E0B22", color: C.am }}>{"\u26a0"} This reminder is in the past. It will still be saved.</p>}
 {Object.values(cliErrs).map((e) => <Err key={e} m={e} />)}
-<button disabled={!cli.trim()} onClick={() => { if (runCli()) setManual(false); }} className="w-full rounded-xl py-3 text-sm font-semibold disabled:opacity-40" style={{ background: C.blue }}>Add</button>
 </>}
 {mMode === "form" && <>
-<div className="grid grid-cols-5 gap-1.5">{Object.keys(CODES).map((k) => <button key={k} onClick={() => setMCode(k)} className="rounded-lg py-2 text-xs font-mono font-semibold" style={{ background: mCode === k ? C.blue : C.card }}>{k}</button>)}</div>
-<p className="text-xs" style={{ color: C.t2 }}>{CODE_NAMES[mCode]} {"\u00b7"} {CODES[mCode]}</p>
-<button onClick={startVoice} className="w-full rounded-2xl py-3 flex items-center justify-center gap-3 font-bold text-base" style={{ background: listen ? C.red : C.blue, color: "#fff", animation: listen ? "zsPulse 1s infinite" : "none" }} aria-label="Voice add"><span className={listen ? "zs-ring" : ""}><Mic size={28} color="#fff" /></span>{listen ? "Listening... speak now" : "\ud83c\udf99\ufe0f Voice Add: tap and speak"}</button>
-<div className="flex gap-2 overflow-x-auto pb-1">{QUICK.map(([l, c]) => <Chip key={l} on={mTitle === l} onClick={() => { setMTitle(l); setMCode(c); }}>{l}</Chip>)}</div>
-<input maxLength={LIM.title} value={mTitle} onChange={(e) => { const v = e.target.value, sc = expandShortcut(v); if (sc) applyTemplate(sc); else setMTitle(v); }} placeholder="Task title or shortcut (e.g. gym)" aria-label="Task title" className="w-full rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} />
-{(() => { const q = mTitle.trim().toLowerCase(), sc = SHORTCUTS[q], sug = recentTitles.filter((t) => !q || (t.toLowerCase().includes(q) && t.toLowerCase() !== q)).slice(0, 4); return (sc || sug.length > 0) && <div className="flex gap-2 flex-wrap items-center">{sc && <Chip on={true} onClick={() => applyTemplate(sc)}>{"\u26a1"} {q} {"\u2192"} {sc.title}</Chip>}{sug.map((t) => <Chip key={t} on={false} onClick={() => pickRecent(t)}>{"\ud83d\udd58"} {t}</Chip>)}</div>; })()}
-<p className="text-[11px]" style={{ color: C.t3 }}>Shortcuts: m1, m2, gym, run, meds, vit, bill, groc, clean, water, lunch, call {"\u2014"} type one, then press space.</p>
-<div className="flex justify-between gap-2"><Err m={mErrs.title} /><span className="text-[11px] ml-auto shrink-0" style={{ color: mTitle.length >= LIM.title ? C.am : C.t3 }}>{mTitle.length}/{LIM.title}</span></div>
-<input maxLength={LIM.notes} value={mNotes} onChange={(e) => setMNotes(e.target.value)} placeholder="Notes (optional, max 90)" className="w-full rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} />
-<div className="flex justify-between gap-2"><Err m={mErrs.notes} /><span className="text-[11px] ml-auto shrink-0" style={{ color: mNotes.length >= LIM.notes ? C.am : C.t3 }}>{mNotes.length}/{LIM.notes}</span></div>
-<div className="flex gap-2">
-<Chip on={mSched} onClick={() => setMSched(true)}>Schedule</Chip>
-<Chip on={!mSched} onClick={() => { setMSched(false); setMAlreadyDid(false); }}>Backlog</Chip>
-<Chip on={mKeys} onClick={() => setMKeys(!mKeys)}>Quantity</Chip>
+<div className="flex gap-2 overflow-x-auto pb-1">
+  {TASK_CATEGORIES.map(({ code, label, icon: Icon }) => (
+    <Chip key={code} size="sm" on={mCode === code} onClick={() => setMCode(code)}>
+      <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+      <span>{label}</span>
+      <span className="font-mono" style={{ fontSize: "var(--fs-xs)", opacity: 0.8 }}>{code}</span>
+    </Chip>
+  ))}
 </div>
-{mSched && <Chip on={mAlreadyDid} onClick={() => { const next = !mAlreadyDid; setMAlreadyDid(next); if (next) { setMRepM(false); setMRep("once"); } }}>Log something I already did</Chip>}
-<div className="flex gap-2 items-center">
-<input inputMode="numeric" maxLength={10} value={mDateS} placeholder="DD/MM/YYYY" aria-label="Date" onBlur={completeDate} onChange={(e) => { const v = maskDate(e.target.value, dfmt); setMDateS(v); const iso = parseDateS(v, dfmt); if (iso) setMDate(iso); }} className="w-[7.5rem] shrink-0 rounded-xl px-2.5 py-2.5 text-sm outline-none tabular-nums" style={{ background: C.card, color: C.t1, boxShadow: dfErr ? "inset 0 0 0 1.5px " + C.red : "none" }} />
-{mSched && <>
-<select value={mHH} onChange={(e) => setMHH(e.target.value)} className="rounded-xl px-2 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{Array.from({ length: 24 }, (_, i) => p2(i)).map((v) => <option key={v}>{v}</option>)}</select>
-<span style={{ color: C.t2 }}>:</span>
-<select value={mMM} onChange={(e) => setMMM(e.target.value)} className="rounded-xl px-2 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{minOpts(mMM).map((v) => <option key={v}>{v}</option>)}</select>
-</>}
-<button onClick={() => { setCal({ y: +mDate.slice(0, 4), m: +mDate.slice(5, 7) - 1, view: "month", pick: "form", wk: mDate }); setCalDay(mDate); }} className="ml-auto shrink-0 w-11 h-11 rounded-xl flex items-center justify-center text-xl" style={{ background: C.card, color: C.blue }} aria-label="Pick date from calendar" title="Pick date from calendar">{"\ud83d\udcc5"}</button>
+<div className="flex items-center justify-between">
+  <span className="text-sm font-semibold">Task title</span>
+  <IconButton
+    icon={Info}
+    label="Toggle shortcut help"
+    aria-expanded={shortcutsHelpOpen}
+    onClick={() => setShortcutsHelpOpen((open) => !open)}
+    size={32}
+  />
+</div>
+{shortcutsHelpOpen && (
+  <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
+    Shortcuts: m1, m2, gym, run, meds, vit, bill, groc, clean, water, lunch, call {"\u2014"} type one, then press space.
+  </p>
+)}
+<div className="flex gap-2 overflow-x-auto pb-1">
+  {QUICK.map(([label, code]) => (
+    <Chip key={label} on={mTitle === label} onClick={() => { setMTitle(label); setMCode(code); }}>{label}</Chip>
+  ))}
+</div>
+<div
+  className="space-y-2"
+  onBlur={(event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setMTitleFocused(false);
+  }}
+>
+  <div className="relative">
+    <input
+      maxLength={LIM.title}
+      value={mTitle}
+      onFocus={() => setMTitleFocused(true)}
+      onChange={(event) => {
+        const value = event.target.value, shortcut = expandShortcut(value);
+        if (shortcut) applyTemplate(shortcut);
+        else setMTitle(value);
+      }}
+      placeholder="Task title or shortcut (e.g. gym)"
+      aria-label="Task title"
+      className="w-full rounded-xl px-3 pr-14 pb-5 pt-2.5 text-sm outline-none"
+      style={{ height: 72, background: C.card, color: C.t1 }}
+    />
+    <IconButton
+      icon={Mic}
+      label={listen ? "Stop voice input" : "Start voice input"}
+      onClick={startVoice}
+      className={`absolute right-1 top-1${listen ? " zs-ring" : ""}`}
+      style={{ color: listen ? "var(--red)" : "var(--t1)" }}
+      size={40}
+    />
+    <span
+      className="absolute bottom-1 right-3"
+      style={{ color: "var(--t3)", fontSize: "var(--fs-xs)" }}
+    >
+      {mTitle.length}/{LIM.title}
+    </span>
+  </div>
+  {mTitleFocused && (() => {
+    const query = mTitle.trim().toLowerCase();
+    const shortcut = SHORTCUTS[query];
+    const suggestions = recentTitles
+      .filter((title) => !query || (title.toLowerCase().includes(query) && title.toLowerCase() !== query))
+      .slice(0, shortcut ? 2 : 3);
+    return (shortcut || suggestions.length > 0) && (
+      <div>
+        {shortcut && (
+          <ListRow
+            icon={Zap}
+            title={`${query} \u2192 ${shortcut.title}`}
+            onClick={() => applyTemplate(shortcut)}
+          />
+        )}
+        {suggestions.map((title) => (
+          <ListRow
+            key={title}
+            icon={History}
+            title={title}
+            onClick={() => pickRecent(title)}
+          />
+        ))}
+      </div>
+    );
+  })()}
+</div>
+<Err m={mErrs.title} />
+<SegmentedControl
+  options={[
+    { value: "schedule", label: "Schedule" },
+    { value: "backlog", label: "Backlog" },
+    { value: "quantity", label: "Quantity" },
+  ]}
+  value={mKeys ? "quantity" : mSched ? "schedule" : "backlog"}
+  onChange={(value) => {
+    if (value === "quantity") {
+      setMKeys(true);
+      return;
+    }
+    setMKeys(false);
+    if (value === "schedule") setMSched(true);
+    else {
+      setMSched(false);
+      setMAlreadyDid(false);
+    }
+  }}
+/>
+{mSched && (
+  <Toggle
+    checked={mAlreadyDid}
+    label="Log something I already did"
+    onChange={(next) => {
+      setMAlreadyDid(next);
+      if (next) {
+        setMRepM(false);
+        setMRep("once");
+      }
+    }}
+  />
+)}
+<Accordion title="Notes & reminder">
+  <div className="space-y-2">
+    <div className="relative">
+      <input
+        maxLength={LIM.notes}
+        value={mNotes}
+        onChange={(event) => setMNotes(event.target.value)}
+        placeholder="Notes (optional)"
+        aria-label="Notes"
+        className="w-full rounded-xl px-3 pb-5 pt-2.5 text-sm outline-none"
+        style={{ height: 68, background: C.card, color: C.t1 }}
+      />
+      <span className="absolute bottom-1 right-3" style={{ color: "var(--t3)", fontSize: "var(--fs-xs)" }}>
+        {mNotes.length}/{LIM.notes}
+      </span>
+    </div>
+    <ListRow
+      icon={Bell}
+      title="Remind me"
+      right={
+        <select
+          aria-label="Reminder timing"
+          value={mRem}
+          onChange={(event) => setMRem(event.target.value)}
+          className="max-w-[10rem] rounded-lg border px-2 text-xs outline-none"
+          style={{ height: 36, minHeight: 36, borderColor: "var(--line)", borderRadius: 10, background: "var(--card)", color: "var(--t1)", fontSize: "var(--fs-sm)" }}
+        >
+          <option value="default">Default ({remLabel(remDef[grpOf(CODES[mCode])])} before)</option>
+          <option value="15">15m before</option>
+          <option value="60">1 hour before</option>
+          <option value="2880">2 days before</option>
+          <option value="custom">Custom...</option>
+        </select>
+      }
+    />
+    {mRem === "custom" && (
+      <input
+        type="number"
+        min="1"
+        inputMode="numeric"
+        value={mRemC}
+        onChange={(event) => setMRemC(event.target.value)}
+        placeholder="Minutes before (e.g. 90)"
+        className="w-full rounded-xl px-3 py-2.5 text-sm outline-none"
+        style={{ background: C.card, color: C.t1 }}
+      />
+    )}
+  </div>
+</Accordion>
+<Err m={mErrs.notes} />
+<div className={"grid items-center gap-2 " + (mSched ? "grid-cols-2" : "grid-cols-1")}>
+  <div className="relative flex h-11 min-w-0 items-center">
+    <input
+      inputMode="numeric"
+      maxLength={10}
+      value={mDateS}
+      placeholder="DD/MM/YYYY"
+      aria-label="Date"
+      onBlur={completeDate}
+      onChange={(event) => {
+        const value = maskDate(event.target.value, dfmt);
+        setMDateS(value);
+        const iso = parseDateS(value, dfmt);
+        if (iso) setMDate(iso);
+      }}
+      className="w-full rounded-xl px-2.5 pr-12 text-sm outline-none tabular-nums"
+      style={{
+        height: 36,
+        minHeight: 36,
+        border: "1px solid var(--line)",
+        borderRadius: 10,
+        background: "var(--card)",
+        color: "var(--t1)",
+        fontSize: "var(--fs-sm)",
+        boxShadow: dfErr ? "inset 0 0 0 1.5px " + C.red : "none",
+      }}
+    />
+    <IconButton
+      icon={CalendarDays}
+      label="Pick date from calendar"
+      title="Pick date from calendar"
+      className="absolute right-0 top-1/2 -translate-y-1/2"
+      style={{ color: "var(--blue)" }}
+      size={36}
+      onClick={() => {
+        setCal({ y: +mDate.slice(0, 4), m: +mDate.slice(5, 7) - 1, view: "month", pick: "form", wk: mDate });
+        setCalDay(mDate);
+      }}
+    />
+  </div>
+  {mSched && (
+    <div className="flex h-11 min-w-0 items-center">
+      <div
+        className="flex h-9 min-w-0 w-full items-center rounded-xl border"
+        style={{ borderColor: "var(--line)", borderRadius: 10, background: "var(--card)" }}
+      >
+        <select
+          aria-label="Hour"
+          value={mHH}
+          onChange={(event) => setMHH(event.target.value)}
+          className="min-w-0 flex-1 rounded-lg px-1 text-center outline-none"
+          style={{ height: 36, minHeight: 36, borderRadius: 10, background: "transparent", color: "var(--t1)", fontSize: "var(--fs-sm)" }}
+        >
+          {Array.from({ length: 24 }, (_, index) => p2(index)).map((value) => <option key={value}>{value}</option>)}
+        </select>
+        <span style={{ color: "var(--t2)", fontSize: "var(--fs-sm)" }}>:</span>
+        <select
+          aria-label="Minute"
+          value={mMM}
+          onChange={(event) => setMMM(event.target.value)}
+          className="min-w-0 flex-1 rounded-lg px-1 text-center outline-none"
+          style={{ height: 36, minHeight: 36, borderRadius: 10, background: "transparent", color: "var(--t1)", fontSize: "var(--fs-sm)" }}
+        >
+          {minOpts(mMM).map((value) => <option key={value}>{value}</option>)}
+        </select>
+      </div>
+    </div>
+  )}
 </div>
 <Err m={mErrs.date} /><Err m={mErrs.time} /><Err m={dfErr} />
 {mPastWarning && <p className="text-xs rounded-lg px-3 py-2" style={{ background: "#F59E0B22", color: C.am }}>{"\u26a0"} This reminder is in the past. It will still be saved.</p>}
 {mSched && badge && <p className="text-xs text-right font-semibold" style={{ color: C.em }}>{"\u2713"} Auto-saved</p>}
-<label className="text-xs block" style={{ color: C.t2 }}>Remind me<select value={mRem} onChange={(e) => setMRem(e.target.value)} className="w-full rounded-xl px-3 py-2.5 text-sm mt-1 outline-none" style={{ background: C.card, color: C.t1 }}><option value="default">Default ({remLabel(remDef[grpOf(CODES[mCode])])} before)</option><option value="15">15m before</option><option value="60">1 hour before</option><option value="2880">2 days before</option><option value="custom">Custom...</option></select></label>
-{mRem === "custom" && <input type="number" min="1" inputMode="numeric" value={mRemC} onChange={(e) => setMRemC(e.target.value)} placeholder="Minutes before (e.g. 90)" className="w-full rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} />}
-{mCode === "FN" && <div className="space-y-2"><div className="flex gap-2 items-center"><input type="number" min="5" max="180" inputMode="numeric" value={mDur} onChange={(e) => setMDur(e.target.value)} placeholder="Duration (minutes)" className="flex-1 min-w-0 rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} /><button onClick={() => setMHeavy(!mHeavy)} aria-pressed={mHeavy} className="rounded-xl px-3 py-2.5 text-sm font-semibold shrink-0" style={{ background: mHeavy ? C.am : C.card, color: mHeavy ? "#fff" : C.t1 }}>{mHeavy ? "Heavy \u2713" : "Light"}</button></div><Err m={durErr} />{burnout && <p className="text-xs rounded-lg px-3 py-2" style={{ background: "#F59E0B22", color: C.am }}>{"\u26a0"} Consider adding a rest day to avoid over-exertion</p>}</div>}
+{hasDuration && (
+  <div className="space-y-2">
+    <div className="flex min-w-0 items-center gap-2">
+      <div className="min-w-0 flex-1">
+        <SegmentedControl
+          height={36}
+          options={[
+            { value: "15", label: "15m" },
+            { value: "30", label: "30m" },
+            { value: "60", label: "1h" },
+            { value: "custom", label: "Custom" },
+          ]}
+          value={selectedDuration}
+          onChange={(value) => {
+            if (value === "custom") {
+              const currentDuration = mEndS ? durEff : +mDur || defDur;
+              setMEndS("");
+              setDurCustom(true);
+              setMDur(String(currentDuration));
+            } else {
+              setDurCustom(false);
+              setMEndS("");
+              setMDur(value);
+            }
+          }}
+        />
+      </div>
+      {hasEnd && (
+        <Badge tone="neutral" title={endSummary} aria-label={endSummary}>
+          Ends {fmt(endEff)}
+        </Badge>
+      )}
+    </div>
+    {selectedDuration === "custom" && (
+      <input
+        type="number"
+        min="5"
+        max="600"
+        inputMode="numeric"
+        value={mEndS ? String(durEff) : mDur}
+        onChange={(event) => {
+          setMEndS("");
+          setDurCustom(true);
+          setMDur(event.target.value);
+        }}
+        placeholder="Custom minutes"
+        aria-label="Custom duration in minutes"
+        className="w-full rounded-xl px-3 text-sm outline-none"
+        style={{ height: 36, minHeight: 36, borderRadius: 10, background: "var(--card)", color: "var(--t1)", fontSize: "var(--fs-sm)" }}
+      />
+    )}
+    {endErr && (
+      <div className="text-xs rounded-lg px-3 py-2" style={{ background: "#EF444422", color: C.red }}>
+        {"\u26a0"} {endErr}. <button onClick={() => { setMEndS(""); setDurCustom(false); setMDur(String(defDur)); }} className="underline font-semibold">Set to {defDur} min after start</button> or change the start time above.
+      </div>
+    )}
+  </div>
+)}
+<SegmentedControl
+  height={36}
+  options={["Low", "Medium", "High"].map((priority) => ({
+    value: priority,
+    label: priority,
+    color: PRI_COL[priority],
+  }))}
+  value={mPri}
+  onChange={setMPri}
+/>
+{mCode === "FN" && <div className="space-y-2"><div className="flex gap-2 items-center"><button onClick={() => setMHeavy(!mHeavy)} aria-pressed={mHeavy} className="rounded-xl px-3 py-2.5 text-sm font-semibold shrink-0" style={{ background: mHeavy ? C.am : C.card, color: mHeavy ? "#fff" : C.t1 }}>{mHeavy ? "Heavy \u2713" : "Light"}</button></div><Err m={durErr} />{burnout && <p className="text-xs rounded-lg px-3 py-2" style={{ background: "#F59E0B22", color: C.am }}>{"\u26a0"} Consider adding a rest day to avoid over-exertion</p>}</div>}
 {mCode === "OM" && mSched && !inWH(mTime, effWH) && <p className="text-xs rounded-lg px-3 py-2" style={{ background: "#F59E0B22", color: C.am }}>{"\u26a0"} Outside your working hours ({fmt(effWH.start)}{"\u2013"}{fmt(effWH.end)}). This counts as overtime. You can still save it.</p>}
-{hasEnd && <div className="space-y-2">
-<div className="flex items-center gap-1.5 flex-nowrap"><span className="text-xs shrink-0" style={{ color: C.t2 }}>Duration</span><select aria-label="Duration" value={!durCustom && !mEndS && DURS.includes(durEff) ? String(durEff) : "custom"} onChange={(e) => { if (e.target.value === "custom") setDurCustom(true); else { setDurCustom(false); setMEndS(""); setMDur(e.target.value); } }} className="flex-1 min-w-0 rounded-xl px-2 py-2 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{DURS.map((v) => <option key={v} value={v}>{v < 60 ? v + " min" : v === 60 ? "1 hour" : v / 60 + " hours"}</option>)}<option value="custom">Custom{"\u2026"}</option></select><span className="text-xs shrink-0" style={{ color: C.t2 }}>End</span><select aria-label="End hour" value={p2(Math.floor((((endEff % 1440) + 1440) % 1440) / 60))} onChange={(e) => setMEndS(e.target.value + ":" + p2(((endEff % 60) + 60) % 60))} className="shrink-0 rounded-xl px-1.5 py-2 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{Array.from({ length: 24 }, (_, i) => p2(i)).map((v) => <option key={v}>{v}</option>)}</select><span style={{ color: C.t2 }}>:</span><select aria-label="End minute" value={p2(((endEff % 60) + 60) % 60)} onChange={(e) => setMEndS(p2(Math.floor((((endEff % 1440) + 1440) % 1440) / 60)) + ":" + e.target.value)} className="shrink-0 rounded-xl px-1.5 py-2 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{minOpts(p2(((endEff % 60) + 60) % 60)).map((v) => <option key={v}>{v}</option>)}</select></div>
-<div className="flex gap-2 flex-wrap">{[[15, "15m"], [30, "30m"], [60, "1h"]].map(([v, l]) => <Chip key={v} on={!durCustom && !mEndS && durEff === v} onClick={() => { setDurCustom(false); setMEndS(""); setMDur(String(v)); }}>{l}</Chip>)}<Chip on={durCustom} onClick={() => setDurCustom(true)}>Custom</Chip></div>
-{durCustom && <input type="number" min="5" max="600" inputMode="numeric" value={mDur} onChange={(e) => { setMEndS(""); setMDur(e.target.value); }} placeholder="Custom minutes (e.g. 50)" className="w-full rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} />}
-<p className="text-xs tabular-nums" style={{ color: C.t2 }}>Start {fmt(mTime)} {"\u2192"} End {fmt(endEff)} {"\u00b7"} {durEff > 0 ? durEff : 0} min (End = Start + Duration)</p>
-{endErr && <div className="text-xs rounded-lg px-3 py-2" style={{ background: "#EF444422", color: C.red }}>{"\u26a0"} {endErr}. <button onClick={() => { setMEndS(""); setDurCustom(false); setMDur(String(defDur)); }} className="underline font-semibold">Set to {defDur} min after start</button> or change the start time above.</div>}</div>}
 {mCode === "HM" && <div className="space-y-2">{mHomeWarn.map((m) => <p key={m} className="text-xs rounded-lg px-3 py-2" style={{ background: "#F59E0B22", color: C.am }}>{"\u26a0"} {m}</p>)}{!mAlreadyDid && choreRe.test(mTitle) && mSched && <div className="space-y-1"><p className="text-xs" style={{ color: C.t2 }}>Looks like a routine chore. Suggested: repeat {choreSug}</p><div className="flex gap-2 flex-wrap">{[["once", "Just once"], ["daily", "Daily \u00b7 7 days"], ["weekly", "Weekly \u00b7 4 weeks"]].map(([v, l]) => <Chip key={v} on={mRep === v} onClick={() => setMRep(v)}>{l}{v === choreSug ? " \u2605" : ""}</Chip>)}</div></div>}</div>}
-{mCode === "FI" && <div className="space-y-2"><div className="flex gap-2"><input type="number" min="0" inputMode="decimal" value={mAmt} onChange={(e) => setMAmt(e.target.value)} placeholder="Amount" className="flex-1 min-w-0 rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} /><select value={mCur} onChange={(e) => setMCur(e.target.value)} className="rounded-xl px-2 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{CURS.map((c) => <option key={c}>{c}</option>)}</select></div>{mCur !== baseCur && <input type="number" min="0" inputMode="decimal" value={mRate} onChange={(e) => setMRate(e.target.value)} placeholder={"Exchange rate: 1 " + mCur + " = ? " + baseCur} className="w-full rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} />}{mCur !== baseCur && <button onClick={getRate} className="w-full rounded-xl py-2 text-sm font-semibold" style={{ background: C.card, color: C.blue }}>{"\ud83c\udf10"} Get live rate (1 {mCur} {"\u2192"} {baseCur})</button>}<Chip on={mRepM} onClick={() => setMRepM(!mRepM)}>{"\ud83d\udd01"} Repeat monthly (6 months)</Chip>
+{mCode === "FI" && <div className="space-y-2"><div className="flex gap-2"><input type="number" min="0" inputMode="decimal" value={mAmt} onChange={(e) => setMAmt(e.target.value)} placeholder="Amount" className="flex-1 min-w-0 rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} /><select value={mCur} onChange={(e) => setMCur(e.target.value)} className="rounded-xl px-2 py-2.5 text-sm outline-none" style={{ height: 36, minHeight: 36, borderRadius: 10, background: "var(--card)", color: "var(--t1)", fontSize: "var(--fs-sm)" }}>{CURS.map((c) => <option key={c}>{c}</option>)}</select></div>{mCur !== baseCur && <input type="number" min="0" inputMode="decimal" value={mRate} onChange={(e) => setMRate(e.target.value)} placeholder={"Exchange rate: 1 " + mCur + " = ? " + baseCur} className="w-full rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} />}{mCur !== baseCur && <button onClick={getRate} className="w-full rounded-xl py-2 text-sm font-semibold" style={{ background: C.card, color: C.blue }}>{"\ud83c\udf10"} Get live rate (1 {mCur} {"\u2192"} {baseCur})</button>}<Chip on={mRepM} onClick={() => setMRepM(!mRepM)}>{"\ud83d\udd01"} Repeat monthly (6 months)</Chip>
 <div className="flex gap-2 items-center"><span className="text-xs" style={{ color: C.t2 }}>Payment</span>{["Pending", "Paid"].map((v) => <Chip key={v} on={mPay === v} onClick={() => setMPay(v)}>{v}</Chip>)}</div><Chip on={mCredit} onClick={() => setMCredit(!mCredit)}>{"\ud83d\udcb3"} Credit card</Chip><div className="grid grid-cols-2 gap-2"><label className="rounded-xl py-2.5 text-sm font-semibold text-center cursor-pointer" style={{ background: C.card, color: C.t1 }}>{"\ud83d\udcf7"} Take receipt photo<input type="file" accept="image/*" capture="environment" hidden onChange={pickRc} /></label><label className="rounded-xl py-2.5 text-sm font-semibold text-center cursor-pointer" style={{ background: C.card, color: C.t1 }}>{"\ud83e\uddfe"} Choose image<input type="file" accept="image/*" hidden onChange={pickRc} /></label></div>{mRc && <div className="flex items-center gap-3"><img src={mRc} alt="Receipt preview" className="h-16 rounded-lg" /><button onClick={() => setMRc("")} className="text-xs" style={{ color: C.red }}>Remove receipt</button></div>}{+mAmt > 0 && +mRate > 0 && mCur !== baseCur && <p className="text-xs" style={{ color: C.t2 }}>{"\u2248"} {baseCur} {Math.round(+mAmt * +mRate).toLocaleString()}</p>}</div>}
-<div className="flex gap-2">{["Low", "Medium", "High"].map((p) => <button key={p} onClick={() => setMPri(p)} className="flex-1 rounded-xl py-2 text-xs font-semibold" style={{ background: mPri === p ? (p === "High" ? C.red : p === "Medium" ? C.am : C.em) : C.card, color: mPri === p ? "#fff" : C.t2 }}>{p}</button>)}</div>
 {mKeys && <>
 <div className="rounded-xl px-3 py-2 text-right text-xl font-semibold tabular-nums" style={{ background: C.card, color: mNum ? C.t1 : C.t3 }}>{mNum || "0"}</div>
 <Err m={mErrs.qty} />
 <div className="grid grid-cols-3 gap-2">{["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "\u232b"].map((k) => <button key={k} onClick={() => press(k)} className="rounded-xl py-3 text-base font-semibold flex items-center justify-center" style={{ background: C.card, color: k === "C" ? C.red : C.t1 }}>{k === "\u232b" ? <Delete size={18} /> : k}</button>)}</div>
 </>}
-<button disabled={mBlocked} onClick={confirmManual} className="w-full rounded-xl py-3 text-sm font-semibold disabled:opacity-40" style={{ background: C.blue }}>{mSched ? "Schedule at " + mHH + ":" + mMM : "Save to backlog"}</button>
 </>}
 </Sheet>
 )}
@@ -1210,7 +1696,68 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
   }}
 />}
 <TaskPrioritySheet item={[...extras, ...backlog].find((item) => item.id === priSheet)} theme={theme} priorityColors={PRI_COL} priorityBackgrounds={PRI_BG} onSelect={setPri} onClose={() => setPriSheet(null)} />
-{navO && <div className="absolute inset-0 z-[70] flex" role="dialog" aria-label="Navigation menu"><div className="w-72 max-w-[80%] h-full flex flex-col p-4 gap-0.5 overflow-y-auto" style={{ background: C.bg, boxShadow: "4px 0 24px rgba(0,0,0,.4)" }}><p className="text-lg font-bold mb-1">ZenSchedule</p>{[["Overview", [["dash", "Dashboard", "\ud83c\udfe0"]]], ["Plan", [["agenda", "Agenda", "\ud83d\udcc5"], ["health", "Health", "\ud83d\udc8a"], ["areas", "Areas", "\ud83d\uddc2"], ["cli", "Command", "\u2328\ufe0f"]]], ["Insights", [["charts", "Charts / Analytics", "\ud83d\udcca"], ["reports", "Reports", "\ud83d\udcc4"]]], ["System", [["settings", "Settings", "\u2699\ufe0f"]]]].map(([g, items]) => <div key={g}><p className="text-[10px] font-bold uppercase tracking-wide mt-3 mb-1" style={{ color: C.t3 }}>{g}</p>{items.map(([k, l, ic]) => <button key={k} onClick={() => { setTab(k); setNavO(false); }} aria-current={tab === k ? "page" : undefined} className="w-full flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-left" style={{ background: tab === k ? "#0084FF22" : "transparent", color: tab === k ? C.blue : C.t1 }}><span aria-hidden>{ic}</span>{l}</button>)}</div>)}</div><button className="flex-1" aria-label="Close menu" onClick={() => setNavO(false)} style={{ background: "rgba(0,0,0,.5)" }} /></div>}
+{navO && (
+  <div className="absolute inset-0 z-[70] flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
+    <nav
+      className="zs-drawer-panel glass flex h-full shrink-0 flex-col overflow-hidden"
+      aria-label="Main navigation"
+      style={{ width: "min(82%, 300px)", background: "var(--glass)", boxShadow: "4px 0 24px rgba(0,0,0,.4)", padding: 12 }}
+    >
+      <p style={{ margin: "4px 12px 0", fontSize: "var(--fs-xl)", fontWeight: 700 }}>ZenSchedule</p>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {[
+          ["OVERVIEW", [["dash", "Dashboard", LayoutDashboard]]],
+          ["PLAN", [["agenda", "Agenda", CalendarClock], ["health", "Health", HeartPulse], ["areas", "Areas", LayoutGrid], ["cli", "Command", Terminal]]],
+          ["INSIGHTS", [["charts", "Charts", BarChart3], ["reports", "Reports", FileText]]],
+          ["SYSTEM", [["settings", "Settings", Settings]]],
+        ].map(([group, items]) => (
+          <div key={group}>
+            <p style={{ margin: "16px 12px 4px", color: "var(--t2)", fontSize: "var(--fs-xs)", letterSpacing: ".08em", fontWeight: 600 }}>
+              {group}
+            </p>
+            {items.map(([key, label, Icon]) => {
+              const active = tab === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => { setTab(key); setNavO(false); }}
+                  aria-current={active ? "page" : undefined}
+                  className="relative flex w-full items-center gap-3 text-left"
+                  style={{
+                    height: 48,
+                    minHeight: 48,
+                    padding: "0 12px",
+                    border: 0,
+                    borderRadius: 12,
+                    background: active ? "color-mix(in srgb, var(--blue) 14%, var(--card))" : "transparent",
+                    color: active ? "var(--blue)" : "var(--t1)",
+                    fontSize: "var(--fs-md)",
+                    fontWeight: 500,
+                  }}
+                >
+                  {active && <span aria-hidden="true" style={{ position: "absolute", left: 0, top: 8, bottom: 8, width: 3, borderRadius: "0 3px 3px 0", background: "var(--blue)" }} />}
+                  <span aria-hidden="true" className="inline-flex shrink-0 items-center justify-center" style={{ width: 24, height: 24 }}>
+                    <Icon size={20} strokeWidth={1.75} style={{ width: 20, height: 20, minWidth: 20, minHeight: 20 }} />
+                  </span>
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <p style={{ margin: "12px", color: "var(--t3)", fontSize: "var(--fs-xs)" }}>Version 1.0.0</p>
+    </nav>
+    <button
+      type="button"
+      className="zs-drawer-backdrop flex-1"
+      aria-label="Close menu"
+      onClick={() => setNavO(false)}
+      style={{ background: "rgba(0,0,0,.5)" }}
+    />
+  </div>
+)}
 {rcView && <Sheet title="Receipt" onClose={() => setRcView("")}><img src={rcView} alt="Receipt" className="w-full rounded-xl" /></Sheet>}
 {hgO && <HabitsGoalsSheet
   data={{ baseCur, gAdd, gForm, habits, hName, goals, today: todayNow, formatAmount: fm, surplus }}
@@ -1222,8 +1769,11 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 />}
 {micHelp && <MicrophoneHelpSheet onClose={() => setMicHelp(false)} onRetry={() => { setMicHelp(false); startVoice(); }} />}
 {vp && <VoiceTaskConfirmSheet task={vp} codeNames={CODE_NAMES} fallbackDate={mDate} baseCurrency={baseCur} exchangeRate={mRate} setExchangeRate={setMRate} formatTime={fmt} onClose={() => setVp(null)} onEdit={() => setVp(null)} onSave={() => { setVp(null); confirmManual(); }} />}
-{alarm && <div className="absolute left-3 right-3 z-40 rounded-2xl p-3 border space-y-2" style={{ top: "calc(var(--top) + 8px)", background: C.card, borderColor: C.red, boxShadow: "0 6px 20px rgba(0,0,0,.35)" }}><div className="flex items-center gap-2"><span className="zs-ring"><Bell size={20} color={C.red} /></span><div className="flex-1 min-w-0"><p className="text-[10px] font-semibold" style={{ color: C.red }}>{alarm.kind.toUpperCase()} {"\u00b7"} {fmt(alarm.at)}</p><p className="text-sm truncate">{alarm.title}</p></div></div><div className="flex gap-2"><button onClick={() => { setSnz((x) => ({ ...x, [alarm.key]: nowMin + 15 })); flash("Snoozed until " + fmt(nowMin + 15)); }} className="flex-1 rounded-xl py-2 text-xs font-semibold" style={{ background: C.blue, color: "#fff" }}>Snooze 15 min</button><button onClick={() => speak(readText(alarm))} className="flex-1 rounded-xl py-2 text-xs font-semibold" style={{ background: C.line, color: C.t1 }} aria-label="Read reminder aloud">{"\ud83d\udd0a"} Read aloud</button><button onClick={() => setDis((x) => ({ ...x, [alarm.key]: 1 }))} className="flex-1 rounded-xl py-2 text-xs font-semibold" style={{ background: C.line, color: C.t1 }}>Dismiss</button></div></div>}
-{toast && <div className="absolute left-4 right-4 z-40 rounded-xl px-3 py-2 text-sm text-center" style={{ background: C.em, color: "#fff", bottom: "calc(var(--nh) + var(--sab) + " + (undo ? 68 : 12) + "px)" }}>{toast}</div>}
+{toast && (toast.endsWith(" · Google Drive") ? (
+<div role="status" className="zs-alarm-banner absolute left-3 right-3 z-[60] rounded-xl px-3 py-2.5 text-sm" style={{ top: "calc(var(--sb) + 12px)", background: "var(--em)", color: "#fff" }}>
+<span className="flex items-center justify-center gap-2"><CheckCircle2 aria-hidden="true" size={20} strokeWidth={1.75} />{toast}</span>
+</div>
+) : <div className="absolute left-4 right-4 z-40 rounded-xl px-3 py-2 text-sm text-center" style={{ background: C.em, color: "#fff", bottom: "calc(var(--nh) + var(--sab) + " + (undo ? 68 : 12) + "px)" }}>{toast}</div>)}
 {undo && <div key={undo.k} className="absolute left-4 right-4 z-40 rounded-xl overflow-hidden" style={{ background: "#1F2937", color: "#fff", bottom: "calc(var(--nh) + var(--sab) + 12px)" }}><div className="flex items-center gap-3 px-3 py-2.5"><span className="flex-1 min-w-0 truncate text-sm">{"\u201c"}{undo.title}{"\u201d"} completed</span><button onClick={undoDone} className="text-sm font-bold px-2 py-1" style={{ color: "#7CC0FF" }}>UNDO</button></div><div className="h-1" style={{ background: "#7CC0FF", animation: "zsShrink 5s linear forwards" }} /></div>}
 </div>
 </div>

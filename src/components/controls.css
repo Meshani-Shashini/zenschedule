@@ -75,6 +75,17 @@
   background: var(--card);
 }
 
+.zs-segmented--compact {
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.zs-segmented--compact .zs-segmented__option {
+  min-height: var(--hit);
+}
+
 .zs-segmented__option {
   display: flex;
   flex: 1 1 0;
@@ -93,7 +104,8 @@
 .zs-segmented__surface {
   display: inline-flex;
   width: 100%;
-  height: 40px;
+  height: var(--zs-segment-height, 40px);
+  min-height: var(--zs-segment-height, 40px);
   min-width: 0;
   align-items: center;
   justify-content: center;
@@ -106,6 +118,18 @@
   line-height: var(--lh);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.zs-segmented--compact .zs-segmented__surface {
+  border-radius: 10px;
+  padding: 0 var(--space-2);
+}
+
+.zs-segmented__dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
 }
 
 .zs-segmented__option--selected .zs-segmented__surface {
@@ -130,6 +154,11 @@
   font: inherit;
 }
 
+.zs-list-row--dense {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
 .zs-list-row--interactive {
   cursor: pointer;
 }
@@ -148,6 +177,13 @@
   min-width: var(--space-5);
   height: var(--space-5);
   color: var(--t2);
+}
+
+.zs-list-row__leading {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
 }
 
 .zs-list-row__text {

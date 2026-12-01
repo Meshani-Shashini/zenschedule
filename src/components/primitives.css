@@ -97,6 +97,13 @@
   min-height: var(--space-5);
 }
 
+.zs-icon-button svg {
+  width: var(--zs-icon-glyph-size, var(--space-5));
+  min-width: var(--zs-icon-glyph-size, var(--space-5));
+  height: var(--zs-icon-glyph-size, var(--space-5));
+  min-height: var(--zs-icon-glyph-size, var(--space-5));
+}
+
 .zs-icon-button:hover .zs-icon-button__surface {
   background: var(--line);
 }
@@ -110,6 +117,29 @@
 .zs-task-checkbox[aria-pressed="true"] .zs-icon-button__surface {
   border-color: var(--em);
   background: var(--em);
+}
+
+.zs-habit-check .zs-icon-button__surface {
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+
+.zs-habit-check[aria-pressed="true"] .zs-icon-button__surface {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: var(--on-blue);
+}
+
+.zs-checklist-toggle .zs-icon-button__surface {
+  border: 1px solid var(--blue);
+  border-radius: 50%;
+  color: var(--blue);
+}
+
+.zs-checklist-toggle[aria-pressed="true"] .zs-icon-button__surface {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: var(--on-blue);
 }
 
 .zs-chip--sm .zs-chip__surface {

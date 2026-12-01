@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Bar } from "../components/Bar";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -6,7 +7,9 @@ import { Chip } from "../components/Chip";
 import { Empty } from "../components/Empty";
 import { IconButton } from "../components/IconButton";
 import { OverflowMenu } from "../components/OverflowMenu";
+import { SegmentedControl } from "../components/SegmentedControl";
 import { Delete } from "../components/icons";
+import { ArrowDownLeft, ArrowUpRight, CreditCard } from "lucide-react";
 import { taskStatus } from "../lib/taskStatus";
 
 export const AreaControls = ({ data, actions }) => {
@@ -42,6 +45,7 @@ export const AreaControls = ({ data, actions }) => {
 };
 
 export const Areas = ({ data, actions }) => {
+  const [creditPaymentOpen, setCreditPaymentOpen] = useState(false);
   const {
     C,
     CREDIT_LIMIT,
@@ -170,54 +174,165 @@ export const Areas = ({ data, actions }) => {
         {areaList.length ? areaList.map(renderTask) : <Empty>{q ? "No tasks match your search." : "Nothing here yet."}</Empty>}
       </div>
       {!off.Finance && (
-        <Card className="space-y-3">
-          <p className="text-sm font-semibold">Finance overview <span className="text-xs font-normal" style={{ color: C.t2 }}>{"\u00b7"} {baseCur} {"\u00b7"} this month</span></p>
-          <div className="rounded-xl p-3" style={{ background: C.bg }}>
-            <p className="text-xs" style={{ color: C.t2 }}>Net balance (income {"\u2212"} expenses)</p>
-            <p className="text-xl font-bold tabular-nums" style={{ color: net >= 0 ? C.em : C.red }}>{net < 0 ? "\u2212" : ""}{baseCur} {fm(Math.abs(net))}</p>
-            <p className="text-xs tabular-nums" style={{ color: C.t2 }}>Income {fm(totInc)} {"\u2212"} Expenses {fm(totExp)}</p>
-          </div>
-          <div>
-            <div className="flex justify-between items-center text-xs mb-1">
-              <span style={{ color: C.t2 }}>Monthly budget (spent / budget)</span>
-              {budEdit ? <input type="number" autoFocus value={budget} onChange={(event) => setBudget(+event.target.value || 0)} onBlur={() => setBudEdit(false)} className="w-28 text-right rounded-lg px-2 py-1 outline-none" style={{ background: C.bg, color: C.t1 }} /> : <button onClick={() => setBudEdit(true)} className="tabular-nums underline decoration-dotted" aria-label="Edit monthly budget">{fm(totExp)} / {fm(budget)}</button>}
+        <Card
+          className="space-y-3"
+          style={{ padding: "var(--space-3)", borderRadius: "var(--radius-lg)" }}
+        >
+          <section className="space-y-2">
+            <p style={{ fontSize: "var(--fs-md)", fontWeight: 600 }}>
+              Finance {"\u00b7"} {baseCur} {"\u00b7"} this month
+            </p>
+            <p
+              className="tabular-nums"
+              style={{ color: net >= 0 ? "var(--em)" : "var(--red)", fontSize: "var(--fs-xl)", fontWeight: 700 }}
+            >
+              {net < 0 ? "\u2212" : ""}{baseCur} {fm(Math.abs(net))}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Badge tone="success">
+                <span className="inline-flex items-center gap-1">
+                  <ArrowDownLeft size={14} strokeWidth={1.75} aria-hidden="true" />
+                  Income {fm(totInc)}
+                </span>
+              </Badge>
+              <Badge tone="danger">
+                <span className="inline-flex items-center gap-1">
+                  <ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" />
+                  Expenses {fm(totExp)}
+                </span>
+              </Badge>
             </div>
-            <Bar pct={bPct} color={bPct >= 100 ? C.red : bPct >= 85 ? C.am : C.blue} />
-            {totExp > budget && <p className="text-xs mt-1" style={{ color: C.red }}>Over budget by {baseCur} {fm(totExp - budget)}</p>}
-          </div>
-          <div>
-            <div className="flex justify-between text-xs mb-1"><span style={{ color: C.t2 }}>Credit balance (used / limit)</span><span className="tabular-nums">{fm(credUsed)} / {fm(CREDIT_LIMIT)}</span></div>
-            <Bar pct={cPct} color={cPct >= 85 ? C.red : C.am} />
-            <div className="flex gap-2 mt-2">
-              <input type="number" min="0" inputMode="decimal" value={cpAmt} onChange={(event) => setCpAmt(event.target.value)} placeholder="Pay off credit card" className="flex-1 min-w-0 rounded-xl px-3 py-2 text-sm outline-none" style={{ background: C.bg, color: C.t1 }} />
-              <button onClick={payCredit} className="rounded-xl px-3 py-2 text-sm font-semibold shrink-0" style={{ background: C.blue, color: "#fff" }}>Pay</button>
+          </section>
+
+          <div aria-hidden="true" className="h-px" style={{ background: "var(--line)" }} />
+
+          <section className="space-y-3">
+            <div className="space-y-1.5">
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <span style={{ fontSize: "var(--fs-sm)", color: "var(--t2)" }}>Monthly budget</span>
+                {budEdit ? (
+                  <input
+                    type="number"
+                    autoFocus
+                    value={budget}
+                    onChange={(event) => setBudget(+event.target.value || 0)}
+                    onBlur={() => setBudEdit(false)}
+                    aria-label="Monthly budget limit"
+                    className="w-28 rounded-lg px-2 py-1 text-right outline-none"
+                    style={{ background: "var(--bg)", color: "var(--t1)" }}
+                  />
+                ) : (
+                  <div className="flex min-w-0 items-center gap-1">
+                    <span className="tabular-nums whitespace-nowrap" style={{ fontSize: "var(--fs-sm)" }}>
+                      {fm(totExp)} / {fm(budget)}
+                    </span>
+                    <IconButton
+                      icon={Pencil}
+                      label="Edit monthly budget"
+                      size={32}
+                      iconSize={14}
+                      onClick={() => setBudEdit(true)}
+                    />
+                  </div>
+                )}
+              </div>
+              <Bar height={6} pct={bPct} color={bPct >= 100 ? "var(--red)" : bPct >= 80 ? "var(--am)" : "var(--blue)"} />
+              {totExp > budget && <p className="text-xs" style={{ color: "var(--red)" }}>Over budget by {baseCur} {fm(totExp - budget)}</p>}
             </div>
-          </div>
-          {fRows.map((row) => (
-            <div key={row.k} className="flex justify-between items-center text-sm border-t pt-2" style={{ borderColor: C.line }}>
-              <span className="min-w-0 truncate">
-                {row.name}{row.credit && <span className="text-[10px] ml-1.5" style={{ color: C.am }}>{"\ud83d\udcb3"} Credit</span>}
-                {row.rcpt && <button onClick={() => setRcView(row.rcpt)} className="ml-1.5" aria-label="View receipt">{"\ud83e\uddfe"}</button>}
-              </span>
-              <span className="flex items-center gap-2 shrink-0">
-                <span className="tabular-nums" style={{ color: row.inc ? C.em : C.red }}>{row.inc ? "+" : "\u2212"}{fm(row.amt)}</span>
-                {row.led && <button onClick={() => setLedger((ledger) => ledger.filter((item) => item.id !== row.k))} aria-label={"Remove " + row.name} className="text-xs px-1" style={{ color: C.t3 }}>{"\u2715"}</button>}
-              </span>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span style={{ fontSize: "var(--fs-sm)", color: "var(--t2)" }}>Credit used</span>
+                <span className="tabular-nums whitespace-nowrap" style={{ fontSize: "var(--fs-sm)" }}>
+                  {fm(credUsed)} / {fm(CREDIT_LIMIT)}
+                </span>
+              </div>
+              <Bar height={6} pct={cPct} color={cPct >= 100 ? "var(--red)" : cPct >= 80 ? "var(--am)" : "var(--blue)"} />
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={CreditCard}
+                aria-expanded={creditPaymentOpen}
+                onClick={() => setCreditPaymentOpen((open) => !open)}
+              >
+                Pay credit
+              </Button>
+              {creditPaymentOpen && (
+                <div className="flex min-w-0 gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    inputMode="decimal"
+                    value={cpAmt}
+                    onChange={(event) => setCpAmt(event.target.value)}
+                    placeholder="Pay off credit card"
+                    className="min-w-0 flex-1 rounded-xl px-3 py-2 text-sm outline-none"
+                    style={{ background: "var(--bg)", color: "var(--t1)" }}
+                  />
+                  <Button variant="primary" size="sm" onClick={payCredit}>Pay</Button>
+                </div>
+              )}
             </div>
-          ))}
-          <div className="space-y-2 border-t pt-3" style={{ borderColor: C.line }}>
-            <p className="text-xs font-semibold" style={{ color: C.t2 }}>Add income or expense ({baseCur})</p>
-            <div className="flex gap-2">
-              <input value={txf.name} maxLength={30} onChange={(event) => setTxf({ ...txf, name: event.target.value })} placeholder="Name (e.g. Groceries)" className="flex-1 min-w-0 rounded-xl px-3 py-2 text-sm outline-none" style={{ background: C.bg, color: C.t1 }} />
-              <input type="number" min="0" inputMode="decimal" value={txf.amt} onChange={(event) => setTxf({ ...txf, amt: event.target.value })} placeholder="Amount" className="w-24 rounded-xl px-3 py-2 text-sm outline-none" style={{ background: C.bg, color: C.t1 }} />
+          </section>
+
+          <div aria-hidden="true" className="h-px" style={{ background: "var(--line)" }} />
+
+          <section className="space-y-3">
+            <p style={{ fontSize: "var(--fs-md)", fontWeight: 600 }}>Add entry</p>
+            <SegmentedControl
+              options={[
+                { value: "expense", label: "Expense" },
+                { value: "income", label: "Income" },
+                { value: "credit", label: "Credit", icon: CreditCard },
+              ]}
+              value={txf.inc ? "income" : txf.credit ? "credit" : "expense"}
+              onChange={(kind) => {
+                if (kind === "income") setTxf({ ...txf, inc: true, credit: false });
+                else setTxf({ ...txf, inc: false, credit: kind === "credit" });
+              }}
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={txf.name}
+                maxLength={30}
+                onChange={(event) => setTxf({ ...txf, name: event.target.value })}
+                placeholder="Name (e.g. Groceries)"
+                aria-label="Entry name"
+                className="col-span-2 w-full min-w-0 rounded-xl px-3 py-2 text-sm outline-none"
+                style={{ background: "var(--bg)", color: "var(--t1)" }}
+              />
+              <input
+                type="number"
+                min="0"
+                inputMode="decimal"
+                value={txf.amt}
+                onChange={(event) => setTxf({ ...txf, amt: event.target.value })}
+                placeholder="Amount"
+                aria-label="Entry amount"
+                className="w-full min-w-0 rounded-xl px-3 py-2 text-sm outline-none"
+                style={{ background: "var(--bg)", color: "var(--t1)" }}
+              />
+              <Button variant="primary" size="md" className="w-full" onClick={addTx}>Add</Button>
             </div>
-            <div className="flex gap-2 flex-wrap items-center">
-              <Chip on={!txf.inc} onClick={() => setTxf({ ...txf, inc: false })}>Expense</Chip>
-              <Chip on={txf.inc} onClick={() => setTxf({ ...txf, inc: true, credit: false })}>Income</Chip>
-              {!txf.inc && <Chip on={txf.credit} onClick={() => setTxf({ ...txf, credit: !txf.credit })}>{"\ud83d\udcb3"} Credit</Chip>}
-              <button onClick={addTx} className="ml-auto rounded-xl px-4 py-2 text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>Add</button>
-            </div>
-          </div>
+
+            {fRows.map((row) => (
+              <div key={row.k} className="flex items-center justify-between gap-2 border-t pt-2 text-sm" style={{ borderColor: "var(--line)" }}>
+                <span className="min-w-0 truncate">
+                  {row.name}
+                  {row.credit && (
+                    <span className="ml-1.5 inline-flex items-center gap-1" style={{ color: "var(--am)", fontSize: "var(--fs-xs)" }}>
+                      <CreditCard size={14} strokeWidth={1.75} aria-hidden="true" /> Credit
+                    </span>
+                  )}
+                  {row.rcpt && <button onClick={() => setRcView(row.rcpt)} className="ml-1.5" aria-label="View receipt">{"\ud83e\uddfe"}</button>}
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  <span className="tabular-nums" style={{ color: row.inc ? "var(--em)" : "var(--red)" }}>{row.inc ? "+" : "\u2212"}{fm(row.amt)}</span>
+                  {row.led && <button onClick={() => setLedger((ledger) => ledger.filter((item) => item.id !== row.k))} aria-label={"Remove " + row.name} className="px-1 text-xs" style={{ color: "var(--t3)" }}>{"\u2715"}</button>}
+                </span>
+              </div>
+            ))}
+          </section>
         </Card>
       )}
     </div>

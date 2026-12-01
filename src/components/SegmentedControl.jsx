@@ -1,7 +1,11 @@
 import "./controls.css";
 
-export const SegmentedControl = ({ options, value, onChange }) => (
-  <div className="zs-segmented" role="radiogroup">
+export const SegmentedControl = ({ options, value, onChange, height = 40 }) => (
+  <div
+    className={`zs-segmented${height < 40 ? " zs-segmented--compact" : ""}`}
+    role="radiogroup"
+    style={{ "--zs-segment-height": `${height}px` }}
+  >
     {options.map((option, index) => {
       const selected = option.value === value;
       const Icon = option.icon;
@@ -27,7 +31,14 @@ export const SegmentedControl = ({ options, value, onChange }) => (
             if (event.key === "ArrowLeft" || event.key === "ArrowUp") moveSelection(event, -1);
           }}
         >
-          <span className="zs-segmented__surface">
+          <span
+            className="zs-segmented__surface"
+            style={selected && option.color ? {
+              background: `color-mix(in srgb, ${option.color} 16%, var(--card))`,
+              color: option.color,
+            } : undefined}
+          >
+            {option.color && <span className="zs-segmented__dot" style={{ background: option.color }} aria-hidden="true" />}
             {Icon && <Icon aria-hidden="true" size={16} strokeWidth={1.75} />}
             {option.label}
           </span>

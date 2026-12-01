@@ -35,7 +35,8 @@ export default defineConfig({
       workbox: {
         cacheId: "zenschedule-v4",
         cleanupOutdatedCaches: true,
-        navigateFallback: "/index.html"
+        navigateFallback: "/index.html",
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff,woff2}"]
       }
     })
   ]

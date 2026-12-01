@@ -1,12 +1,13 @@
 import { Bar } from "../components/Bar";
+import { Badge } from "../components/Badge";
 import { Card } from "../components/Card";
+import { NowLine } from "../components/NowLine";
 import { Empty } from "../components/Empty";
 import { TaskRow } from "../components/TaskRow";
 
 export const Agenda = ({ data, actions }) => {
   const {
     C,
-    addDays,
     agendaDates,
     backlog,
     baseCur,
@@ -21,7 +22,6 @@ export const Agenda = ({ data, actions }) => {
     finAllPend,
     finTotal,
     fmt,
-    isoToFmt,
     openB,
     priBadge,
     selDate,
@@ -34,11 +34,11 @@ export const Agenda = ({ data, actions }) => {
     openDeleteChoice,
     openEd,
     schedule,
+    carryTaskToToday,
+    skipTask,
     setDrawer,
     setOpenB,
     toggleDone,
-    setSortPri,
-    sortPri,
     ChevronDown,
     ChevronUp,
     Check,
@@ -53,16 +53,15 @@ export const Agenda = ({ data, actions }) => {
           <p className="text-xs" style={{ color: C.t2 }}>Tap + Add to create your first task, or open Health to add medications.</p>
         </Card>
       )}
-      <Card className="space-y-1.5">
-        <div className="flex justify-between text-xs">
-          <span className="font-semibold">{dDone}/{dTot} Completed {"\u2022"} {dPct}%</span>
-          <span className="flex items-center gap-3">
-            <button onClick={() => setSortPri(!sortPri)} className="underline font-semibold" style={{ color: C.blue }} aria-label="Toggle sort order">Sort: {sortPri ? "Priority" : "Time"}</button>
-            <span style={{ color: C.t2 }}>{selDate === todayNow ? "Today" : isoToFmt(selDate, "DMY")}</span>
+      <Card className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span style={{ fontSize: "var(--fs-md)", fontWeight: 600 }}>{dDone}/{dTot} done {"\u00b7"} {dPct}%</span>
+          <span className="flex items-center gap-1.5 shrink-0">
+            {dSkipped > 0 && <Badge tone="neutral">{dSkipped} skipped</Badge>}
+            {dOverdue > 0 && <Badge tone="danger">{dOverdue} overdue</Badge>}
           </span>
         </div>
-        <Bar pct={dPct} color={dPct === 100 ? C.em : C.blue} />
-        <p className="text-xs" style={{ color: C.t2 }}>{dSkipped} skipped {"\u00b7"} {dOverdue} overdue {"\u00b7"} skipped excluded</p>
+        <Bar pct={dPct} color={dPct === 100 ? C.em : C.blue} height={6} />
         {(finTotal.n > 0 || finAllPend > 0) && (
           <div className="text-xs space-y-0.5" style={{ color: C.t2 }}>
             {finTotal.n > 0 && <p>Bills this day: <b style={{ color: C.t1 }}>{baseCur} {fm(finTotal.sum)}</b> {"\u00b7"} Paid {fm(finTotal.paid)} {"\u00b7"} Pending {fm(finTotal.pend)}</p>}
@@ -70,15 +69,12 @@ export const Agenda = ({ data, actions }) => {
           </div>
         )}
       </Card>
+      {selDate === todayNow && <NowLine startMin={0} endMin={1440} />}
       {shown.length > 0 ? agendaDates.map((date) => (
         <div key={date}>
-          <h3 className="text-sm font-semibold mb-2">
-            {date === todayNow ? "Today" : date === addDays(todayNow, 1) ? "Tomorrow" : new Date(date + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long" })}
-            {" "}<span className="font-normal text-xs" style={{ color: C.t2 }}>{"\u00b7"} {date}</span>
-          </h3>
           <div className="space-y-2">
             {shown.filter((task) => task.date === date).map((task) => (
-              <TaskRow key={task.id} t={task} done={done} C={C} fmt={fmt} BADGES={BADGES} priBadge={priBadge} openEd={openEd} toggleDone={toggleDone} Check={Check} />
+              <TaskRow key={task.id} t={task} done={done} C={C} fmt={fmt} BADGES={BADGES} priBadge={priBadge} openEd={openEd} openDeleteChoice={openDeleteChoice} carryTaskToToday={carryTaskToToday} skipTask={skipTask} toggleDone={toggleDone} Check={Check} />
             ))}
           </div>
         </div>

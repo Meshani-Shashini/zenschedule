@@ -1,5 +1,4 @@
 import { Card } from "../components/Card";
-import { Empty } from "../components/Empty";
 import { Err } from "../components/Err";
 
 export const Cli = ({ data, actions }) => {
@@ -8,12 +7,12 @@ export const Cli = ({ data, actions }) => {
 
   return (
     <div className="space-y-4">
-      <textarea ref={cliRef} value={cli} onChange={(event) => setCli(event.target.value)} rows={4} placeholder="=PT<Title>,<Notes>,<DDMMMYY>,<24:00>,<Duration>,<High/Medium/Low>" aria-label="Command input" className="w-full rounded-xl p-3 text-sm font-mono outline-none border" style={{ background: C.deep, borderColor: C.line, color: C.em }} />
+      <textarea ref={cliRef} value={cli} onChange={(event) => setCli(event.target.value)} rows={4} placeholder="=PT<Title>,<Notes>,<DDMMMYY>,<24:00>,<Duration>,<High/Medium/Low>" aria-label="Command input" className="w-full rounded-xl p-3 font-mono outline-none border placeholder:text-[var(--t2)]" style={{ minHeight: 96, fontSize: "var(--fs-md)", background: C.deep, borderColor: C.line, color: C.em }} />
       <div className="grid grid-cols-3 gap-2">
         {Object.keys(CODES).map((code) => (
-          <button key={code} onClick={() => fillCli(code, cliRef)} className="rounded-xl py-2 text-left px-3" style={{ background: C.card }}>
-            <span className="text-sm font-mono font-semibold" style={{ color: C.blue }}>{"="}{code}</span>
-            <span className="block text-[10px]" style={{ color: C.t2 }}>{CODE_NAMES[code]}</span>
+          <button key={code} onClick={() => fillCli(code, cliRef)} title={CODE_NAMES[code]} className="h-11 min-w-0 overflow-hidden rounded-xl px-2.5 flex items-center gap-2 text-left" style={{ background: C.card }}>
+            <span className="shrink-0 font-mono font-semibold" style={{ color: "var(--blue)" }}>{"="}{code}</span>
+            <span className="min-w-0 flex-1 truncate" style={{ color: "var(--t2)", fontSize: "var(--fs-sm)" }}>{CODE_NAMES[code]}</span>
           </button>
         ))}
       </div>
@@ -31,7 +30,7 @@ export const Cli = ({ data, actions }) => {
           {Object.values(cliErrs).map((error) => <Err key={error} m={error} />)}
           <button onClick={runCli} className="w-full rounded-xl py-2.5 text-sm font-semibold disabled:opacity-40" style={{ background: C.blue }}>Add to backlog</button>
         </Card>
-      ) : <Empty>Start with a shortcode like =PT to see the parsed result.</Empty>}
+      ) : <p className="truncate whitespace-nowrap text-left" style={{ color: "var(--t2)", fontSize: "var(--fs-sm)" }}>Start with a shortcode like =PT to see the parsed result.</p>}
     </div>
   );
 };

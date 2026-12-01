@@ -1,27 +1,24 @@
 import { Bar } from "../components/Bar";
+import { Badge } from "../components/Badge";
+import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Chip } from "../components/Chip";
+import { Activity, Download, History, Share2 } from "lucide-react";
 
 export const ReportsView = ({ data, actions, lockedContent }) => {
   const {
     C,
-    PRI_COL,
     adh,
     baseCur,
-    done,
     fmt,
     fm,
     isoToFmt,
     monthCounts,
     monthKey,
     net,
-    nowMin,
     repCats,
     repF,
     repRows,
-    skipped,
-    taskStatus,
-    todayNow,
     totExp,
     totInc,
   } = data;
@@ -35,6 +32,11 @@ export const ReportsView = ({ data, actions, lockedContent }) => {
   } = actions;
 
   if (lockedContent) return lockedContent;
+
+  const reportYears = [...new Set(repRows.map((task) => task.date && task.date.slice(0, 4)).filter(Boolean))].sort();
+  const reportYear = reportYears.length > 1
+    ? `${reportYears[0]}-${reportYears[reportYears.length - 1]}`
+    : reportYears[0] || monthKey.slice(0, 4);
 
   return (
     <div className="space-y-4">
@@ -52,32 +54,40 @@ export const ReportsView = ({ data, actions, lockedContent }) => {
         <p className="flex justify-between"><span>Expenses</span><b style={{ color: C.red }}>{fm(totExp)}</b></p>
         <p className="flex justify-between"><span>Net balance</span><b style={{ color: net >= 0 ? C.em : C.red }}>{net < 0 ? "\u2212" : ""}{fm(Math.abs(net))}</b></p>
       </Card>
-      <p className="text-sm font-semibold">Task log ({repRows.length})</p>
-      <Card className="grid grid-cols-3 gap-2 text-center">
-        <div><p className="text-base font-bold" style={{ color: C.em }}>{monthCounts.done}</p><p className="text-[10px]" style={{ color: C.t2 }}>Done</p></div>
-        <div><p className="text-base font-bold" style={{ color: C.t3 }}>{monthCounts.skipped}</p><p className="text-[10px]" style={{ color: C.t2 }}>Skipped</p></div>
-        <div><p className="text-base font-bold" style={{ color: C.red }}>{monthCounts.overdue}</p><p className="text-[10px]" style={{ color: C.t2 }}>Overdue</p></div>
+      <p className="text-sm font-semibold">Task log ({repRows.length}) {"\u00b7"} {reportYear}</p>
+      <Card className="grid grid-cols-3 gap-2 text-center" style={{ padding: "var(--space-2)" }}>
+        <div><p style={{ color: C.em, fontSize: "var(--fs-lg)", fontWeight: 700 }}>{monthCounts.done}</p><p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>Done</p></div>
+        <div><p style={{ color: C.t2, fontSize: "var(--fs-lg)", fontWeight: 700 }}>{monthCounts.skipped}</p><p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>Skipped</p></div>
+        <div><p style={{ color: C.red, fontSize: "var(--fs-lg)", fontWeight: 700 }}>{monthCounts.overdue}</p><p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>Overdue</p></div>
       </Card>
-      <div className="overflow-x-auto rounded-xl" style={{ background: C.card }}>
-        <table className="w-full text-xs">
-          <thead><tr style={{ color: C.t2 }}>{["Date", "Time", "Task", "Type", "Priority", "Status"].map((heading) => <th key={heading} className="text-left font-semibold px-2 py-2 whitespace-nowrap">{heading}</th>)}</tr></thead>
-          <tbody>
-            {repRows.map((task) => {
-              const status = taskStatus(task, done, skipped, { today: todayNow, nowMin });
-              return (
-                <tr key={task.id} className="border-t" style={{ borderColor: C.line }}>
-                  <td className="px-2 py-2 whitespace-nowrap tabular-nums">{task.date ? isoToFmt(task.date, "DMY") : "\u2014"}</td>
-                  <td className="px-2 py-2 tabular-nums">{task.t != null ? fmt(task.t) : "\u2014"}</td>
-                  <td className="px-2 py-2">{task.title}</td>
-                  <td className="px-2 py-2">{task.cat}</td>
-                  <td className="px-2 py-2" style={{ color: PRI_COL[task.pri || "Medium"] }}>{task.pri || "Medium"}</td>
-                  <td className="px-2 py-2" style={{ color: status === "Overdue" ? C.red : status === "Skipped" ? C.t3 : status === "Done" ? C.em : C.t2 }}>{status}</td>
-                </tr>
-              );
-            })}
-            {repRows.length === 0 && <tr><td colSpan={6} className="px-2 py-4 text-center" style={{ color: C.t2 }}>No tasks match this filter.</td></tr>}
-          </tbody>
-        </table>
+      <div className="space-y-2">
+        {repRows.map((task) => (
+          <Card key={task.id} className="space-y-1.5">
+            <div className="flex min-w-0 items-start gap-2">
+              <span className="shrink-0 font-mono tabular-nums" style={{ color: "var(--blue)", fontSize: "var(--fs-xs)" }}>{task.t != null ? fmt(task.t) : "\u2014"}</span>
+              <p
+                className="min-w-0 flex-1"
+                style={{
+                  display: "-webkit-box",
+                  overflow: "hidden",
+                  WebkitBoxOrient: "vertical",
+                  WebkitLineClamp: 2,
+                  fontSize: "var(--fs-md)",
+                  fontWeight: 600,
+                }}
+              >
+                {task.title}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Badge tone="neutral">{task.cat}</Badge>
+              <span className="tabular-nums" style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
+                {task.date ? isoToFmt(task.date, "DMY").slice(0, 5) : "\u2014"}
+              </span>
+            </div>
+          </Card>
+        ))}
+        {repRows.length === 0 && <p className="py-4 text-center" style={{ color: "var(--t2)", fontSize: "var(--fs-sm)" }}>No tasks match this filter.</p>}
       </div>
       <p className="text-sm font-semibold">Medication adherence (7 days)</p>
       {adh.map((item) => (
@@ -90,13 +100,13 @@ export const ReportsView = ({ data, actions, lockedContent }) => {
         </div>
       ))}
       <div className="grid grid-cols-2 gap-2">
-        <button onClick={openHistory} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83d\uddc2"} History</button>
-        <button onClick={openVitals} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83e\ude7a"} Vitals log</button>
+        <Button variant="secondary" size="sm" icon={History} className="flex-1 min-w-0 [&>.zs-button__surface]:w-full" onClick={openHistory}>History</Button>
+        <Button variant="secondary" size="sm" icon={Activity} className="flex-1 min-w-0 [&>.zs-button__surface]:w-full" onClick={openVitals}>Vitals log</Button>
       </div>
-      <button onClick={shareToday} className="w-full rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>{"\ud83d\udcac"} Share this day's schedule (WhatsApp)</button>
+      <Button variant="secondary" size="sm" icon={Share2} className="w-full [&>.zs-button__surface]:w-full" onClick={shareToday}>Share this day&apos;s schedule (WhatsApp)</Button>
       <div className="grid grid-cols-2 gap-2">
-        <button onClick={exportCsv} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.blue, color: "#fff" }}>Export CSV</button>
-        <button onClick={exportPdf} className="rounded-xl py-3 text-sm font-semibold" style={{ background: C.card, color: C.t1 }}>Export PDF</button>
+        <Button variant="secondary" size="sm" icon={Download} className="flex-1 min-w-0 [&>.zs-button__surface]:w-full" onClick={exportCsv}>Export CSV</Button>
+        <Button variant="secondary" size="sm" icon={Download} className="flex-1 min-w-0 [&>.zs-button__surface]:w-full" onClick={exportPdf}>Export PDF</Button>
       </div>
     </div>
   );

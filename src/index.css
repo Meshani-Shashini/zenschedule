@@ -2,12 +2,10 @@
 @tailwind components;
 @tailwind utilities;
 
-body { margin: 0; background: var(--deep); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { margin: 0; background: var(--deep); font-family: "Inter Variable", Inter, "Noto Sans Sinhala", system-ui, sans-serif; }
 button { font-family: inherit; color: inherit; }
 ::-webkit-scrollbar { width: 0; height: 0; }
-:root, :root[data-theme=dark] { --bg:#0D0F12; --card:#181D24; --line:#22272E; --blue:#0084FF; --em:#10B981; --am:#F59E0B; --red:#EF4444; --t1:#F3F5F7; --t2:#8A93A3; --t3:#5C6472; --deep:#050608; --glass:rgba(13,15,18,.72); --hair:rgba(255,255,255,.1); --frame:#1a1d22; }
-:root[data-theme=light] { --bg:#F4F6F9; --card:#FFFFFF; --line:#D3DAE5; --blue:#0072E0; --em:#047857; --am:#B45309; --red:#DC2626; --t1:#111827; --t2:#4B5563; --t3:#6B7280; --deep:#E4E8EF; --glass:rgba(244,246,249,.82); --hair:rgba(0,0,0,.12); --frame:#C5CBD6; }
-:root[data-theme=oled] { --bg:#000; --card:#0E0E10; --line:#1C1C20; --blue:#2B9BFF; --em:#10B981; --am:#F59E0B; --red:#EF4444; --t1:#F3F5F7; --t2:#9AA3B2; --t3:#6B7380; --deep:#000; --glass:rgba(0,0,0,.82); --hair:rgba(255,255,255,.1); --frame:#111; }
+.glass { background: var(--glass); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); }
 [data-theme=light] .zs-card { border:1px solid var(--line); box-shadow:0 1px 2px rgba(0,0,0,.06); }
 button,input,select { min-height:44px; }
 button { min-width:44px; }

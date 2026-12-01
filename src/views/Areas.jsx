@@ -1,7 +1,12 @@
 import { Bar } from "../components/Bar";
+import { Badge } from "../components/Badge";
+import { Button } from "../components/Button";
 import { Card } from "../components/Card";
 import { Chip } from "../components/Chip";
 import { Empty } from "../components/Empty";
+import { IconButton } from "../components/IconButton";
+import { OverflowMenu } from "../components/OverflowMenu";
+import { Delete } from "../components/icons";
 import { taskStatus } from "../lib/taskStatus";
 
 export const AreaControls = ({ data, actions }) => {
@@ -90,51 +95,70 @@ export const Areas = ({ data, actions }) => {
 
   const renderTask = (task) => {
     const isDone = !!done[task.id];
-    const when = task.t != null ? (task.date !== todayNow ? task.date + " " : "") + data.fmt(task.t) : "Unscheduled";
+    const dateLabel = !task.date ? "No date" : task.date === todayNow ? "Today" : task.date;
+    const when = task.t != null ? dateLabel + " " + data.fmt(task.t) : dateLabel + " \u00b7 Unscheduled";
     const status = taskStatus(task, done, skipped, { today: todayNow, nowMin });
-    const overdueActions = status === "Overdue" ? (
-      <div className="grid grid-cols-4 gap-1 mt-2">
-        <button onClick={() => completeTask(task)} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: C.em, color: "#fff" }}>Complete</button>
-        <button onClick={() => openEd(task, "resched")} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: C.card, color: C.blue }}>Reschedule</button>
-        <button onClick={() => carryTaskToToday(task)} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: C.card, color: C.am }}>Carry over</button>
-        <button onClick={() => skipTask(task)} className="h-11 rounded-lg text-[10px] font-semibold" style={{ background: C.card, color: C.t3 }}>Skip</button>
-      </div>
-    ) : null;
-    const tick = <button onClick={() => toggleDone(task)} aria-label="Toggle complete" className="w-6 h-6 shrink-0 rounded-full border flex items-center justify-center" style={{ borderColor: isDone ? C.em : C.line, background: isDone ? C.em : "transparent" }}>{isDone && <Check size={14} color="#fff" />}</button>;
-    const taskActions = (
-      <div className="flex gap-1 shrink-0">
-        <button onClick={() => openEd(task, "edit")} aria-label={"Edit " + task.title} className="w-11 h-11 rounded-lg flex items-center justify-center" style={{ background: C.line, color: C.t2 }}><Pencil size={16} /></button>
-        <button onClick={() => openEd(task, "resched")} aria-label={"Reschedule " + task.title} className="w-11 h-11 rounded-lg flex items-center justify-center" style={{ background: C.line, color: C.blue }}><CalendarClock size={16} /></button>
-        <button onClick={() => openDeleteChoice(task)} aria-label={"Delete " + task.title} className="w-11 h-11 rounded-lg flex items-center justify-center" style={{ background: C.line, color: C.red }}>{"\u2715"}</button>
-      </div>
+    const tick = (
+      <IconButton
+        icon={isDone ? Check : null}
+        label={`${isDone ? "Mark not completed" : "Mark completed"}: ${task.title}`}
+        aria-pressed={isDone}
+        size={28}
+        className="zs-task-checkbox shrink-0"
+        onClick={() => toggleDone(task)}
+      />
     );
-    const tag = <span className="text-[10px] font-semibold" style={{ color: task.id.startsWith("BK") ? C.am : C.blue }}>{task.id}</span>;
-    const lockedBadge = isLocked(task.id) ? <span className="text-[10px] ml-1.5" style={{ color: C.t3 }}>{"\ud83d\udd12"} Locked</span> : null;
     const priority = priBadge(task);
-    const titleStyle = { color: isDone ? C.t3 : C.t1, textDecoration: isDone ? "line-through" : "none" };
+    const menuItems = [
+      { label: "Edit", icon: Pencil, onClick: () => openEd(task, "edit") },
+      { label: "Reschedule", icon: CalendarClock, onClick: () => openEd(task, "resched") },
+      { label: "Carry over", onClick: () => carryTaskToToday(task) },
+      { label: "Skip", onClick: () => skipTask(task) },
+      { label: "Delete", icon: Delete, danger: true, onClick: () => openDeleteChoice(task) },
+    ];
 
-    return compact ? (
-      <div key={task.id} className="flex items-center gap-2 rounded-xl px-2.5 py-2" style={{ background: C.card }}>
-        {tick}
-        <div className="flex-1 min-w-0 flex items-center gap-1.5">{tag}{lockedBadge}<span className="text-sm truncate" style={titleStyle}>{task.title}</span></div>
-        <span className="text-[11px] tabular-nums shrink-0" style={{ color: C.t2 }}>{task.t != null ? data.fmt(task.t) : "\u2014"}</span>
-        {taskActions}
-      </div>
-    ) : (
-      <Card key={task.id} className="space-y-1">
-        <div className="flex gap-3 items-start">
-          <span className="mt-0.5">{tick}</span>
-          <div className="flex-1 min-w-0">
-            {tag}{lockedBadge}{priority}
-            {status === "Overdue" && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.red }}>Overdue</span>}
-            {status === "Skipped" && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.t3 }}>Skipped</span>}
-            <p className="text-sm" style={titleStyle}>{task.title}</p>
-            {task.notes && <p className="text-xs" style={{ color: C.t3 }}>{task.notes}</p>}
-            <p className="text-[11px] mt-0.5" style={{ color: C.t2 }}>{task.cat} {"\u00b7"} {when}</p>
-          </div>
-          {taskActions}
+    return (
+      <Card
+        key={task.id}
+        className="flex flex-col gap-2"
+        style={{ padding: "var(--space-3)", borderRadius: "var(--radius-lg)" }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {tick}
+          <p
+            className="flex-1 min-w-0"
+            style={{
+              color: isDone ? C.t3 : C.t1,
+              textDecoration: isDone ? "line-through" : "none",
+              fontSize: "var(--fs-md)",
+              fontWeight: 600,
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+            }}
+          >
+            {task.title}
+          </p>
+          <OverflowMenu label={`Actions for ${task.title}`} items={menuItems} />
         </div>
-        {overdueActions}
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0" style={{ fontSize: "var(--fs-xs)" }}>
+          <span className="font-mono shrink-0" style={{ color: C.blue }}>{task.id}</span>
+          {priority}
+          <span className="tabular-nums" style={{ color: C.t2 }}>{task.cat} {"\u00b7"} {when}</span>
+          {isLocked(task.id) && <Badge tone="neutral">{"\ud83d\udd12"} Locked</Badge>}
+          {status === "Overdue" && <Badge tone="danger">Overdue</Badge>}
+          {status === "Skipped" && <Badge tone="neutral">Skipped</Badge>}
+        </div>
+        {task.notes && (
+          <p className="truncate" style={{ color: C.t2, fontSize: "var(--fs-xs)" }}>{task.notes}</p>
+        )}
+        {!isDone && (
+          <div className="flex items-center gap-1.5">
+            <Button variant="primary" size="sm" onClick={() => completeTask(task)}>Complete</Button>
+            <Button variant="secondary" size="sm" onClick={() => openEd(task, "resched")}>Reschedule</Button>
+          </div>
+        )}
       </Card>
     );
   };

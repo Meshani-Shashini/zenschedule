@@ -40,8 +40,12 @@ import { useHealth } from "./hooks/useHealth";
 import { useNotifications } from "./hooks/useNotifications";
 import { useFinance } from "./hooks/useFinance";
 import { useTasks } from "./hooks/useTasks";
+import { useAppUpdate } from "./hooks/useAppUpdate";
 import { Card } from "./components/Card";
+import { Badge } from "./components/Badge";
 import { Chip } from "./components/Chip";
+import { IconButton } from "./components/IconButton";
+import { OverflowMenu } from "./components/OverflowMenu";
 import { Empty } from "./components/Empty";
 import { Bar } from "./components/Bar";
 import { Err } from "./components/Err";
@@ -50,37 +54,38 @@ import { TaskRow } from "./components/TaskRow";
 import { Dash as DashboardView } from "./views/Dash";
 import { ChartsView as ChartsViewComponent } from "./views/ChartsView";
 import { ReportsView as ReportsViewComponent } from "./views/ReportsView";
-
-const mkIcon = (d) => ({ size = 24, color = "currentColor" }) => React.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", style: { stroke: color }, strokeWidth: "2", strokeLinecap: "round", strokeLinejoin: "round", dangerouslySetInnerHTML: { __html: d } });
-const CalendarClock = mkIcon('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><circle cx="12" cy="16" r="3"/><path d="M12 15v1.5l1 .5"/>');
-const Terminal = mkIcon('<path d="m4 17 6-6-6-6M12 19h8"/>');
-const HeartPulse = mkIcon('<path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z"/><path d="M3.2 12h4.4l1.4-2 2 4 1.4-2h5.4"/>');
-const LayoutGrid = mkIcon('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>');
-const Plus = mkIcon('<path d="M5 12h14M12 5v14"/>');
-const Camera = mkIcon('<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/>');
-const WifiOff = mkIcon('<path d="M12 20h.01M8.5 16.4a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8a15 15 0 0 0-10-3.8M5 12.9a10 10 0 0 1 5-2.7M19 12.9a10 10 0 0 0-2-1.5M2 2l20 20"/>');
-const Check = mkIcon('<path d="M20 6 9 17l-5-5"/>');
-const ChevronDown = mkIcon('<path d="m6 9 6 6 6-6"/>');
-const ChevronUp = mkIcon('<path d="m18 15-6-6-6 6"/>');
-const AlertTriangle = mkIcon('<path d="m21.7 18-8-14a2 2 0 0 0-3.5 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3M12 9v4M12 17h.01"/>');
-const Droplet = mkIcon('<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>');
-const X = mkIcon('<path d="M18 6 6 18M6 6l12 12"/>');
-const Delete = mkIcon('<path d="M20 5H9l-7 7 7 7h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zM18 9l-6 6M12 9l6 6"/>');
-const Minus = mkIcon('<path d="M5 12h14"/>');
-const Pencil = mkIcon('<path d="M17 3a2.85 2.85 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/>');
-const Search = mkIcon('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>');
-const Eye = mkIcon('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>');
-const ChevronLeft = mkIcon('<path d="m15 18-6-6 6-6"/>');
-const ChevronRight = mkIcon('<path d="m9 18 6-6-6-6"/>');
-const CalendarDays = mkIcon('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>');
-const Sun = mkIcon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>');
-const Moon = mkIcon('<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>');
-const Bell = mkIcon('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/>');
-const Gear = mkIcon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>');
-const Download = mkIcon('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>');
-const Mic = mkIcon('<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/>');
-const Cloud = mkIcon('<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9z"/>');
-const List = mkIcon('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>');
+import { ArrowUpDown, Menu } from "lucide-react";
+import {
+  AlertTriangle,
+  Bell,
+  CalendarClock,
+  CalendarDays,
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Cloud,
+  Delete,
+  Download,
+  Droplet,
+  Eye,
+  Gear,
+  HeartPulse,
+  LayoutGrid,
+  List,
+  Mic,
+  Minus,
+  Moon,
+  Pencil,
+  Plus,
+  Search,
+  Sun,
+  Terminal,
+  WifiOff,
+  X,
+} from "./components/icons";
 
 const C = { bg: "var(--bg)", card: "var(--card)", line: "var(--line)", blue: "var(--blue)", em: "var(--em)", am: "var(--am)", red: "var(--red)", t1: "var(--t1)", t2: "var(--t2)", t3: "var(--t3)", deep: "var(--deep)" };
 const CATS = ["Personal", "Official", "Health", "Fitness", "Home", "Finance", "Maintenance", "Entertainment"];
@@ -140,7 +145,7 @@ if (/Android/i.test(ua)) return "android";
 return null;
 };
 const REAL = detectPlatform();
-const FONTS = { ios: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif', android: 'Roboto, "Noto Sans", system-ui, sans-serif' };
+const FONTS = '"Inter Variable", Inter, "Noto Sans Sinhala", system-ui, sans-serif';
 const PCSS = `
 .zs input,.zs select,.zs textarea,.zs button{font-family:inherit}
 .ios .zs-card{border-radius:20px}
@@ -163,6 +168,9 @@ html.compact-mode .gap-3{gap:.5rem}html.compact-mode .gap-2{gap:.375rem}html.com
 .android button{position:relative;overflow:hidden}
 .android button::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle,rgba(255,255,255,.3) 10%,transparent 10.01%) no-repeat 50%;transform:scale(10);opacity:0;transition:transform .5s,opacity 1s}
 .android button:active::after{transform:scale(0);opacity:1;transition:0s}
+.zs .zs-fab .zs-icon-button__surface{border-radius:50%;background:var(--blue);color:var(--on-blue);box-shadow:var(--shadow-md)}
+.zs .zs-fab:hover .zs-icon-button__surface{background:var(--blue)}
+.zs .zs-fab svg{width:24px;min-width:24px;height:24px;min-height:24px}
 `;
 const StatusBar = ({ plat, time }) => {
 const ios = plat === "ios";
@@ -237,7 +245,7 @@ const [histO, setHistO] = useState(false), [histF, setHistF] = useState("y"), [c
 useEffect(() => { if (!snack) return; setSnackSec(5); const i = setInterval(() => setSnackSec((x) => Math.max(0, x - 1)), 1000), t = setTimeout(() => setSnack(null), 5000); return () => { clearInterval(i); clearTimeout(t); }; }, [snack]);
 const [smallText, setSmallText] = useState(!!SAVED.smallText);
 const [unl, setUnl] = useState(""), [pinIn, setPinIn] = useState("");
-const [updateAvailable, setUpdateAvailable] = useState(false);
+const { needRefresh, update, dismiss } = useAppUpdate();
 useEffect(() => { document.documentElement.classList.toggle("compact-mode", smallText); }, [smallText]);
 useEffect(() => { const q = new URLSearchParams(location.search); if (q.get("add")) setManual(true); }, []);
 const [repO, setRepO] = useState(false), [hgO, setHgO] = useState(false), [rcView, setRcView] = useState(""), [mRc, setMRc] = useState("");
@@ -330,13 +338,6 @@ useEffect(() => { if (!connected || dv.auto === false) return; const i = setTime
 const startVoice = () => { const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) { flash("Voice input isn't supported in this browser. Try Chrome or Safari."); return; } if (listen) { recRef.current && recRef.current.stop(); return; } const r = new SR(); r.lang = navigator.language || "en-US"; r.interimResults = true; r.continuous = false; r.onstart = () => setListen(true); r.onresult = (e) => { const t = Array.from(e.results).map((x) => x[0].transcript).join(" ").trim(); setMTitle((t.charAt(0).toUpperCase() + t.slice(1)).slice(0, LIM.title)); if (e.results[e.results.length - 1].isFinal) { const pv = parseVoice(t, { baseCur, today: todayNow, weekday: clock.getDay() }); setMTitle(pv.title.slice(0, LIM.title)); setMNotes(pv.notes.slice(0, LIM.notes)); setMCode(pv.code); if (pv.amt != null) { setMAmt(String(pv.amt)); setMCur(pv.cur); if (pv.cur === baseCur) setMRate(""); } if (pv.date) setMDate(pv.date); if (pv.time != null) { setMSched(true); setMHH(p2(Math.floor(pv.time / 60))); setMMM(p2(pv.time % 60)); } setVp({ heard: t, ...pv }); } }; r.onerror = (e) => { setListen(false); if (e.error === "not-allowed" || e.error === "service-not-allowed") setMicHelp(true); else flash(e.error === "no-speech" ? "I didn't hear anything. Tap Voice Add and try again." : "Didn't catch that. Please try again."); }; r.onend = () => setListen(false); recRef.current = r; try { r.start(); } catch (e) { setListen(false); } };
 useEffect(() => { if (!undo) return; const i = setTimeout(() => setUndo(null), 5000); return () => clearTimeout(i); }, [undo]);
 useEffect(() => { const i = setInterval(() => setClock(new Date()), 5000); return () => clearInterval(i); }, []);
-useEffect(() => {
-if (!("serviceWorker" in navigator)) return;
-const onMessage = (event) => { if (event.data && event.data.type === "ZENSCHEDULE_UPDATED") setUpdateAvailable(true); };
-navigator.serviceWorker.addEventListener("message", onMessage);
-return () => navigator.serviceWorker.removeEventListener("message", onMessage);
-}, []);
-
 const secCats = CATS.map((c) => [c, allItems.filter((t) => t.cat === c).length + (c === "Health" ? medications.length : 0)]).filter((x) => x[1]);
 
 const {
@@ -443,7 +444,33 @@ const fillCli = (k, ref) => { setCli(cliTemplate(k)); setTimeout(() => { const e
 const PRI_COL = { High: C.red, Medium: C.am, Low: C.em };
 const openPri = (t) => { if (isLocked(t.id) && !confirm("Unlock this past completed item and change its priority?")) return; setDone((d) => isLocked(t.id) ? (() => { const n = { ...d }; delete n[t.id]; return n; })() : d); setPriSheet(t.id); };
 const setPri = (id, p) => { const f = (x) => (x.id === id ? { ...x, pri: p } : x); setExtras((e) => e.map(f)); setBacklog((b) => b.map(f)); setPriSheet(null); flash("Priority set to " + p + (sortPri ? " \u00b7 list re-sorted" : "")); };
-const priBadge = (t) => { const p = t.pri || "Medium"; return <span role="button" tabIndex={0} aria-label={"Priority " + p + ". Tap to change"} onClick={(e) => { e.stopPropagation(); openPri(t); }} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openPri(t); } }} className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ml-1.5 cursor-pointer align-middle" style={{ background: PRI_BG[p], color: PRI_COL[p] }}><span className="w-1.5 h-1.5 rounded-full" style={{ background: PRI_COL[p] }} />{p} {"\u25be"}</span>; };
+const priBadge = (t) => {
+  const p = t.pri || "Medium";
+  const tone = p === "High" ? "danger" : p === "Medium" ? "warn" : "success";
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      aria-label={"Priority " + p + ". Tap to change"}
+      onClick={(event) => { event.stopPropagation(); openPri(t); }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          event.stopPropagation();
+          openPri(t);
+        }
+      }}
+      className="inline-flex cursor-pointer align-middle"
+    >
+      <Badge tone={tone}>
+        <span className="inline-flex items-center gap-1">
+          <span className="w-1.5 h-1.5 rounded-full" style={{ background: PRI_COL[p] }} />
+          {p} {"\u25be"}
+        </span>
+      </Badge>
+    </span>
+  );
+};
 const hasEnd = mSched;
 const endErr = hasEnd ? (durEff <= 0 ? "End time can't be earlier than the start time" : endEff >= 1440 ? "End time must be before 24:00. Shorten the duration or start earlier" : "") : "";
 const durErr = mCode === "FN" && durEff > 0 ? (durEff < 5 ? "Workout duration must be at least 5 minutes" : durEff > 180 ? "Workout duration can't exceed 3 hours (180 min)" : "") : "";
@@ -534,7 +561,21 @@ const dDone = dCounts.done, dSkipped = dCounts.skipped, dOverdue = dCounts.overd
 const dTot = dCounts.done + dCounts.skipped + dCounts.denominator;
 const dPct = dCounts.done + dCounts.denominator ? Math.round((dCounts.done / (dCounts.done + dCounts.denominator)) * 100) : 0;
 const statusOf = (t) => taskStatus(t, done, skipped, { today: todayNow, nowMin });
-const BADGES = (t) => { const status = statusOf(t); return <>{isLocked(t.id) && <span className="text-[10px] ml-1.5" style={{ color: C.t3 }}>{"\ud83d\udd12"} Locked</span>}{status === "Overdue" && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.red }}>Overdue</span>}{status === "Skipped" && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.t3 }}>Skipped</span>}{clash[t.t] > 1 && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.am }}>{"\u26a0"} Time conflict</span>}{t.dur > 0 && t.t != null && <span className="text-[10px] ml-1.5" style={{ color: C.t2 }}>{"\u2192"} {fmt(t.t + t.dur)}</span>}{t.cat === "Home" && t.t != null && homeClashes(t.date, t.t, t.id).length > 0 && <span className="text-[10px] font-semibold ml-1.5" style={{ color: C.am }}>{"\u26a0"} Home clash</span>}{t.amt != null && <span className="text-[10px] ml-1.5 font-semibold" style={{ color: C.em }}>{fmtAmt(t)}</span>}{isTS(t) && <span className={"ml-1.5 inline-block align-middle" + (dueNow(t) ? " zs-ring" : "")}><Bell size={11} color={dueNow(t) ? C.red : C.am} /></span>}</>; };
+const BADGES = (t) => {
+  const status = statusOf(t);
+  return (
+    <>
+      {isLocked(t.id) && <Badge tone="neutral">{"\ud83d\udd12"} Locked</Badge>}
+      {status === "Overdue" && <Badge tone="danger">Overdue</Badge>}
+      {status === "Skipped" && <Badge tone="neutral">Skipped</Badge>}
+      {clash[t.t] > 1 && <Badge tone="warn">{"\u26a0"} Time conflict</Badge>}
+      {t.dur > 0 && t.t != null && <Badge tone="neutral">{"\u2192"} {fmt(t.t + t.dur)}</Badge>}
+      {t.cat === "Home" && t.t != null && homeClashes(t.date, t.t, t.id).length > 0 && <Badge tone="warn">{"\u26a0"} Home clash</Badge>}
+      {t.amt != null && <Badge tone="success">{fmtAmt(t)}</Badge>}
+      {isTS(t) && <span className={"inline-block align-middle" + (dueNow(t) ? " zs-ring" : "")}><Bell size={11} color={dueNow(t) ? C.red : C.am} /></span>}
+    </>
+  );
+};
 const wd = (clock.getDay() + 6) % 7;
 const alarm = [...tasks.filter((t) => t.t != null && t.date && !done[t.id] && !skipped[t.id] && !off[t.cat]).map((t) => ({ key: t.id + todayNow, title: t.title, notes: t.notes || "", at: t.t, mins: (new Date(t.date + "T00:00:00").getTime() + t.t * 60000 - clock.getTime()) / 60000, lead: remOf(t), kind: isTS(t) ? "Reminder" : "Task" })), ...notifs.map((n) => ({ key: n.id + n.date, title: n.title, notes: "", at: n.t, mins: (new Date(n.date + "T00:00:00").getTime() + n.t * 60000 - clock.getTime()) / 60000, lead: 0, kind: "Notification" })), ...(off.Health ? [] : doses.filter((m) => (freq[m.id] || m.days)[wd] && !taken[m.id + "|" + todayNow]).map((m) => ({ key: m.id + todayNow, title: m.name + " " + m.dose, notes: m.meal, at: m.at, mins: m.at - nowMin, lead: 30, kind: "Medication" })))].find((a) => a.mins <= a.lead && a.mins >= -60 && !(snz[a.key] > nowMin) && !dis[a.key]);
 const buildReminderEvents = useMemo(() => (after, through) => {
@@ -801,13 +842,14 @@ create({ code: scan.res.code, title: scan.res.title, notes: scan.res.summary, ex
 setScan(null); setTab("agenda"); setDrawer(true);
 };
 const press = (k) => setMNum((v) => (k === "C" ? "" : k === "\u232b" ? v.slice(0, -1) : (v + k).slice(0, 8)));
+const quickAdd = () => { const n = new Date(); setMDate(isoOf(n)); { let h = n.getHours(), mi = Math.ceil(n.getMinutes() / 15) * 15; if (mi >= 60) { mi = 0; h = (h + 1) % 24; if (h === 0) setMDate(addDays(isoOf(n), 1)); } setMHH(p2(h)); setMMM(p2(mi)); } setMSched(true); setMAlreadyDid(false); setMMode("form"); setMTried(false); setManual(true); };
+const anySheetOpen = Boolean(locked || navO || cal || secs || ed || deleteChoice || scan || consult || manual || dOpen || medSheet || emgO || vitO || histO || chkO || missedOpen || notifO || priSheet || rcView || hgO || micHelp || vp);
 
 const ios = plat === "ios";
 const frame = !REAL;
-const glass = ios ? { background: "var(--glass)", backdropFilter: "blur(20px) saturate(180%)", WebkitBackdropFilter: "blur(20px) saturate(180%)" } : { background: C.card };
 const topBar = { background: C.bg, zIndex: 25, borderBottom: ios ? "0.5px solid var(--hair)" : "none", boxShadow: ios ? "none" : "0 2px 6px rgba(0,0,0,.55)" };
-const navBar = { ...glass, zIndex: 25, height: "calc(var(--nh) + var(--sab))", borderTop: ios ? "0.5px solid var(--hair)" : "none", boxShadow: ios ? "none" : "0 -2px 8px rgba(0,0,0,.5)" };
-const vars = { "--sb": frame ? (ios ? "54px" : "30px") : "env(safe-area-inset-top, 0px)", "--hh": ios ? "48px" : "56px", "--nh": ios ? "50px" : "64px", "--sab": frame ? (ios ? "24px" : "14px") : "env(safe-area-inset-bottom, 0px)", "--top": "calc(var(--sb) + var(--hh))" };
+const navBar = { zIndex: 25, height: "calc(var(--nh) + var(--sab))", borderTop: ios ? "0.5px solid var(--hair)" : "none", boxShadow: ios ? "none" : "0 -2px 8px rgba(0,0,0,.5)" };
+const vars = { "--sb": frame ? (ios ? "54px" : "30px") : "env(safe-area-inset-top, 0px)", "--hh": "52px", "--nh": ios ? "50px" : "64px", "--sab": frame ? (ios ? "24px" : "14px") : "env(safe-area-inset-bottom, 0px)", "--top": "calc(var(--sb) + var(--hh))" };
 const rootStyle = frame ? { ...vars, width: 390, height: 784, background: C.bg, borderRadius: ios ? 48 : 30, border: (ios ? 8 : 6) + "px solid var(--frame)" } : { ...vars, position: "fixed", inset: 0, background: C.bg };
 const navs = [["agenda", "Agenda", CalendarClock], ["cli", "CLI Add", Terminal], ["health", "Health", HeartPulse], ["areas", "Areas", LayoutGrid]];
 const hh = String(clock.getHours()).padStart(2, "0") + ":" + String(clock.getMinutes()).padStart(2, "0");
@@ -819,12 +861,12 @@ const pageStrip = (dir) => { const el = stripRef.current; if (el) el.scrollBy({ 
 const dateBar = (
 <div className="pt-1 pb-2 space-y-2">
 <div className="flex items-center gap-1">
-<button onClick={() => pageStrip(-1)} aria-label="Previous dates" className="w-8 h-16 shrink-0 rounded-xl flex items-center justify-center" style={{ background: C.card, color: C.t1 }}><ChevronLeft size={22} /></button>
+<button onClick={() => pageStrip(-1)} aria-label="Previous dates" className="w-11 h-14 shrink-0 rounded-xl flex items-center justify-center" style={{ background: C.card, color: C.t1 }}><ChevronLeft size={22} /></button>
 <div ref={stripRef} className="flex-1 min-w-0 flex gap-2 overflow-x-auto" style={{ scrollSnapType: "x mandatory", scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
 {stripDays.map((d) => {
 const on = d === selDate, has = tasks.some((t) => t.date === d && !off[t.cat]);
 return (
-<button key={d} onClick={() => setSelDate(d)} aria-label={d} aria-pressed={on} className="h-16 rounded-xl flex flex-col items-center justify-center shrink-0" style={{ width: "calc((100% - 32px) / 5)", scrollSnapAlign: "start", background: on ? C.blue : C.card, color: on ? "#fff" : C.t2 }}>
+<button key={d} onClick={() => setSelDate(d)} aria-label={d} aria-pressed={on} className="w-11 h-14 rounded-xl flex flex-col items-center justify-center shrink-0" style={{ scrollSnapAlign: "start", background: on ? C.blue : C.card, color: on ? "#fff" : C.t2 }}>
 <span className="text-xs font-bold uppercase leading-none">{DAYS[(new Date(d + "T00:00:00").getDay() + 6) % 7]}</span>
 <span className="text-xl font-bold tabular-nums leading-tight" style={{ color: on ? "#fff" : d === todayNow ? C.blue : C.t1 }}>{d.slice(8)}</span>
 <span className="w-1.5 h-1.5 rounded-full" style={{ background: has ? (on ? "#fff" : C.em) : "transparent" }} />
@@ -832,7 +874,7 @@ return (
 );
 })}
 </div>
-<button onClick={() => pageStrip(1)} aria-label="Next dates" className="w-8 h-16 shrink-0 rounded-xl flex items-center justify-center" style={{ background: C.card, color: C.t1 }}><ChevronRight size={22} /></button>
+<button onClick={() => pageStrip(1)} aria-label="Next dates" className="w-11 h-14 shrink-0 rounded-xl flex items-center justify-center" style={{ background: C.card, color: C.t1 }}><ChevronRight size={22} /></button>
 </div>
 <div className="flex items-center gap-2">
 <span className="flex-1 min-w-0 truncate text-sm font-semibold">{new Date(selDate + "T00:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</span>
@@ -844,9 +886,17 @@ return (
 const agendaChips = (
 <div className="flex items-center gap-2 pb-2">
 <div className="flex-1 min-w-0 flex gap-2 overflow-x-auto">
-{agendaCats.length > 0 && <Chip on={!selCat} onClick={() => setACat(null)}>All {todayTasks.filter((t) => !done[t.id] && !skipped[t.id]).length || "\u2713"}</Chip>}
-{agendaCats.map(([c, n]) => <Chip key={c} on={selCat === c} onClick={() => setACat(selCat === c ? null : c)}>{c} {n || "\u2713"}</Chip>)}
+{agendaCats.length > 0 && <Chip size="sm" on={!selCat} onClick={() => setACat(null)}>All {todayTasks.filter((t) => !done[t.id] && !skipped[t.id]).length || "\u2713"}</Chip>}
+{agendaCats.map(([c, n]) => <Chip key={c} size="sm" on={selCat === c} onClick={() => setACat(selCat === c ? null : c)}>{c} {n || "\u2713"}</Chip>)}
 </div>
+<OverflowMenu
+  icon={ArrowUpDown}
+  label={`Sort: ${sortPri ? "Priority" : "Time"}`}
+  items={[
+    { label: "Time", icon: sortPri ? undefined : Check, onClick: () => setSortPri(false) },
+    { label: "Priority", icon: sortPri ? Check : undefined, onClick: () => setSortPri(true) },
+  ]}
+/>
 </div>
 );
 const pinPad = (len, onDone, bioHandler) => (
@@ -885,7 +935,7 @@ const SettingsView = (
 const Agenda = (
   <AgendaView
     data={{ C, agendaDates, backlog, dDone, dOverdue, dPct, dSkipped, dTot, done, extras, finAllPend, finTotal, fmt, isoToFmt, openB, priBadge, selDate, shown, todayNow, vBacklog, drawer }}
-    actions={{ addDays, openDeleteChoice, openEd, schedule, setDrawer, setOpenB, toggleDone, setSortPri, sortPri, ChevronDown, ChevronUp, Check, fm }}
+    actions={{ addDays, openDeleteChoice, openEd, schedule, carryTaskToToday, skipTask, setDrawer, setOpenB, toggleDone, setSortPri, sortPri, ChevronDown, ChevronUp, Check, fm }}
   />
 );
 
@@ -917,29 +967,42 @@ const Areas = (
 );
 
 return (
-<div className={plat + (REAL ? "" : " min-h-screen flex flex-col items-center justify-center gap-3 p-4")} style={{ background: C.deep, color: C.t1, fontFamily: FONTS[plat] }}>
+<div className={plat + (REAL ? "" : " min-h-screen flex flex-col items-center justify-center gap-3 p-4")} style={{ background: C.deep, color: C.t1, fontFamily: FONTS }}>
 <style>{PCSS}</style>
 {!REAL && <div className="flex rounded-full p-1 text-xs font-semibold" style={{ background: C.card }}>{[["ios", "iOS"], ["android", "Android"]].map(([p, l]) => <button key={p} onClick={() => setPlat(p)} className="rounded-full px-4 py-1.5" style={{ background: plat === p ? C.blue : "transparent", color: plat === p ? "#fff" : C.t2 }}>{l}</button>)}</div>}
 <div className="zs relative overflow-hidden flex flex-col" style={rootStyle}>
-{updateAvailable && <button onClick={() => location.reload()} className="absolute top-2 left-1/2 -translate-x-1/2 z-[80] rounded-full px-4 py-2 text-xs font-semibold" style={{ background: C.blue, color: "#fff" }}>Update available, tap to reload</button>}
+{needRefresh && <div className="absolute top-2 left-1/2 -translate-x-1/2 z-[80] flex items-center rounded-full" style={{ background: C.blue, color: "#fff" }}><button onClick={update} className="rounded-full px-4 py-2 text-xs font-semibold">Update available, tap to reload</button><button onClick={dismiss} aria-label="Dismiss update banner" className="rounded-full px-3 py-2 text-sm font-semibold">{"\u00d7"}</button></div>}
 <div className="shrink-0" style={topBar}>
 {frame ? <StatusBar plat={plat} time={hh} /> : <div style={{ height: "var(--sb)" }} />}
 <header className="flex items-center justify-between gap-2 px-4" style={{ height: "var(--hh)" }}>
-<div className="flex items-center gap-2 min-w-0"><button onClick={() => setNavO(true)} aria-label="Open navigation menu" className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 text-xl" style={{ background: C.card, color: C.t1 }}>{"\u2630"}</button><h1 style={{ fontSize: ios ? 22 : 20, fontWeight: ios ? 700 : 500, letterSpacing: ios ? "-0.02em" : 0 }}>ZenSchedule</h1></div>
+<div className="flex items-center gap-2 min-w-0">
+<IconButton icon={Menu} label="Open navigation menu" onClick={() => setNavO(true)} />
+<h1 className="min-w-0 truncate" style={{ fontSize: "var(--fs-xl)", fontWeight: 700 }}>ZenSchedule</h1>
+</div>
+<div className="flex items-center gap-1 shrink-0">
+<IconButton icon={theme === "light" ? Sun : Moon} label={"Theme: " + theme + ". Tap to change (Dark, Light, OLED Black)"} onClick={() => setTheme(theme === "dark" ? "light" : theme === "light" ? "oled" : "dark")} />
+<span className="relative inline-flex">
+<IconButton icon={Cloud} label={connected ? "Google Drive backup connected" : "Google Drive backup"} onClick={() => setDOpen(true)} />
+{connected && <span aria-hidden="true" className="absolute top-1 right-1 w-2 h-2 rounded-full border-2" style={{ background: C.em, borderColor: C.bg }} />}
+</span>
+<IconButton icon={Camera} label="Scan document" onClick={() => setScan({ stage: "pick", mode: "auto" })} />
+</div>
 </header>
-<div className="px-4 pb-2 grid grid-cols-4 gap-2">{[[theme === "light" ? <Sun size={24} /> : <Moon size={24} />, theme === "dark" ? "Dark" : theme === "light" ? "Light" : "OLED", () => setTheme(theme === "dark" ? "light" : theme === "light" ? "oled" : "dark"), false, "Theme: " + theme + ". Tap to change (Dark, Light, OLED Black)"], [<Cloud size={24} />, "Drive", () => setDOpen(true), connected, "Google Drive backup"], [<Camera size={24} />, "Scan", () => setScan({ stage: "pick", mode: "auto" }), false, "Scan document"], [<Plus size={24} color="#fff" />, "Add", () => { const n = new Date(); setMDate(isoOf(n)); { let h = n.getHours(), mi = Math.ceil(n.getMinutes() / 15) * 15; if (mi >= 60) { mi = 0; h = (h + 1) % 24; if (h === 0) setMDate(addDays(isoOf(n), 1)); } setMHH(p2(h)); setMMM(p2(mi)); } setMSched(true); setMAlreadyDid(false); setMMode("form"); setMTried(false); setManual(true); }, false, "Quick add task", true]].map(([ic, lb, fn, dot, al, primary]) => <button key={lb} onClick={fn} aria-label={al} title={al} className="relative rounded-2xl flex flex-col items-center justify-center gap-0.5" style={{ background: primary ? C.blue : C.card, color: primary ? "#fff" : C.t1, height: 64, boxShadow: primary ? "0 4px 14px rgba(0,132,255,.45)" : "none" }}><span style={{ color: primary ? "#fff" : C.blue }}>{ic}</span><span className="text-xs font-bold">{lb}</span>{dot && <span className="absolute top-1.5 right-2 w-2.5 h-2.5 rounded-full" style={{ background: C.em }} />}</button>)}</div>
 {(tab === "agenda" || tab === "health") && <div className="px-4">{dateBar}</div>}
 {tab === "agenda" && <div className="px-4">{agendaChips}</div>}
 {tab === "areas" && <div className="px-4 pt-1">{areaControls}</div>}
 </div>
-<main className="flex-1 min-h-0 overflow-y-auto px-4 pt-3" style={{ paddingBottom: "calc(var(--nh) + var(--sab) + 16px)" }}>{tab === "dash" ? <DashboardView data={{ C, baseCur, dDone, dTot, dSkipped, dOverdue, net, fm, finAllPend, monthDone, monthSkipped, monthOverdue, effWH, isOverridden, wst, effSpan, hm, dashItems, fmt, priBadge }} actions={{ openHabits: () => setHgO(true), openChecklist: () => setChkO(true) }} /> : tab === "charts" ? <ChartsViewComponent data={{ C, PAL, doneRate, budget, totExp, bestStreak, monthKey, pie, expBy, catBy, habits, todayNow, goals }} /> : tab === "reports" ? ReportsView : tab === "settings" ? SettingsView : tab === "agenda" ? Agenda : tab === "cli" ? Cli : tab === "health" ? Health : Areas}</main>
-<nav className="absolute bottom-0 left-0 right-0 flex items-start px-2" style={navBar}>
+<main className="flex-1 min-h-0 overflow-y-auto px-4 pt-3" style={{ paddingBottom: "calc(88px + env(safe-area-inset-bottom))" }}>{tab === "dash" ? <DashboardView data={{ C, baseCur, dDone, dTot, dSkipped, dOverdue, net, fm, finAllPend, monthDone, monthSkipped, monthOverdue, effWH, isOverridden, wst, effSpan, hm, dashItems, fmt, priBadge }} actions={{ openHabits: () => setHgO(true), openChecklist: () => setChkO(true) }} /> : tab === "charts" ? <ChartsViewComponent data={{ C, PAL, doneRate, budget, totExp, bestStreak, monthKey, pie, expBy, catBy, habits, todayNow, goals }} /> : tab === "reports" ? ReportsView : tab === "settings" ? SettingsView : tab === "agenda" ? Agenda : tab === "cli" ? Cli : tab === "health" ? Health : Areas}</main>
+<nav className="glass absolute bottom-0 left-0 right-0 flex items-start px-2" style={navBar}>
 {navs.map(([k, l, I]) => { const on = tab === k; return (
 <button key={k} onClick={() => setTab(k)} className="flex-1 flex flex-col items-center gap-0.5 pt-2 font-medium" style={{ color: on ? C.blue : C.t3, fontSize: ios ? 10 : 12 }}>
 <span className="flex items-center justify-center" style={ios ? {} : { width: 56, height: 28, borderRadius: 14, background: on ? "#0084FF33" : "transparent", color: on ? C.t1 : C.t3 }}><I size={ios ? 24 : 22} /></span>{l}
 </button>
 ); })}
 </nav>
+{(tab === "agenda" || tab === "cli" || tab === "areas") && !anySheetOpen && <div className="absolute right-4 z-[26]" style={{ bottom: "calc(var(--nh) + var(--sab) + 12px)" }}>
+<IconButton icon={Plus} label="Quick add task" size={56} className="zs-fab" onClick={quickAdd} />
+</div>}
 {frame && <span className="absolute left-1/2 -translate-x-1/2 rounded-full" style={{ zIndex: 26, bottom: ios ? 8 : 6, width: ios ? 134 : 108, height: ios ? 5 : 4, background: "var(--t1)", opacity: 0.6 }} />}
 
 {cal && (() => {

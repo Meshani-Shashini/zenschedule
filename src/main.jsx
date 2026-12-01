@@ -1,6 +1,10 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import "@fontsource-variable/inter";
+import "@fontsource/noto-sans-sinhala";
 import App from "./App";
+import "./styles/tokens.css";
+import "./styles/motion.css";
 import "./index.css";
 
 class ErrorBoundary extends React.Component {

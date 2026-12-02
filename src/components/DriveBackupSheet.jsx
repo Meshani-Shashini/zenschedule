@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { AlertTriangle, Cloud, CloudOff, Info, LogOut, RefreshCw, X } from "lucide-react";
+import { CloudOff, LogOut, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Check, Cloud, Info, X } from "./icons";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -25,7 +26,7 @@ export const DriveBackupSheet = ({ open, connected, status, busy, error, linked,
   const statusSubtitle = error || (connected ? status : "Back up your schedule privately");
   const statusColor = error ? "var(--red)" : connected ? "var(--em)" : "var(--t2)";
   const StatusIcon = statusIcon;
-  const showDescription = !connected || detailsOpen;
+  const showDescription = connected && detailsOpen;
   const ActionIcon = connected ? RefreshCw : Cloud;
 
   return (
@@ -70,6 +71,35 @@ export const DriveBackupSheet = ({ open, connected, status, busy, error, linked,
               </Button>
             )}
           </Card>
+
+          {!connected && (
+            <>
+              <Card className="flex items-start gap-3" style={{ padding: 12, borderRadius: 16 }}>
+                <ShieldCheck aria-hidden="true" size={20} strokeWidth={1.75} style={{ color: "var(--em)" }} />
+                <div className="min-w-0 flex-1">
+                  <p style={{ color: "var(--t1)", fontSize: "var(--fs-md)", fontWeight: 600 }}>Private backup only</p>
+                  <ul className="mt-2 space-y-2" style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
+                    {[
+                      "Uses a hidden app folder only ZenSchedule can see.",
+                      "Cannot read or change your other Drive files.",
+                      "Google may describe this as 'configuration data'. That is normal.",
+                    ].map((line) => (
+                      <li key={line} className="flex items-start gap-2">
+                        <Check aria-hidden="true" size={16} strokeWidth={1.75} className="mt-0.5 shrink-0" style={{ color: "var(--em)" }} />
+                        <span>{line}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </Card>
+              <p style={{ color: "var(--t3)", fontSize: "var(--fs-xs)" }}>
+                By connecting you agree to the{" "}
+                <a href="/terms.html" rel="noopener" style={{ color: "inherit", textDecoration: "underline" }}>Terms</a>
+                {" and "}
+                <a href="/privacy.html" rel="noopener" style={{ color: "inherit", textDecoration: "underline" }}>Privacy Policy</a>
+              </p>
+            </>
+          )}
 
           <Button
             variant="primary"

@@ -33,6 +33,7 @@ import { MissedRemindersSheet } from "./components/MissedRemindersSheet";
 import { MicrophoneHelpSheet } from "./components/MicrophoneHelpSheet";
 import { VoiceTaskConfirmSheet } from "./components/VoiceTaskConfirmSheet";
 import { TaskPrioritySheet } from "./components/TaskPrioritySheet";
+import { CategoryChips } from "./components/CategoryChips";
 import { loadTesseract } from "./lib/ocr";
 import { loadGoogleIdentity } from "./lib/drive";
 import { useSecurity } from "./hooks/useSecurity";
@@ -1221,7 +1222,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 ))}
 </Sheet>
 )}
-<EditTaskSheet data={{ C, CATS, ed, edErrs, fmt, LIM, theme, todayNow }} actions={{ openDeleteChoice, saveEdit, setEd }} />
+<EditTaskSheet data={{ C, CATS, TASK_CATEGORIES, CODES, ed, edErrs, fmt, LIM, theme, todayNow }} actions={{ openDeleteChoice, saveEdit, setEd }} />
 <DeleteSeriesSheet item={deleteChoice} onClose={() => setDeleteChoice(null)} onDelete={deleteTaskItems} />
 <ScanSheet scan={scan} colors={C} codes={CODES} codeNames={CODE_NAMES} onFile={onFile} onRetry={setScan} onSave={saveScan} onClose={() => setScan(null)} />
 {consult && (
@@ -1273,15 +1274,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 {Object.values(cliErrs).map((e) => <Err key={e} m={e} />)}
 </>}
 {mMode === "form" && <>
-<div className="flex gap-2 overflow-x-auto pb-1">
-  {TASK_CATEGORIES.map(({ code, label, icon: Icon }) => (
-    <Chip key={code} size="sm" on={mCode === code} onClick={() => setMCode(code)}>
-      <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
-      <span>{label}</span>
-      <span className="font-mono" style={{ fontSize: "var(--fs-xs)", opacity: 0.8 }}>{code}</span>
-    </Chip>
-  ))}
-</div>
+<CategoryChips categories={TASK_CATEGORIES} value={mCode} onChange={setMCode} />
 <div className="flex items-center justify-between">
   <span className="text-sm font-semibold">Task title</span>
   <IconButton

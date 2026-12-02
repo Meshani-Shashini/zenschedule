@@ -165,6 +165,54 @@
   color: var(--on-blue);
 }
 
+.zs-category-chip-row {
+  display: flex;
+  min-width: 0;
+  width: 100%;
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%);
+}
+
+.zs-category-chip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 36px;
+  min-height: 36px;
+  gap: 6px;
+  padding: 0;
+  white-space: nowrap;
+}
+
+.zs-category-chip .zs-chip__surface {
+  height: 36px;
+  min-height: 36px;
+  gap: 6px;
+  padding: 0 12px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.zs-category-chip svg {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  min-height: 16px;
+}
+
+.zs-category-chip__name {
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.zs-category-chip__code {
+  margin-left: 2px;
+  opacity: 0.7;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: var(--fs-xs);
+}
+
 .zs-badge {
   box-sizing: border-box;
   display: inline-flex;

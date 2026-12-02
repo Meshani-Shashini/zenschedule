@@ -1,34 +1,199 @@
-import { Chip } from "./Chip";
+import { useState } from "react";
+import { Badge } from "./Badge";
+import { Button } from "./Button";
+import { CategoryChips } from "./CategoryChips";
 import { Err } from "./Err";
+import { IconButton } from "./IconButton";
+import { SegmentedControl } from "./SegmentedControl";
 import { Sheet } from "./Sheet";
+import { CalendarDays, Trash2 } from "./icons";
 
 export const EditTaskSheet = ({ data, actions }) => {
-  const { C, CATS, ed, edErrs, fmt, LIM, theme, todayNow } = data;
-  const { openDeleteChoice, saveEdit, setEd } = actions;
+  return data.ed
+    ? <EditTaskSheetContent key={data.ed.item.id} data={data} actions={actions} />
+    : null;
+};
 
-  if (!ed) return null;
+const EditTaskSheetContent = ({ data, actions }) => {
+  const { C, TASK_CATEGORIES, CODES, ed, edErrs, fmt, LIM, theme, todayNow } = data;
+  const { openDeleteChoice, saveEdit, setEd } = actions;
+  const presetDurations = [15, 30, 60];
+  const [customDuration, setCustomDuration] = useState(
+    () => ed.dur !== "" && !presetDurations.includes(+ed.dur),
+  );
+  const selectedCode = Object.entries(CODES).find(([, category]) => category === ed.cat)?.[0] || "PT";
+  const duration = +ed.dur || 30;
 
   return (
-    <Sheet title={(ed.mode === "edit" ? "Edit " : "Reschedule ") + ed.item.id} onClose={() => setEd(null)}>
+    <Sheet title="Edit task" onClose={() => setEd(null)} footer={
+      <div className="flex items-center gap-2">
+        <IconButton
+          icon={Trash2}
+          label="Delete"
+          className="zs-edit-task-delete"
+          onClick={() => openDeleteChoice(ed.item)}
+        />
+        <Button
+          variant="primary"
+          disabled={Object.keys(edErrs).length > 0}
+          onClick={saveEdit}
+          className="min-w-0 flex-1 disabled:opacity-40 [&>.zs-button__surface]:w-full"
+        >
+          Save changes
+        </Button>
+      </div>
+    }>
       {ed.mode === "edit" && <>
-        <input maxLength={LIM.title} value={ed.title} onChange={(e) => setEd({ ...ed, title: e.target.value })} placeholder="Title" className="w-full rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} />
+        <div className="relative">
+          <input
+            maxLength={LIM.title}
+            value={ed.title}
+            onChange={(event) => setEd({ ...ed, title: event.target.value })}
+            placeholder="Title"
+            className="w-full rounded-xl px-3 pb-6 pt-2.5 text-sm outline-none"
+            style={{ background: C.card, color: C.t1 }}
+          />
+          <span className="absolute bottom-2 right-3 tabular-nums" style={{ color: C.t3, fontSize: "var(--fs-xs)" }}>
+            {ed.title.length}/{LIM.title}
+          </span>
+        </div>
         <Err m={edErrs.title} />
-        <input maxLength={LIM.notes} value={ed.notes} onChange={(e) => setEd({ ...ed, notes: e.target.value })} placeholder="Notes" className="w-full rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} />
+
+        <div className="relative">
+          <textarea
+            maxLength={LIM.notes}
+            value={ed.notes}
+            onChange={(event) => setEd({ ...ed, notes: event.target.value })}
+            placeholder="Notes"
+            className="w-full resize-none rounded-xl px-3 pb-6 pt-2.5 text-sm outline-none"
+            style={{ background: C.card, color: C.t1, height: 70, minHeight: 70, maxHeight: 70 }}
+          />
+          <span className="absolute bottom-2 right-3 tabular-nums" style={{ color: C.t3, fontSize: "var(--fs-xs)" }}>
+            {ed.notes.length}/{LIM.notes}
+          </span>
+        </div>
         <Err m={edErrs.notes} />
-        <div className="flex flex-wrap gap-1.5">{CATS.map((c) => <Chip key={c} on={ed.cat === c} onClick={() => setEd({ ...ed, cat: c })}>{c}</Chip>)}</div>
-        <div className="flex gap-2">{["Low", "Medium", "High"].map((p) => <button key={p} onClick={() => setEd({ ...ed, pri: p })} className="flex-1 rounded-xl py-2 text-xs font-semibold" style={{ background: ed.pri === p ? (p === "High" ? C.red : p === "Medium" ? C.am : C.em) : C.card, color: ed.pri === p ? "#fff" : C.t2 }}>{p}</button>)}</div>
+
+        <CategoryChips
+          categories={TASK_CATEGORIES}
+          value={selectedCode}
+          onChange={(code) => setEd({ ...ed, cat: CODES[code] })}
+        />
+
+        <div className="zs-edit-task-segmented">
+          <SegmentedControl
+            height={36}
+            value={ed.pri}
+            onChange={(pri) => setEd({ ...ed, pri })}
+            options={[
+              { value: "Low", label: "Low", color: C.em },
+              { value: "Medium", label: "Medium", color: C.am },
+              { value: "High", label: "High", color: C.red },
+            ]}
+          />
+        </div>
       </>}
+
       {ed.mode === "resched" && <p className="text-sm">{ed.title}</p>}
-      <div className="flex gap-2"><Chip on={ed.sched} onClick={() => setEd({ ...ed, sched: true })}>Scheduled</Chip><Chip on={!ed.sched} onClick={() => setEd({ ...ed, sched: false })}>Backlog</Chip></div>
-      {ed.sched && <div className="flex gap-2 items-center">
-        <input type="date" value={ed.date} onChange={(e) => setEd({ ...ed, date: e.target.value || todayNow })} className="flex-1 min-w-0 rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1, colorScheme: theme === "light" ? "light" : "dark" }} />
-        <select value={ed.hh} onChange={(e) => setEd({ ...ed, hh: e.target.value })} className="rounded-xl px-2 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0")).map((v) => <option key={v}>{v}</option>)}</select>
-        <span style={{ color: C.t2 }}>:</span>
-        <select value={ed.mm} onChange={(e) => setEd({ ...ed, mm: e.target.value })} className="rounded-xl px-2 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }}>{Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, "0")).map((v) => <option key={v}>{v}</option>)}</select>
-      </div>}
-      {ed.sched && <div className="space-y-1"><div className="flex items-center gap-2 flex-wrap"><span className="text-xs" style={{ color: C.t2 }}>Duration</span>{[15, 30, 60].map((v) => <Chip key={v} on={+ed.dur === v} onClick={() => setEd({ ...ed, dur: String(v) })}>{v === 60 ? "1h" : v + "m"}</Chip>)}<input type="number" min="1" max="720" inputMode="numeric" value={ed.dur} onChange={(e) => setEd({ ...ed, dur: e.target.value })} placeholder="min" aria-label="Duration in minutes" className="w-20 rounded-xl px-2 py-1.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} /></div><p className="text-xs tabular-nums" style={{ color: C.t2 }}>Ends at {fmt(+ed.hh * 60 + +ed.mm + (+ed.dur || 30))}{ed.dur === "" ? " (default 30 min)" : ""}</p></div>}
-      <Err m={edErrs.dur} /><Err m={edErrs.date} /><Err m={edErrs.time} />
-      <div className="grid grid-cols-2 gap-2"><button onClick={() => openDeleteChoice(ed.item)} aria-label={"Delete " + ed.item.title} className="w-full h-11 rounded-xl text-sm font-semibold" style={{ background: C.card, color: C.red }}>Delete</button><button disabled={Object.keys(edErrs).length > 0} onClick={saveEdit} className="w-full h-11 rounded-xl text-sm font-semibold disabled:opacity-40" style={{ background: C.blue }}>Save changes</button></div>
+
+      <div className="zs-edit-task-segmented">
+        <SegmentedControl
+          height={36}
+          value={ed.sched ? "scheduled" : "backlog"}
+          onChange={(mode) => setEd({ ...ed, sched: mode === "scheduled" })}
+          options={[
+            { value: "scheduled", label: "Scheduled" },
+            { value: "backlog", label: "Backlog" },
+          ]}
+        />
+      </div>
+
+      {ed.sched && <>
+        <div className="grid min-w-0 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+          <div className="relative min-w-0">
+            <CalendarDays
+              aria-hidden="true"
+              size={16}
+              strokeWidth={1.75}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+              style={{ color: C.t2 }}
+            />
+            <input
+              type="date"
+              value={ed.date}
+              onChange={(event) => setEd({ ...ed, date: event.target.value || todayNow })}
+              className="h-9 w-full min-w-0 rounded-xl py-1.5 pl-9 pr-2 outline-none"
+              style={{ minHeight: 36, background: C.card, color: C.t1, colorScheme: theme === "light" ? "light" : "dark", fontSize: "var(--fs-sm)" }}
+            />
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <select
+              value={ed.hh}
+              onChange={(event) => setEd({ ...ed, hh: event.target.value })}
+              aria-label="Hour"
+              className="h-9 w-14 min-w-0 rounded-xl px-1.5 outline-none"
+              style={{ minHeight: 36, background: C.card, color: C.t1, fontSize: "var(--fs-sm)" }}
+            >
+              {Array.from({ length: 24 }, (_, index) => String(index).padStart(2, "0")).map((value) => <option key={value}>{value}</option>)}
+            </select>
+            <span style={{ color: C.t2 }}>:</span>
+            <select
+              value={ed.mm}
+              onChange={(event) => setEd({ ...ed, mm: event.target.value })}
+              aria-label="Minute"
+              className="h-9 w-14 min-w-0 rounded-xl px-1.5 outline-none"
+              style={{ minHeight: 36, background: C.card, color: C.t1, fontSize: "var(--fs-sm)" }}
+            >
+              {Array.from({ length: 12 }, (_, index) => String(index * 5).padStart(2, "0")).map((value) => <option key={value}>{value}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex min-w-0 w-full items-center gap-2">
+          <div className="zs-edit-task-segmented min-w-0 flex-1">
+            <SegmentedControl
+              height={36}
+              value={customDuration ? "custom" : String(duration)}
+              onChange={(value) => {
+                if (value === "custom") {
+                  setCustomDuration(true);
+                  if (!customDuration) setEd({ ...ed, dur: "45" });
+                } else {
+                  setCustomDuration(false);
+                  setEd({ ...ed, dur: value });
+                }
+              }}
+              options={[
+                { value: "15", label: "15m" },
+                { value: "30", label: "30m" },
+                { value: "60", label: "1h" },
+                { value: "custom", label: "Custom" },
+              ]}
+            />
+          </div>
+          <Badge className="shrink-0 whitespace-nowrap tabular-nums">
+            Ends {fmt(+ed.hh * 60 + +ed.mm + duration)}
+          </Badge>
+        </div>
+        {customDuration && (
+          <input
+            type="number"
+            min="1"
+            max="720"
+            inputMode="numeric"
+            value={ed.dur}
+            onChange={(event) => setEd({ ...ed, dur: event.target.value })}
+            placeholder="Minutes"
+            aria-label="Duration in minutes"
+            className="h-9 w-full rounded-xl px-3 outline-none"
+            style={{ minHeight: 36, background: C.card, color: C.t1, fontSize: "var(--fs-sm)" }}
+          />
+        )}
+      </>}
+
+      <Err m={edErrs.dur} />
+      <Err m={edErrs.date} />
+      <Err m={edErrs.time} />
     </Sheet>
   );
 };

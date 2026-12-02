@@ -100,9 +100,34 @@ Function signatures below retain the source parameters and defaults. JSX event c
 
 | Source signature | Purpose |
 |---|---|
+| `export const STORAGE_SCHEMA_VERSION = 4` | Current persisted-data schema version. |
+| `export const LS_KEY = "zs_data_v1"` | Main ZenSchedule local-storage key. |
 | `export const lsGet = (key, fallback) =>` | Reads a local-storage string, returning a fallback if missing or inaccessible. |
 | `export const readJson = (key, fallback = {}) =>` | Parses a local-storage JSON value, returning a fallback when unavailable or invalid. |
-| `export const migrate = (saved, defaults = {}) =>` | Applies typed per-field defaults and sets `version: 1` on a saved object. |
+| `export const migrate = (saved, defaults = {}) =>` | Applies typed per-field defaults and sets the current `STORAGE_SCHEMA_VERSION` on a saved object. |
+
+### `src/lib/medications.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const normalizeMedication = (medicine) =>` | Normalizes and validates a medication record, including legacy frequency data. |
+| `export const migrateMedications = (medications, fallback = []) =>` | Deduplicates and normalizes medication arrays for persisted state migration. |
+| `export const medicationDaysRemaining = (medicine) =>` | Calculates remaining doses from total and consumed counts. |
+| `export const medicationRefillNeeded = (medicine) =>` | Reports a refill warning when three or fewer doses remain. |
+
+### `src/lib/taskDelete.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const taskSeriesTargets = (items, item, scope = "one") =>` | Selects one task or all future occurrences in a repeating series. |
+| `export const removeTaskTargets = (items, targets) =>` | Removes selected task targets from an item array. |
+
+### `src/lib/taskStatus.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const taskStatus = (task, done = {}, skipped = {}, now = {}) =>` | Resolves Done, Skipped, Overdue, or Pending status. |
+| `export const taskStatusCounts = (tasks, done = {}, skipped = {}, now = {}) =>` | Counts done, skipped, overdue, pending, and total scheduled status values. |
 
 ### `src/lib/drive.js`
 
@@ -135,6 +160,8 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `src/hooks/useNotifications.js` — `export const useNotifications = (saved) =>` | Owns notification, command-line, trigger-status, and missed-reminder state. |
 | `src/hooks/useSecurity.js` — `export const useSecurity = ({ savedPin, tab, flash }) =>` | Owns PIN, biometric, lock, and protected-screen access state and actions. |
 | `src/hooks/useTasks.js` — `export const useTasks = ({ saved, selectedDate, categories, formatTime, parseCommand, defaultCurrency }) =>` | Owns task/form state and derives filtered, sorted task collections for the app. |
+| `src/hooks/useAppUpdate.js` — `export const useAppUpdate = () =>` | Registers PWA update handling and checks the service worker on load, visibility changes, and every 30 minutes. |
+| `src/hooks/useNow.js` — `export const useNow = () =>` | Publishes a second-resolution timestamp through a shared external-store subscription while the document is visible. |
 
 ## `src/components/*`
 
@@ -145,6 +172,16 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `src/components/Chip.jsx` — `export const Chip = ({ on, children, style, className = "", ...props }) =>` | Renders a selectable button and forwards remaining button props. |
 | `src/components/Empty.jsx` — `export const Empty = ({ children, color = "var(--t3)" }) =>` | Renders centered empty-state text. |
 | `src/components/Err.jsx` — `export const Err = ({ m, color = "var(--red)" }) =>` | Renders an error message when `m` is truthy. |
+| `src/components/Accordion.jsx` — `export const Accordion = ({ title, icon, defaultOpen = false, children }) =>` | Renders an accessible expandable settings or content section. |
+| `src/components/Badge.jsx` — `export const Badge = ({ tone = "neutral", children, ...props }) =>` | Renders a compact themed status badge. |
+| `src/components/Button.jsx` — `export const Button = ({ variant = "primary", size = "md", icon, children, className = "", ...props }) =>` | Renders a themed button with an optional icon and forwarded button props. |
+| `src/components/Countdown.jsx` — `export const Countdown = ({ targetMs }) =>` | Displays a live countdown or `Now` using the shared clock store. |
+| `src/components/IconButton.jsx` — `export const IconButton = React.forwardRef(function IconButton({ icon, label, size = 40, iconSize = 20, className = "", style, ...props }, ref)` | Renders an accessible icon-only button. |
+| `src/components/ListRow.jsx` — `export const ListRow = ({ icon, leading, title, subtitle, right, onClick, danger = false, className = "" }) =>` | Renders an interactive or static settings-style row. |
+| `src/components/NowLine.jsx` — `export const NowLine = ({ startMin, endMin }) =>` | Displays the live current-time marker within an agenda time range. |
+| `src/components/OverflowMenu.jsx` — `export const OverflowMenu = ({ items = [], label = "More options", icon = MoreHorizontal }) =>` | Renders a keyboard-accessible overflow menu. |
+| `src/components/SegmentedControl.jsx` — `export const SegmentedControl = ({ options, value, onChange, height = 40 }) =>` | Renders an accessible segmented selector with arrow-key navigation. |
+| `src/components/Toggle.jsx` — `export const Toggle = ({ checked, onChange, label }) =>` | Renders a labeled switch-style checkbox. |
 | `src/components/ChecklistSheet.jsx` — `export const ChecklistSheet = ({ open, checks, list, setList, input, setInput, onAdd, onToggle, onDelete, onClearCompleted, onClose }) =>` | Renders the daily tasks and grocery checklist sheet. |
 | `src/components/DeleteSeriesSheet.jsx` — `export const DeleteSeriesSheet = ({ item, onClose, onDelete }) =>` | Confirms whether one or all future occurrences of a repeating task should be deleted. |
 | `src/components/DriveBackupSheet.jsx` — `export const DriveBackupSheet = ({ open, connected, status, busy, error, linked, autoSync, onSync, onToggleAuto, onDisconnect, onClose }) =>` | Renders Google Drive backup controls. |
@@ -354,7 +391,7 @@ These values are not functions; they are computed during `App` rendering.
 | `tasks` (`useMemo`) | Copies and sorts `extras` by task time. |
 | `allItems` | Concatenates scheduled tasks and backlog. |
 | `anchors` (`useMemo`) | Computes meal anchor times from `MEALS` and `shift`. |
-| `doses` (`useMemo`) | Applies meal anchor times and per-medication offsets to `MEDS`. |
+| `doses` (`useMemo`) | Applies persisted medication records to computed meal anchor times and per-dose offsets. |
 | `todayDoses` (`useMemo`) | Filters `doses` by medication frequency for `selDate`. |
 | `mealCards` (`useMemo`) | Groups selected-date doses by meal and omits empty meals. |
 | `todayTasks` (`useMemo`) | Filters by selected date and hidden categories, then sorts by time/priority. |
@@ -383,12 +420,14 @@ These are configuration/data values, not callable functions.
 | `CODES`, `CODE_NAMES` | `src/App.jsx` | App category codes and display labels. |
 | `SHORTCUTS` | `src/App.jsx` | Trailing-space task shortcuts for meetings, health, bills, chores, and other tasks. |
 | `CLI_TPL`, `MON3` | `src/App.jsx` | Category CLI templates and month abbreviations. |
-| `MEDS`, `MEALS`, `DAYS`, `all7` | `src/App.jsx` | Hard-coded medication schedule, meal offsets, weekday labels, and default frequencies. |
+| `MEALS`, `DAYS`, `all7` | `src/App.jsx` / `src/hooks/useHealth.js` | Meal offsets, weekday labels, and default frequencies. |
+| `TASK_CATEGORIES` | `src/App.jsx` | Code, label, and icon metadata for task entry categories. |
 | `TASKS0`, `BACKLOG0`, `TX` | `src/App.jsx` | Initial tasks, backlog entries, and sample ledger transactions. |
 | `C`, `CATS`, `REM_DEF`, `REM_OPTS`, `CURS`, `DEFAULT_WH`, `CREDIT_LIMIT` | `src/App.jsx` | Theme token references, categories, reminder defaults/options, currencies, work hours, and credit limit. |
 | `PRI_BG`, `DURS`, `PRI`, `PRI_COL`, `PAL`, `QUICK` | `src/App.jsx` | Priority colors, duration choices, sort weights, chart palette, and quick tasks. |
 | `FONTS`, `PCSS` | `src/App.jsx` | Platform font stacks and platform/compact-mode CSS. |
-| `LS_KEY`, `SEC_KEY`, `choreRe`, `LIM` | `src/App.jsx` | Storage keys, chore matcher, and input limits. |
+| `LS_KEY`, `LAST_ACTIVE_KEY`, `MISSED_PENDING_KEY` | `src/App.jsx` | Main, last-active, and pending-missed-reminder storage keys. |
+| `SEC_KEY`, `choreRe`, `LIM` | `src/App.jsx` / `src/hooks/useSecurity.js` | Security storage key, chore matcher, and input limits. |
 | `NOW`, `TODAY`, `TODAY_STR` | `src/App.jsx` | Module-load date values used to seed sample tasks. Live app date is `todayNow`, derived from the clock state. |
 
 ## Features
@@ -402,6 +441,11 @@ These are configuration/data values, not callable functions.
 - **Home chore clash/rest warning:** Home tasks warn about another Home task within 30 minutes and when the time is inside the configured rest period.
 - **Chore repeat:** Matching Home chores can repeat daily for seven entries or weekly for four entries.
 - **Monthly bill repeat:** Finance tasks can repeat monthly for six entries.
+- **Repeating task deletion:** Repeating tasks can delete only their occurrence or every future occurrence in the same series.
+- **Task status:** Agenda/report data distinguishes Done, Skipped, Overdue, and Pending states.
+- **Medication management:** Medications have meal offsets, weekday schedules, total-dose counts, taken-day records, and refill warnings.
+- **Live time:** A shared second-resolution external store powers the countdown and current-time line without independent per-component polling.
+- **PWA update prompt:** The app checks for service-worker updates on load, visibility changes, and at 30-minute intervals, then prompts to activate a waiting update.
 - **Voice confirmation:** Speech recognition parses a task into a preview; the user confirms before saving.
 - **Missed reminders:** On a later app open, due events are listed as missed; delivery by the browser while closed cannot be confirmed.
 - **Notification Triggers:** Future browser triggers are scheduled only when feature detection succeeds; otherwise reminders remain page-dependent and no background delivery is simulated.
@@ -420,11 +464,11 @@ These are configuration/data values, not callable functions.
 ## Known limitations and source observations
 
 - Browser support for Notification Triggers is limited. Service-worker and page notification APIs provide best-effort delivery only; a PWA cannot promise reliable background notifications while closed.
-- `MEDS` is hard-coded in `src/App.jsx`.
+- Medication records are now persisted and migrated by `src/lib/medications.js`; no separate hard-coded medication array is used by the health hook.
 - Voice parsing in `src/lib/voice.js` is English-only.
 - The app listens for a `ZENSCHEDULE_UPDATED` service-worker message and renders an update banner, but no current source file posts that custom message. The banner therefore has no corresponding sender in this source tree.
 - The New task form and some remaining dialog and orchestration logic are still in `src/App.jsx`; the App-size refactor is ongoing.
 
 ## Function inventory coverage
 
-All named function declarations, named arrow-function bindings, and named `CHECKS` validator properties found under `src/` (excluding test callbacks) are listed above, including nested named helpers. `src/main.jsx` contains only the React root render and declares no named functions. Anonymous JSX event handlers, hook callbacks, and array/Promise callbacks have no source-level names and are intentionally not inventoried individually. `baseAmount` and `loadTess` are documented as aliases rather than duplicate implementations.
+This document inventories exported application functions and hooks, major module-level helpers, and named orchestration functions in `src/App.jsx`, including named `CHECKS` validator properties. `src/main.jsx` contains only the React root render and declares no named application function. Anonymous JSX event handlers, hook callbacks, array/Promise callbacks, and small nested state setters are intentionally omitted individually. `baseAmount` and `loadTess` are documented as aliases rather than duplicate implementations.

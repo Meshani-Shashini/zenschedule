@@ -125,6 +125,14 @@
   padding: 0 var(--space-2);
 }
 
+.zs-edit-task-segmented .zs-segmented__option {
+  min-height: 36px;
+}
+
+.zs-icon-button.zs-edit-task-delete .zs-icon-button__surface {
+  color: var(--red);
+}
+
 .zs-segmented__dot {
   width: 7px;
   height: 7px;

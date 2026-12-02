@@ -36,6 +36,7 @@ export default defineConfig({
         cacheId: "zenschedule-v4",
         cleanupOutdatedCaches: true,
         navigateFallback: "/index.html",
+        navigateFallbackDenylist: [/^\/privacy\.html$/, /^\/terms\.html$/],
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff,woff2}"]
       }
     })

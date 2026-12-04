@@ -4,6 +4,12 @@ import { Card } from "../components/Card";
 import { NowLine } from "../components/NowLine";
 import { Empty } from "../components/Empty";
 import { TaskRow } from "../components/TaskRow";
+import { useStoredImage } from "../hooks/useStoredImage";
+
+const BacklogImage = ({ item }) => {
+  const image = useStoredImage(item.receiptId, item.img);
+  return image ? <img src={image} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" /> : null;
+};
 
 export const Agenda = ({ data, actions }) => {
   const {
@@ -86,7 +92,7 @@ export const Agenda = ({ data, actions }) => {
           </button>
           {drawer && vBacklog.map((item) => (
             <div key={item.id} className="flex items-center gap-2 pt-3">
-              {item.img && <img src={item.img} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />}
+              <BacklogImage item={item} />
               <div className="flex-1 min-w-0" onClick={() => item.text && setOpenB(openB === item.id ? null : item.id)}>
                 <span className="text-[10px] font-semibold" style={{ color: C.am }}>{item.id}</span>
                 <p className="text-sm truncate">{item.title}</p>

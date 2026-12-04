@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { hashPin } from "../lib/security";
+import { b64, hashPin, unb64 } from "../lib/security";
+import { SEC_KEY } from "../lib/storage";
 
-const SEC_KEY = "zs_sec";
 const loadSec = () => { try { return JSON.parse(localStorage.getItem(SEC_KEY)); } catch (e) { return null; } };
 const saveSec = (value) => { try { if (value) localStorage.setItem(SEC_KEY, JSON.stringify(value)); else localStorage.removeItem(SEC_KEY); } catch (e) {} };
 const readStoredValue = (key, fallback) => { try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; } };
-const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
-const unb64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
 const b64u = (buf) => b64(buf).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const credObj = (credential) => (typeof credential === "string" ? { id: credential, pk: "", alg: -7 } : credential);
 const derToRaw = (der) => {

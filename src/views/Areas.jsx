@@ -324,7 +324,7 @@ export const Areas = ({ data, actions }) => {
                       <CreditCard size={14} strokeWidth={1.75} aria-hidden="true" /> Credit
                     </span>
                   )}
-                  {row.rcpt && <button onClick={() => setRcView(row.rcpt)} className="ml-1.5" aria-label="View receipt">{"\ud83e\uddfe"}</button>}
+                  {(row.receiptId || row.rcpt) && <button onClick={() => setRcView({ receiptId: row.receiptId, inlineFallback: row.rcpt })} className="ml-1.5" aria-label="View receipt">{"\ud83e\uddfe"}</button>}
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
                   <span className="tabular-nums" style={{ color: row.inc ? "var(--em)" : "var(--red)" }}>{row.inc ? "+" : "\u2212"}{fm(row.amt)}</span>

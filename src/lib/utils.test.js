@@ -4,7 +4,7 @@ import { parse, parseNotifArgs, nextId } from "./parse";
 import { baseAmt } from "./finance";
 import { byPriority } from "./priority";
 import { maskDate, fmt, parseTimeS } from "./time";
-import { migrate } from "./storage";
+import { LS_KEY, STORAGE_SCHEMA_VERSION, migrate, readJson } from "./storage";
 import { CHECKS, RULES, validate } from "./validate";
 import { inWH, whSpan, whStats } from "./workingHours";
 import { parseVoice } from "./voice";
@@ -216,6 +216,25 @@ describe("parsers and identifiers", () => {
 });
 
 describe("finance and migration", () => {
+  it("loads the legacy key with an older schema and migrates it to the current version", () => {
+    const saved = { version: Math.max(1, STORAGE_SCHEMA_VERSION - 1), budget: 100 };
+    const originalLocalStorage = globalThis.localStorage;
+    let stored = null;
+    globalThis.localStorage = {
+      setItem: (key, value) => { if (key === LS_KEY) stored = value; },
+      getItem: (key) => key === LS_KEY ? stored : null,
+    };
+
+    try {
+      globalThis.localStorage.setItem(LS_KEY, JSON.stringify(saved));
+      const loaded = readJson(LS_KEY);
+      expect(migrate(loaded, { budget: 0 }).version).toBe(STORAGE_SCHEMA_VERSION);
+    } finally {
+      if (originalLocalStorage === undefined) delete globalThis.localStorage;
+      else globalThis.localStorage = originalLocalStorage;
+    }
+  });
+
   it("converts amounts and orders task priorities", () => {
     expect(baseAmt({ amt: 100, cur: "USD", rate: 300 }, "LKR")).toBe(30000);
     expect(baseAmt({ amt: 100, cur: "LKR", rate: 300 }, "LKR")).toBe(100);

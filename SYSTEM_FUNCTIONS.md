@@ -27,6 +27,12 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `export const parseDateS = (value, format = "DMY") =>` | Validates a slash-separated DMY or year-first date and returns ISO form or `null`. |
 | `export const streakOf = (log, today) =>` | Counts the consecutive logged dates ending today, or yesterday if today is not logged. |
 
+### `src/lib/repeat.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const repeatDates = (startDate, cadence, count) =>` | Generates daily, weekly, or monthly repeat dates; monthly dates clamp to the target month’s last day. |
+
 ### `src/lib/parse.js`
 
 | Source signature | Purpose |
@@ -104,7 +110,24 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `export const LS_KEY = "zs_data_v1"` | Main ZenSchedule local-storage key. |
 | `export const lsGet = (key, fallback) =>` | Reads a local-storage string, returning a fallback if missing or inaccessible. |
 | `export const readJson = (key, fallback = {}) =>` | Parses a local-storage JSON value, returning a fallback when unavailable or invalid. |
-| `export const migrate = (saved, defaults = {}) =>` | Applies typed per-field defaults and sets the current `STORAGE_SCHEMA_VERSION` on a saved object. |
+| `export const migrate = (saved, defaults = {}) =>` | Applies typed defaults, normalizes optional image references and migration status, and sets the current `STORAGE_SCHEMA_VERSION` on a saved object. |
+
+### `src/lib/imageStore.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const hasIndexedDb = () =>` | Reports whether IndexedDB is available. |
+| `export const putImage = (id, dataUrl) =>` | Stores an image and resolves true only after its write transaction completes. |
+| `export const getImage = async (id) =>` | Reads an image data URL, or returns `null`. |
+| `export const deleteImage = (id) =>` | Deletes a stored image. |
+| `export const listImageIds = () =>` | Lists stored image IDs. |
+| `export const clearImages = () =>` | Deletes all stored images. |
+
+### `src/lib/imageMigration.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const migrateImages = async (saved) =>` | Moves legacy inline receipt and scan images to IndexedDB after verifying each write by reading it back. |
 
 ### `src/lib/medications.js`
 
@@ -135,6 +158,26 @@ Function signatures below retain the source parameters and defaults. JSX event c
 |---|---|
 | `export const loadGoogleIdentity = () =>` | Loads Google Identity Services on demand and resolves/rejects the script load. |
 
+### `src/lib/backupCrypto.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const encryptBackup = async (plainObject, passphrase) =>` | Encrypts a backup using Web Crypto PBKDF2 and AES-GCM. |
+| `export const decryptBackup = async (envelope, passphrase) =>` | Authenticates and decrypts an encrypted backup. |
+| `export const isEncryptedBackup = (obj) =>` | Detects supported encrypted backup envelopes. |
+
+### `src/lib/driveBackupSync.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const prepareDriveBackupSync = async (options) =>` | Chooses whether Drive sync should restore, request a passphrase or mode-change confirmation, upload, or report an error. |
+
+### `src/lib/drivePassphrase.js`
+
+| Source signature | Purpose |
+|---|---|
+| `getDriveBackupPassphrase`, `setDriveBackupPassphrase`, `clearDriveBackupPassphrase` | Holds the optional Drive backup passphrase in memory only. |
+
 ### `src/lib/ocr.js`
 
 | Source signature | Purpose |
@@ -154,22 +197,29 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | Module and source signature | Purpose |
 |---|---|
 | `src/hooks/useClock.js` — `export const useClock = (interval = 5000) =>` | Returns current time state and refreshes it at the supplied interval. |
+| `src/hooks/useDriveSync.js` — `export const useDriveSync = ({ saved, applyData, collectBackup, flash, clock, extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, creditPaid, smallText, emg, vitals }) =>` | Owns Google Drive preferences, authentication, synchronization, encryption prompts, and auto-sync scheduling. |
 | `src/hooks/useFinance.js` — `export const useFinance = (saved) =>` | Owns budget, ledger, credit, habit, goal, and savings state. |
 | `src/hooks/useHealth.js` — `export const useHealth = ({ saved, selectedDate, today, meals, days, flash, startSnack }) =>` | Owns medication, adherence, consultation, emergency, vitals, and related actions. |
 | `src/hooks/useLocalState.js` — `export const useLocalState = (key, initialValue, migrate = (value) => value) =>` | Initializes state from local-storage JSON, applies the migration callback, and persists state changes. |
 | `src/hooks/useNotifications.js` — `export const useNotifications = (saved) =>` | Owns notification, command-line, trigger-status, and missed-reminder state. |
 | `src/hooks/useSecurity.js` — `export const useSecurity = ({ savedPin, tab, flash }) =>` | Owns PIN, biometric, lock, and protected-screen access state and actions. |
 | `src/hooks/useTasks.js` — `export const useTasks = ({ saved, selectedDate, categories, formatTime, parseCommand, defaultCurrency }) =>` | Owns task/form state and derives filtered, sorted task collections for the app. |
+| `src/hooks/useTaskForm.js` — `export const useTaskForm = ({ tasks, recentTasks, allItems, categories, shortcuts, cliTemplate, noteLimit, fmt, flash, today, dateFormat, timeStep, mCode, mDate, mDateS, mHH, mMM, mSched, mHeavy, mDur, mEndS, restS, restE, setMTitle, setMCode, setMDur, setMEndS, setMHeavy, setMPri, setMNotes, setMDate, setMDateS, setMHH, setMMM, setMNum, setCli, setBadge, preview, cli, selectedDate, toMin, mTitle, mNotes, mNum, mTried, mAlreadyDid, mPri, mAmt, mCur, mRate, mRem, mRemC, mRep, mRepM, mPay, mCredit, mRc, mRcId, baseCurrency, choreRe, isLocked, done, ed, extras, backlog, touched, create, setManual, setMTried, setMRem, setMRemC, setMPay, setMCredit, setMRepM, setMRc, setMRcId, setMRep, setDurCustom, setMAmt, setMRate, setMSched, setMAlreadyDid, setMKeys, setExtras, setBacklog, setDone, setTouched, setEd }) =>` | Owns manual-form helpers, validation/errors, CLI and manual saves, edit/reschedule actions, repeat scheduling, and draft persistence using state from `useTasks`. |
 | `src/hooks/useAppUpdate.js` — `export const useAppUpdate = () =>` | Registers PWA update handling and checks the service worker on load, visibility changes, and every 30 minutes. |
 | `src/hooks/useNow.js` — `export const useNow = () =>` | Publishes a second-resolution timestamp through a shared external-store subscription while the document is visible. |
+| `src/hooks/usePdfExport.js` — `export const usePdfExport = ({ tasks, backlog, done, skipped, todayNow, nowMin, fmt, baseCur, isPaid, fRows, totInc, totExp, monthKey, net, budget, doses, DAYS, freq, taken, consultState, taskStatus, flash, setExp }) =>` | Returns `buildRows`, `exportCsv`, and `exportPdf` for schedule, finance, and medication reports. |
+| `src/hooks/useStoredImage.js` — `export const useStoredImage = (receiptId, inlineFallback) =>` | Loads an IndexedDB image asynchronously and falls back to an existing inline image. |
+
+`src/hooks/useSecurity.js` also defines module-level PIN and WebAuthn helpers: `loadSec`, `saveSec`, `readStoredValue`, `b64`, `unb64`, `b64u`, `credObj`, `derToRaw`, `bioCheck`, `bioEnroll`, `bioAuth`, and `bioErrMsg`. `derToRaw` includes a nested 32-byte `fix` helper.
 
 ## `src/components/*`
 
 | Module and source signature | Purpose |
 |---|---|
-| `src/components/Bar.jsx` — `export const Bar = ({ pct, color, trackColor = "var(--line)" }) =>` | Renders a percentage bar, clamped to 100%. |
+| `src/components/Bar.jsx` — `export const Bar = ({ pct, color, trackColor = "var(--line)", height = 8 }) =>` | Renders a percentage bar, clamped to 100%, with configurable height and track color. |
 | `src/components/Card.jsx` — `export const Card = ({ children, className = "", style, ...props }) =>` | Renders a themed card and forwards remaining div props. |
-| `src/components/Chip.jsx` — `export const Chip = ({ on, children, style, className = "", ...props }) =>` | Renders a selectable button and forwards remaining button props. |
+| `src/components/Chip.jsx` — `export const Chip = ({ on, children, style, className = "", size = "md", ...props }) =>` | Renders a selectable button with regular or compact sizing and forwards remaining button props. |
+| `src/components/CategoryChips.jsx` — `export const CategoryChips = ({ categories, value, onChange }) =>` | Renders a horizontally scrollable category selector that brings the selected category into view. |
 | `src/components/Empty.jsx` — `export const Empty = ({ children, color = "var(--t3)" }) =>` | Renders centered empty-state text. |
 | `src/components/Err.jsx` — `export const Err = ({ m, color = "var(--red)" }) =>` | Renders an error message when `m` is truthy. |
 | `src/components/Accordion.jsx` — `export const Accordion = ({ title, icon, defaultOpen = false, children }) =>` | Renders an accessible expandable settings or content section. |
@@ -184,9 +234,10 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `src/components/Toggle.jsx` — `export const Toggle = ({ checked, onChange, label }) =>` | Renders a labeled switch-style checkbox. |
 | `src/components/ChecklistSheet.jsx` — `export const ChecklistSheet = ({ open, checks, list, setList, input, setInput, onAdd, onToggle, onDelete, onClearCompleted, onClose }) =>` | Renders the daily tasks and grocery checklist sheet. |
 | `src/components/DeleteSeriesSheet.jsx` — `export const DeleteSeriesSheet = ({ item, onClose, onDelete }) =>` | Confirms whether one or all future occurrences of a repeating task should be deleted. |
-| `src/components/DriveBackupSheet.jsx` — `export const DriveBackupSheet = ({ open, connected, status, busy, error, linked, autoSync, onSync, onToggleAuto, onDisconnect, onClose }) =>` | Renders Google Drive backup controls. |
+| `src/components/DriveBackupSheet.jsx` — `export const DriveBackupSheet = ({ open, connected, status, busy, error, linked, autoSync, onSync, onToggleAuto, onDisconnect, onClose, ...encryptionProps }) =>` | Renders Google Drive backup controls, optional encryption setup, passphrase entry, and encryption-mode confirmation. |
 | `src/components/EmergencySheet.jsx` — `export const EmergencySheet = ({ emergency, onChange, onClose }) =>` | Edits emergency profile details and contact phone numbers. |
 | `src/components/EditTaskSheet.jsx` — `export const EditTaskSheet = ({ data, actions }) =>` | Renders task edit and reschedule controls. |
+| `src/components/TaskFormSheet.jsx` — `export const TaskFormSheet = ({ data, actions }) =>` | Renders new-task entry, quick-command input, validation feedback, and the sticky save action. |
 | `src/components/HabitsGoalsSheet.jsx` — `export const HabitsGoalsSheet = ({ data, actions }) =>` | Renders habit streaks and savings-goal controls. |
 | `src/components/HistorySheet.jsx` — `export const HistorySheet = ({ open, tasks, done, notifications, today, formatTime, formatDate, filter, setFilter, onDelete, onClose }) =>` | Displays prior tasks and notification events with delete/undo callbacks. |
 | `src/components/MedicationSheet.jsx` — `export const MedicationSheet = ({ open, editing, form, setForm, meals, days, onSave, onClose }) =>` | Edits medication details and schedules. |
@@ -195,7 +246,7 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `src/components/NotificationsSheet.jsx` — `export const NotificationsSheet = ({ data, actions }) =>` | Renders notification permission, scheduling, and command-line controls. |
 | `src/components/PinPad.jsx` — `export const PinPad = ({ len, padVal, padErr, lockRemain, padShake, padBusy, onDigit, onDelete, onBiometric }) =>` | Renders PIN indicators and the interactive keypad. |
 | `src/components/ScanSheet.jsx` — `export const ScanSheet = ({ scan, colors, codes, codeNames, onFile, onRetry, onSave, onClose }) =>` | Renders document scanning and result review states. |
-| `src/components/Sheet.jsx` — `export const Sheet = ({ title, onClose, children }) =>` | Renders a bottom sheet with a close button. |
+| `src/components/Sheet.jsx` — `export const Sheet = ({ title, onClose, children, footer }) =>` | Renders a bottom sheet with a close button and optional sticky footer. |
 | `src/components/StatusBar.jsx` — `export const StatusBar = ({ plat, time, C }) =>` | Renders a minimal platform-styled status bar. |
 | `src/components/TaskRow.jsx` — `export const TaskRow = ({ t, done, C, fmt, badges, BADGES, priorityBadge, priBadge, openEdit, openEd, toggleDone, Check }) =>` | Renders an agenda task row, status, badges, priority, and completion button. |
 | `src/components/TaskPrioritySheet.jsx` — `export const TaskPrioritySheet = ({ item, theme, priorityColors, priorityBackgrounds, onSelect, onClose }) =>` | Edits a task's priority. |
@@ -209,7 +260,8 @@ These view components render their screen markup from explicitly supplied data a
 | Module and source signature | Purpose |
 |---|---|
 | `src/views/Agenda.jsx` — `export const Agenda = ({ data, actions }) =>` | Renders the agenda, completion summary, scheduled tasks, and backlog. |
-| `src/views/Areas.jsx` — `export const Areas = ({ data, actions }) =>` | Exports `AreaControls` and renders searchable task areas and finance controls. |
+| `src/views/Areas.jsx` — `export const AreaControls = ({ data, actions }) =>` | Renders area search, category filtering, sorting, layout, and section controls. |
+| `src/views/Areas.jsx` — `export const Areas = ({ data, actions }) =>` | Renders searchable task areas and finance controls. |
 | `src/views/ChartsView.jsx` — `export const ChartsView = ({ data }) =>` | Renders task, budget, expense, habit, and savings charts. |
 | `src/views/Cli.jsx` — `export const Cli = ({ data, actions }) =>` | Renders command-line task entry and parsed preview. |
 | `src/views/Dash.jsx` — `export const Dash = ({ data, actions }) =>` | Renders dashboard metrics, working-hours progress, and next tasks. |
@@ -225,7 +277,6 @@ The root `App` component coordinates feature hooks, persistence, callbacks, and 
 
 | Source signature | Purpose |
 |---|---|
-| `const mkIcon = (d) => ({ size = 24, color = "currentColor" }) =>` | Returns an SVG icon component factory. |
 | `const detectCur = () =>` | Chooses a default currency from browser timezone/locale, falling back to USD. |
 | `const cliTemplate = (k) =>` | Builds an example CLI task string dated for tomorrow. |
 | `const scale = (file, w) =>` | Reads an image, scales it to width `w`, paints a white background, and returns JPEG data. |
@@ -234,48 +285,26 @@ The root `App` component coordinates feature hooks, persistence, callbacks, and 
 | `const StatusBar = ({ plat, time }) =>` | App-local simulated status bar with time, signal, and battery glyphs. |
 | `const isoToFmt = (iso, f) =>` | Formats an ISO date for display as DMY or year-first. |
 | `const maskTime = (v) =>` | Adds a colon to numeric time input. |
-| `const loadSec = () =>` | Reads the security configuration from local storage. |
-| `const saveSec = (n) =>` | Stores or removes the security configuration. |
-| `const b64 = (buf) =>` | App-local Base64 encoder used by WebAuthn helpers. |
-| `const unb64 = (str) =>` | App-local Base64 decoder used by WebAuthn helpers. |
-| `const bioCheck = async () =>` | Checks whether a platform authenticator is available. |
-| `const b64u = (buf) =>` | Converts Base64 to unpadded Base64URL. |
-| `const credObj = (c) =>` | Normalizes legacy string credentials and structured credentials. |
-| `const derToRaw = (der) =>` | Converts a DER ECDSA signature to the 64-byte raw form used for verification. |
-| `const bioEnroll = async () =>` | Creates a platform WebAuthn credential. |
-| `const bioAuth = async (cred) =>` | Requests and verifies a WebAuthn assertion for a stored credential. |
-| `const bioErrMsg = (e) =>` | Maps WebAuthn error names to user-facing text. |
 | `const getWH = (isOverridden, custom) =>` | Selects custom or default working hours. |
 | `const hm = (n) =>` | Formats minutes as hours and optional minutes. |
 | `const expandShortcut = (raw) =>` | Resolves a known shortcut only when its input ends in whitespace. |
 | `const lsGet = (k, d) =>` | App-local local-storage string reader with fallback. |
-| `const makeMigrationDefaults = (today) =>` | Builds typed default saved data for the supplied date. |
+| `const readLastActive = () =>` | Reads the last-active timestamp, or the current time as fallback. |
+| `const saveLastActive = (value) =>` | Persists the last-active timestamp. |
+| `const readPendingMissed = () =>` | Reads and validates queued missed-reminder records from local storage. |
+| `const makeMigrationDefaults = (today, existing = false) =>` | Builds typed default saved data for the supplied date and restore state. |
 
 `const loadTess = loadTesseract` is an alias to the library function, not a separate implementation.
 
-The following named helpers are nested within module-level functions:
-
-| Source signature | Enclosing function | Purpose |
-|---|---|---|
-| `const fix = (x) =>` | `derToRaw` | Pads/trims a DER signature integer to 32 bytes. |
-| `const bad = () =>` | `bioAuth` | Creates the named `VerifyError`. |
-
-The following icon components are created by `mkIcon`; each returned component accepts `{ size = 24, color = "currentColor" }`: `CalendarClock`, `Terminal`, `HeartPulse`, `LayoutGrid`, `Plus`, `Camera`, `WifiOff`, `Check`, `ChevronDown`, `ChevronUp`, `AlertTriangle`, `Droplet`, `X`, `Delete`, `Minus`, `Pencil`, `Search`, `Eye`, `ChevronLeft`, `ChevronRight`, `CalendarDays`, `Sun`, `Moon`, `Bell`, `Gear`, `Download`, `Mic`, `Cloud`, and `List`.
+App icon components are exported by `src/components/icons.js` and reused across views and components.
 
 ### `App` and its named functions
 
 | Source signature | Purpose |
 |---|---|
 | `function App()` | Root React component; initializes state/hooks, derives data, and renders app screens. |
-| `const patchDv = (p) =>` | Merges and persists Drive connection preferences. |
-| `const loadGsi = (cb, er) =>` | Loads Google Identity Services and dispatches success/error callbacks. |
-| `const getToken = () =>` | Reuses a valid OAuth token or requests a new Drive appdata token. |
 | `const applyData = (raw) =>` | Migrates and applies restored data to all persisted React state. |
-| `const sync = async () =>` | Compares local and Drive timestamps, then restores or uploads the JSON backup. |
-| `const ok = (r) =>` | Throws a descriptive error for failed Drive HTTP responses inside `sync`. |
-| `const driveOff = () =>` | Revokes the current Drive token and clears connection state. |
 | `const startVoice = () =>` | Starts/stops browser speech recognition and opens the parsed-task confirmation state. |
-| `const onMessage = (event) =>` | Sets update-banner state for a `ZENSCHEDULE_UPDATED` service-worker message. |
 | `const tk = (t) =>` | Builds a sortable time key for an area item. |
 | `const flash = (m) =>` | Displays a temporary toast. |
 | `const toMin = (s) =>` | App-local time-string parser used by form validation. |
@@ -289,10 +318,6 @@ The following icon components are created by `mkIcon`; each returned component a
 | `const grpOf = (c) =>` | Maps a category to its reminder-default group. |
 | `const remOf = (t) =>` | Gets a task’s explicit reminder or its category default. |
 | `const remLabel = (m) =>` | Formats a reminder lead time in weeks, days, hours, or minutes. |
-| `const inRest = (m) =>` | Checks whether a minute-of-day falls inside the configured rest interval. |
-| `const homeClashes = (date, time, selfId) =>` | Finds nearby Home tasks and rest-period conflicts. |
-| `const hhmmToMin = (str) =>` | Converts `HH:mm` text to minutes. |
-| `const minOpts = (cur) =>` | Builds 15-minute minute-field options while retaining the current value. |
 | `const validateNotif = (title, dateIso, minutes) =>` | Validates notification title, date, time, and whether it is in the future. |
 | `const saveNotif = (title, dateIso, minutes) =>` | Validates then appends a scheduled notification. |
 | `const sysNotify = (title, body) =>` | Shows a notification through the service worker when available, otherwise the browser API. |
@@ -300,15 +325,10 @@ The following icon components are created by `mkIcon`; each returned component a
 | `const parseCmd = (line) =>` | Splits a notification command into lowercase command and body. |
 | `const runCmd = async (line) =>` | Handles notification CLI commands: help, schedule, list, delete, test, status, and clear. |
 | `const setWhPart = (k, part, val) =>` | Updates the selected hour or minute of working-hours settings. |
-| `const applyTemplate = (t) =>` | Applies a shortcut’s title, code, duration, and optional workout intensity. |
-| `const pickRecent = (title) =>` | Restores category, duration, priority, and notes from a previous task title. |
-| `const completeDate = () =>` | Completes short date input using the current year/month and updates its ISO value. |
-| `const fillCli = (k, ref) =>` | Inserts a category CLI template and selects its title portion. |
 | `const openPri = (t) =>` | Opens priority editing unless the task is locked. |
 | `const setPri = (id, p) =>` | Updates priority in tasks/backlog and closes the selector. |
 | `const f = (x) =>` | Priority-update mapper nested inside `setPri`. |
 | `const priBadge = (t) =>` | Renders a keyboard-accessible clickable priority badge. |
-| `const dN = (d) =>` | Converts an ISO date to an epoch-day number inside the burnout check. |
 | `const say12 = (m) =>` | App-local 12-hour formatter used for spoken reminder text. |
 | `const spokenTimes = (str) =>` | Converts embedded 24-hour times to spoken 12-hour forms. |
 | `const readText = (a) =>` | Builds speech text for an alarm/reminder. |
@@ -339,30 +359,8 @@ The following icon components are created by `mkIcon`; each returned component a
 | `const isTS = (t) =>` | Identifies health/medication-like reminder tasks. |
 | `const dueNow = (t) =>` | Tests whether a task is within its reminder window today. |
 | `const BADGES = (t) =>` | Renders lock, conflict, auto-complete, end-time, home-clash, finance, and health badges. |
-| `const buildRows = () =>` | Builds schedule, finance, and medication table data for exports. |
-| `const exportCsv = () =>` | Downloads schedule, medical, and finance data as CSV. |
-| `const q = (v) =>` | Quotes and escapes a CSV cell inside `exportCsv`. |
-| `const exportPdf = () =>` | Builds a printable PDF byte stream for schedule, medical, and finance reports. |
-| `const lat = (v) =>` | Normalizes PDF text to a Latin-1-compatible character set. |
-| `const esc = (v) =>` | Escapes PDF string delimiters after text normalization. |
-| `const newPage = () =>` | Starts a new PDF page buffer. |
-| `const wrap = (t, w) =>` | Wraps normalized PDF text to a column width. |
-| `const text = (t, x, yy, f, sz) =>` | Adds a positioned text command to the current PDF page. |
-| `const head = (t, sz) =>` | Adds a PDF section heading, creating a page when needed. |
-| `const draw = (r, ws, hd, hr) =>` | Draws one PDF table row and its cells. |
-| `const table = (rows, ws) =>` | Draws a table and marks its first row as the header. |
-| `const add = (n, b) =>` | Appends a numbered PDF object and records its byte offset. |
-| `const vctx = (id, orig) =>` | Builds the current form validation context. |
-| `const cliBase = () =>` | Validates the parsed CLI preview or plain personal-task input. |
-| `const cliCheck = () =>` | Adds CLI-specific time/date/duration/priority/notes validation errors. |
-| `const runCli = () =>` | Validates and creates the CLI preview or plain task. |
-| `const confirmManual = () =>` | Validates and saves a manual task, including repeat scheduling. |
-| `const openEd = (item, mode) =>` | Opens an item in edit or reschedule mode. |
-| `const saveEdit = () =>` | Saves item changes or moves it between schedule and backlog. |
 | `const onFile = async (e) =>` | Runs OCR on an uploaded image and stores extracted text/analysis. |
 | `const saveScan = () =>` | Saves the OCR result as a task/backlog item with scan text and image. |
-| `const press = (k) =>` | Edits the manual task quantity keypad value. |
-| `const pageStrip = (dir) =>` | Scrolls the horizontal date strip left or right. |
 | `const resetPad = () =>` | Clears PIN-pad input and error text. |
 | `const failPad = (msg) =>` | Displays a PIN error and persists a 30-second lock after five incorrect attempts. |
 | `const verifyPin = async (code) =>` | Verifies a hashed PIN or legacy PIN value. |
@@ -457,7 +455,7 @@ These are configuration/data values, not callable functions.
 - **Credit balance:** Tracks credit-funded expenses, an opening credit balance, payments, and a configured credit limit.
 - **Budget:** Tracks monthly expenses against an editable monthly budget.
 - **Surplus:** Unallocated savings can be allocated to goals; goal overflow returns to surplus.
-- **Drive auto-sync:** Optional Google Drive appdata synchronization can restore a newer backup or upload local state when enabled.
+- **Drive auto-sync:** Optional Google Drive appdata synchronization can restore a newer backup or upload local state; optional passphrase encryption is off by default and stores the passphrase in memory only.
 - **PIN lockout:** Five incorrect PIN attempts trigger a 30-second lockout; failure count and expiry are stored in `zs_lock`.
 - **Service worker:** `vite-plugin-pwa` generates the Workbox service worker and manifest from `vite.config.js`; registration code is emitted by the plugin.
 
@@ -466,7 +464,6 @@ These are configuration/data values, not callable functions.
 - Browser support for Notification Triggers is limited. Service-worker and page notification APIs provide best-effort delivery only; a PWA cannot promise reliable background notifications while closed.
 - Medication records are now persisted and migrated by `src/lib/medications.js`; no separate hard-coded medication array is used by the health hook.
 - Voice parsing in `src/lib/voice.js` is English-only.
-- The app listens for a `ZENSCHEDULE_UPDATED` service-worker message and renders an update banner, but no current source file posts that custom message. The banner therefore has no corresponding sender in this source tree.
 - The New task form and some remaining dialog and orchestration logic are still in `src/App.jsx`; the App-size refactor is ongoing.
 
 ## Function inventory coverage

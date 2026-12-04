@@ -1,5 +1,16 @@
+// Increment when the saved shape changes and add a matching migration step in migrate.
 export const STORAGE_SCHEMA_VERSION = 4;
+
+// Legacy key name; "v1" is historical and does not track the schema.
+// STORAGE_SCHEMA_VERSION inside the saved object is the schema version.
 export const LS_KEY = "zs_data_v1";
+
+// Legacy security configuration key.
+export const SEC_KEY = "zs_sec";
+// Legacy last-active timestamp key.
+export const LAST_ACTIVE_KEY = "zs_last_active";
+// Legacy queued missed-reminder key.
+export const MISSED_PENDING_KEY = "zs_missed_pending";
 
 export const lsGet = (key, fallback) => {
   try {
@@ -30,6 +41,16 @@ export const migrate = (saved, defaults = {}) => {
       migrated[key] = value && typeof value === "object" && !Array.isArray(value) ? value : fallback;
     }
   }
+  for (const key of ["extras", "backlog"]) {
+    if (Array.isArray(migrated[key])) {
+      migrated[key] = migrated[key].map((item) =>
+        item && typeof item === "object" && !Array.isArray(item)
+          ? { ...item, receiptId: typeof item.receiptId === "string" ? item.receiptId : null }
+          : item,
+      );
+    }
+  }
+  migrated.imagesMigrated = saved.imagesMigrated === true;
   migrated.version = STORAGE_SCHEMA_VERSION;
   delete migrated.autoIds;
   delete migrated.autoComplete;

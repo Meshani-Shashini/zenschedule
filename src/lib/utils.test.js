@@ -245,14 +245,14 @@ describe("finance and migration", () => {
   it("migrates invalid or missing saved values to typed defaults", () => {
     const defaults = { extras: [], done: {}, budget: 100, compact: false, baseCur: "LKR" };
     expect(migrate({ extras: "bad", done: [], budget: "100", compact: true }, defaults))
-      .toMatchObject({ version: 4, extras: [], done: {}, budget: 100, compact: true, baseCur: "LKR" });
+      .toMatchObject({ version: STORAGE_SCHEMA_VERSION, extras: [], done: {}, budget: 100, compact: true, baseCur: "LKR" });
     expect(migrate(null, defaults)).toEqual({});
     expect(migrate({ extras: [{ id: "PT001" }], budget: 200 }, defaults))
-      .toMatchObject({ version: 4, extras: [{ id: "PT001" }], budget: 200, compact: false });
+      .toMatchObject({ version: STORAGE_SCHEMA_VERSION, extras: [{ id: "PT001" }], budget: 200, compact: false });
   });
 
   it("bumps the saved-data schema and migrates medication shapes", () => {
-    expect(migrate({ medications: "bad" }, { medications: [] }).version).toBe(4);
+    expect(migrate({ medications: "bad" }, { medications: [] }).version).toBe(STORAGE_SCHEMA_VERSION);
     expect(migrateMedications([
       { id: "m1", name: "Metformin", dose: "500 mg", meal: "Breakfast", off: 0, freq: [1, 1, 1, 1, 1, 0, 0], total: 30, day: 28 },
     ])).toEqual([

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Accordion } from "../components/Accordion";
 import { Bar } from "../components/Bar";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -6,11 +7,13 @@ import { Card } from "../components/Card";
 import { Chip } from "../components/Chip";
 import { Empty } from "../components/Empty";
 import { IconButton } from "../components/IconButton";
+import { ListRow } from "../components/ListRow";
 import { OverflowMenu } from "../components/OverflowMenu";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { Delete } from "../components/icons";
-import { ArrowDownLeft, ArrowUpRight, CreditCard } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Check, CreditCard, ShoppingCart, X } from "lucide-react";
 import { taskStatus } from "../lib/taskStatus";
+import { createLinkedExpense, formatQty, isValidShoppingQty, removeLinkedExpense, SHOPPING_UNITS, sortShoppingItems } from "../lib/shopping";
 
 export const AreaControls = ({ data, actions }) => {
   const { C, areaTiles, compact, q, selArea, sortBy } = data;
@@ -69,6 +72,7 @@ export const Areas = ({ data, actions }) => {
     q,
     selArea,
     skipped,
+    shoppingRows,
     todayNow,
     totExp,
     totInc,
@@ -94,8 +98,112 @@ export const Areas = ({ data, actions }) => {
     setTxf,
     skipTask,
     toggleDone,
+    startSnack,
   } = actions;
   const { cpAmt, txf } = data;
+  const addEntryTone = txf.inc ? "success" : txf.credit ? "warn" : "danger";
+  const [shoppingError, setShoppingError] = useState("");
+  const [pendingPriceId, setPendingPriceId] = useState(null);
+  const [shoppingPrice, setShoppingPrice] = useState("");
+  const [shoppingPriceError, setShoppingPriceError] = useState("");
+  const shoppingItems = sortShoppingItems(shoppingRows);
+  const toBuy = shoppingItems.filter((item) => !item.bought);
+  const bought = shoppingItems.filter((item) => item.bought);
+  const pendingShoppingPrice = shoppingRows.find((item) => item.id === pendingPriceId);
+
+  const submitShopping = () => {
+    if (!txf.name.trim()) {
+      setShoppingError("Enter an item name.");
+      return;
+    }
+    if (!isValidShoppingQty(txf.qty)) {
+      setShoppingError("Enter a quantity greater than 0.");
+      return;
+    }
+    if (addTx()) setShoppingError("");
+  };
+
+  const toggleShopping = (item) => {
+    if (item.bought) {
+      setLedger((rows) => removeLinkedExpense(rows, item.id));
+      setPendingPriceId(null);
+      setShoppingPrice("");
+      setShoppingPriceError("");
+      return;
+    }
+    const boughtAt = Date.now();
+    setLedger((rows) => rows.map((row) => row.id === item.id ? { ...row, bought: true, boughtAt } : row));
+    setPendingPriceId(item.id);
+    setShoppingPrice("");
+    setShoppingPriceError("");
+    startSnack(`Marked ${item.name} bought`, () => {
+      setLedger((rows) => removeLinkedExpense(rows, item.id));
+      setPendingPriceId(null);
+    });
+  };
+
+  const saveShoppingPrice = (item) => {
+    const amount = Number(shoppingPrice);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setShoppingPriceError("Enter a price greater than 0, or skip.");
+      return;
+    }
+    setLedger((rows) => createLinkedExpense(rows, item.id, amount, todayNow, `L${Date.now()}`));
+    setPendingPriceId(null);
+    setShoppingPrice("");
+    setShoppingPriceError("");
+  };
+
+  const deleteShopping = (item) => {
+    const removed = data.ledger.filter((row) => row.id === item.id || row.sourceId === item.id);
+    setLedger((rows) => rows.filter((row) => row.id !== item.id && row.sourceId !== item.id));
+    setPendingPriceId(null);
+    startSnack(`Deleted ${item.name}`, () => {
+      setLedger((rows) => [...rows, ...removed.filter((removedRow) => !rows.some((row) => row.id === removedRow.id))]);
+    });
+  };
+
+  const renderShoppingRow = (item) => (
+    <div key={item.id}>
+      <div className="relative">
+        <ListRow
+          onClick={() => toggleShopping(item)}
+          ariaPressed={item.bought}
+          className="zs-list-row--interactive"
+          style={{ height: 48, minHeight: 48, paddingTop: 0, paddingBottom: 0, paddingRight: 48 }}
+          leading={
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center" aria-hidden="true">
+              <span
+                className="flex h-6 w-6 items-center justify-center rounded-full"
+                style={item.bought
+                  ? { background: "var(--blue)", color: "var(--on-blue)" }
+                  : { border: "2px solid var(--t3)" }}
+              >
+                {item.bought && <Check size={15} strokeWidth={2.5} />}
+              </span>
+            </span>
+          }
+          title={
+            <span className="flex min-w-0 items-center gap-2" style={{ color: item.bought ? "var(--t2)" : "var(--t1)", fontSize: "var(--fs-md)", fontWeight: 600, textDecoration: item.bought ? "line-through" : "none" }}>
+              <span className="min-w-0 flex-1 truncate">{item.name}</span>
+              {item.bought && <Badge tone="neutral">Bought</Badge>}
+            </span>
+          }
+          subtitle={<span style={{ fontSize: "var(--fs-xs)" }}>{formatQty(item.qty, item.unit)}</span>}
+          right={<span aria-hidden="true" style={{ width: 28 }} />}
+        />
+        <IconButton
+          icon={X}
+          label={`Delete ${item.name}`}
+          size={36}
+          iconSize={20}
+          className="absolute right-0 top-1/2 -translate-y-1/2"
+          style={{ color: "var(--t3)" }}
+          onClick={() => deleteShopping(item)}
+        />
+      </div>
+    </div>
+  );
 
   const renderTask = (task) => {
     const isDone = !!done[task.id];
@@ -277,44 +385,162 @@ export const Areas = ({ data, actions }) => {
 
           <div aria-hidden="true" className="h-px" style={{ background: "var(--line)" }} />
 
-          <section className="space-y-3">
+          <section className="zs-finance-add-entry space-y-3">
+            <style>{`
+              .zs-finance-entry-kind .zs-segmented__surface,
+              .zs-finance-add .zs-button__surface {
+                transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease), transform var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease);
+              }
+              .zs-finance-add .zs-button__surface {
+                width: 100%;
+              }
+              .zs-finance-add--split .zs-button__surface {
+                border-top-left-radius: 0;
+                border-bottom-left-radius: 0;
+              }
+              @media (prefers-reduced-motion: reduce) {
+                .zs-finance-entry-kind .zs-segmented__surface,
+                .zs-finance-add .zs-button__surface {
+                  transition: none;
+                }
+              }
+            `}</style>
             <p style={{ fontSize: "var(--fs-md)", fontWeight: 600 }}>Add entry</p>
-            <SegmentedControl
-              options={[
-                { value: "expense", label: "Expense" },
-                { value: "income", label: "Income" },
-                { value: "credit", label: "Credit", icon: CreditCard },
-              ]}
-              value={txf.inc ? "income" : txf.credit ? "credit" : "expense"}
-              onChange={(kind) => {
-                if (kind === "income") setTxf({ ...txf, inc: true, credit: false });
-                else setTxf({ ...txf, inc: false, credit: kind === "credit" });
-              }}
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                value={txf.name}
-                maxLength={30}
-                onChange={(event) => setTxf({ ...txf, name: event.target.value })}
-                placeholder="Name (e.g. Groceries)"
-                aria-label="Entry name"
-                className="col-span-2 w-full min-w-0 rounded-xl px-3 py-2 text-sm outline-none"
-                style={{ background: "var(--bg)", color: "var(--t1)" }}
+            <div className="zs-finance-entry-kind">
+              <SegmentedControl
+                options={[
+                  { value: "shopping", label: <span style={{ fontSize: "var(--fs-xs)" }}>Shop</span>, icon: ShoppingCart, color: "var(--blue)" },
+                  { value: "expense", label: <span style={{ fontSize: "var(--fs-xs)" }}>Expense</span>, color: "var(--danger)" },
+                  { value: "income", label: <span style={{ fontSize: "var(--fs-xs)" }}>Income</span>, color: "var(--success)" },
+                  { value: "credit", label: <span style={{ fontSize: "var(--fs-xs)" }}>Credit</span>, color: "var(--warn)" },
+                ]}
+                height={40}
+                value={txf.shopping ? "shopping" : txf.inc ? "income" : txf.credit ? "credit" : "expense"}
+                onChange={(kind) => {
+                  if (kind === "shopping") setTxf({ ...txf, shopping: true, inc: false, credit: false });
+                  else if (kind === "income") setTxf({ ...txf, shopping: false, inc: true, credit: false });
+                  else setTxf({ ...txf, shopping: false, inc: false, credit: kind === "credit" });
+                }}
               />
-              <input
-                type="number"
-                min="0"
-                inputMode="decimal"
-                value={txf.amt}
-                onChange={(event) => setTxf({ ...txf, amt: event.target.value })}
-                placeholder="Amount"
-                aria-label="Entry amount"
-                className="w-full min-w-0 rounded-xl px-3 py-2 text-sm outline-none"
-                style={{ background: "var(--bg)", color: "var(--t1)" }}
-              />
-              <Button variant="primary" size="md" className="w-full" onClick={addTx}>Add</Button>
             </div>
+            {txf.shopping ? (
+              <div className="space-y-2">
+                <input
+                  value={txf.name}
+                  maxLength={30}
+                  onChange={(event) => { setTxf({ ...txf, name: event.target.value }); setShoppingError(""); }}
+                  onKeyDown={(event) => { if (event.key === "Enter") submitShopping(); }}
+                  placeholder="Item (e.g. Rice)"
+                  aria-label="Shopping item name"
+                  className="w-full min-w-0 rounded-xl px-3 py-2 text-sm outline-none"
+                  style={{ background: "var(--bg)", color: "var(--t1)" }}
+                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    inputMode="decimal"
+                    value={txf.qty}
+                    onChange={(event) => { setTxf({ ...txf, qty: event.target.value }); setShoppingError(""); }}
+                    placeholder="Quantity"
+                    aria-label="Shopping quantity"
+                    className="min-w-0 flex-1 rounded-xl px-3 outline-none"
+                    style={{ height: 36, background: "var(--bg)", color: "var(--t1)" }}
+                  />
+                  <div className="flex min-w-0 shrink-0 gap-1" role="radiogroup" aria-label="Quantity unit" style={{ width: "66%", maxWidth: 176 }}>
+                    {SHOPPING_UNITS.map((unit) => (
+                      <button
+                        key={unit}
+                        type="button"
+                        role="radio"
+                        aria-checked={txf.unit === unit}
+                        onClick={() => setTxf({ ...txf, unit })}
+                        className="min-w-0 flex-1 rounded-lg"
+                        style={{
+                          height: 36,
+                          padding: "0 2px",
+                          border: "1px solid var(--line)",
+                          background: txf.unit === unit ? "var(--blue)" : "var(--card)",
+                          color: txf.unit === unit ? "var(--on-blue)" : "var(--t2)",
+                          fontSize: "var(--fs-xs)",
+                          fontWeight: 600,
+                        }}
+                      >
+                        {unit}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {shoppingError && <p role="alert" style={{ color: "var(--red)", fontSize: "var(--fs-xs)" }}>{shoppingError}</p>}
+                <Button variant="primary" size="sm" className="zs-finance-add w-full" onClick={submitShopping}>Add</Button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <input
+                  value={txf.name}
+                  maxLength={30}
+                  onChange={(event) => setTxf({ ...txf, name: event.target.value })}
+                  placeholder="Name (e.g. Groceries)"
+                  aria-label="Entry name"
+                  className="w-full min-w-0 rounded-xl px-3 py-2 text-sm outline-none"
+                  style={{ background: "var(--bg)", color: "var(--t1)" }}
+                />
+                <div className="flex min-w-0 gap-0">
+                  <input
+                    type="number"
+                    min="0"
+                    inputMode="decimal"
+                    value={txf.amt}
+                    onChange={(event) => setTxf({ ...txf, amt: event.target.value })}
+                    placeholder={txf.inc ? "Income amount" : txf.credit ? "Credit amount" : "Expense amount"}
+                    aria-label={txf.inc ? "Income amount" : txf.credit ? "Credit amount" : "Expense amount"}
+                    className="min-w-0 flex-1 rounded-xl rounded-r-none px-3 py-2 text-sm outline-none"
+                    style={{ height: 44, flex: 1, background: "var(--bg)", color: "var(--t1)" }}
+                  />
+                  <Button
+                    variant="primary"
+                    size="md"
+                    className="zs-finance-add zs-finance-add--split shrink-0"
+                    style={{ width: 88, minWidth: 88, maxWidth: 88, minHeight: 44, padding: 0, "--zs-button-height": "44px", "--blue": `var(--${addEntryTone})`, "--on-blue": `var(--on-${addEntryTone})` }}
+                    onClick={addTx}
+                  >
+                    Add
+                  </Button>
+                </div>
+              </div>
+            )}
 
+            <div className="space-y-1">
+              <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)", fontWeight: 600 }}>To buy ({toBuy.length})</p>
+              {toBuy.map(renderShoppingRow)}
+              {bought.length > 0 && (
+                <Accordion title={`Bought (${bought.length})`} icon={Check}>
+                  {bought.map(renderShoppingRow)}
+                </Accordion>
+              )}
+              {pendingShoppingPrice && (
+                <div className="space-y-2 border-b px-3 py-2" style={{ borderColor: "var(--line)" }}>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      inputMode="decimal"
+                      value={shoppingPrice}
+                      onChange={(event) => { setShoppingPrice(event.target.value); setShoppingPriceError(""); }}
+                      placeholder="Price (optional)"
+                      aria-label={`Price for ${pendingShoppingPrice.name} (optional)`}
+                      className="min-w-0 flex-1 rounded-xl px-3 outline-none"
+                      style={{ height: 36, background: "var(--bg)", border: "1px solid var(--line)", color: "var(--t1)", fontSize: "var(--fs-sm)" }}
+                    />
+                    <Button size="sm" onClick={() => saveShoppingPrice(pendingShoppingPrice)}>Save</Button>
+                    <Button variant="ghost" size="sm" onClick={() => { setPendingPriceId(null); setShoppingPriceError(""); }}>Skip</Button>
+                  </div>
+                  {shoppingPriceError && <p role="alert" style={{ color: "var(--red)", fontSize: "var(--fs-xs)" }}>{shoppingPriceError}</p>}
+                </div>
+              )}
+            </div>
             {fRows.map((row) => (
               <div key={row.k} className="flex items-center justify-between gap-2 border-t pt-2 text-sm" style={{ borderColor: "var(--line)" }}>
                 <span className="min-w-0 truncate">

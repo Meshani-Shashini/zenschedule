@@ -30,6 +30,12 @@
   --dur: 220ms;
   --ease: cubic-bezier(.2, .8, .2, 1);
   --on-blue: var(--color-on-blue);
+  --danger: var(--color-red);
+  --success: var(--color-em);
+  --warn: var(--color-am);
+  --on-danger: var(--color-on-danger);
+  --on-success: var(--color-on-success);
+  --on-warn: var(--color-on-warn);
 
   --z-base: 0;
   --z-dropdown: 10;
@@ -52,6 +58,9 @@
   --color-em: #10B981;
   --color-am: #F59E0B;
   --color-red: #EF4444;
+  --color-on-danger: #050608;
+  --color-on-success: #050608;
+  --color-on-warn: #050608;
   --color-t1: #F3F5F7;
   --color-t2: #8A93A3;
   --color-t3: #5C6472;
@@ -70,6 +79,9 @@
   --color-em: #047857;
   --color-am: #B45309;
   --color-red: #DC2626;
+  --color-on-danger: #FFFFFF;
+  --color-on-success: #FFFFFF;
+  --color-on-warn: #FFFFFF;
   --color-t1: #111827;
   --color-t2: #4B5563;
   --color-t3: #6B7280;
@@ -88,6 +100,9 @@
   --color-em: #10B981;
   --color-am: #F59E0B;
   --color-red: #EF4444;
+  --color-on-danger: #050608;
+  --color-on-success: #050608;
+  --color-on-warn: #050608;
   --color-t1: #F3F5F7;
   --color-t2: #9AA3B2;
   --color-t3: #6B7380;

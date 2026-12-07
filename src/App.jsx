@@ -9,7 +9,8 @@ import { addDays, addMon, isoOf, parseDateS, streakOf } from "./lib/dates";
 import { nextId, parse, parseNotifArgs } from "./lib/parse";
 import { byPriority } from "./lib/priority";
 import { baseAmt } from "./lib/finance";
-import { LAST_ACTIVE_KEY, LS_KEY, MISSED_PENDING_KEY, lsGet, migrate } from "./lib/storage";
+import { LAST_ACTIVE_KEY, LS_KEY, MISSED_PENDING_KEY, STORAGE_SCHEMA_VERSION, lsGet, migrate } from "./lib/storage";
+import { isValidShoppingQty, ledgerTotals } from "./lib/shopping";
 import { medicationRefillNeeded, migrateMedications } from "./lib/medications";
 import { removeTaskTargets, taskSeriesTargets } from "./lib/taskDelete";
 import { taskStatus, taskStatusCounts } from "./lib/taskStatus";
@@ -253,7 +254,7 @@ const makeMigrationDefaults = (today, existing = false) => ({
   habits: [{ id: "h1", name: "Drink water", log: [] }, { id: "h2", name: "Workout", log: [] }, { id: "h3", name: "Read", log: [] }],
   goals: [{ id: "g1", name: "Buy Laptop", target: 150000, saved: 0 }],
   surplus: 0, notifOn: false, notifLog: [],
-  checks: [{ id: "c1", text: "Milk", list: "Groceries", done: false }, { id: "c2", text: "Eggs", list: "Groceries", done: false }, { id: "c3", text: "Take out the trash", list: "Tasks", done: false }],
+  checks: [{ id: "c1", text: "Milk", list: "Groceries", qty: 1, unit: "pcs", done: false, doneAt: null }, { id: "c2", text: "Eggs", list: "Groceries", qty: 1, unit: "pcs", done: false, doneAt: null }, { id: "c3", text: "Take out the trash", list: "Tasks", done: false }],
   notifs: [], touched: [], skipped: {}, creditPaid: 0, smallText: false, emg: {}, vitals: [], savedAt: 0,
   imagesMigrated: false,
 });
@@ -343,7 +344,7 @@ const {
 useEffect(() => {
 if (first.current) { first.current = false; savedAt.current = SAVED.savedAt || 0; }
 else savedAt.current = Date.now();
-const payload = { version:4, extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, creditPaid, smallText, emg, vitals, imagesMigrated, savedAt: savedAt.current };
+const payload = { version:STORAGE_SCHEMA_VERSION, extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, creditPaid, smallText, emg, vitals, imagesMigrated, savedAt: savedAt.current };
 snap.current = payload;
 const timer = setTimeout(() => {
 try { localStorage.setItem(LS_KEY, JSON.stringify(payload)); }
@@ -575,11 +576,36 @@ const isPaid = (t) => !!done[t.id] || t.pay === "Paid", fm = (n) => Math.round(n
 const finItems = todayTasks.filter((t) => t.amt != null), sumOf = (a) => a.reduce((x, t) => x + baseAmt(t, baseCur), 0);
 const finTotal = { n: finItems.length, sum: sumOf(finItems), paid: sumOf(finItems.filter(isPaid)), pend: sumOf(finItems.filter((t) => !isPaid(t))) }, finAllPend = sumOf(tasks.filter((t) => t.amt != null && !isPaid(t)));
 const monthKey = todayNow.slice(0, 7);
-const fRows = [...ledger.filter((l) => l.date.startsWith(monthKey)).map((l) => ({ k: l.id, name: l.name, amt: l.amt, inc: l.inc, credit: l.credit, led: true })), ...tasks.filter((t) => t.amt != null && (t.date || "").startsWith(monthKey)).map((t) => ({ k: t.id, name: t.title, amt: baseAmt(t, baseCur), inc: false, credit: !!t.credit, receiptId: t.receiptId, rcpt: t.rcpt }))];
-const totInc = fRows.filter((r) => r.inc).reduce((a, r) => a + r.amt, 0), totExp = fRows.filter((r) => !r.inc).reduce((a, r) => a + r.amt, 0), net = totInc - totExp;
-const credUsed = Math.max(0, creditOpen + fRows.filter((r) => !r.inc && r.credit).reduce((a, r) => a + r.amt, 0) - creditPaid);
+const shoppingRows = ledger.filter((row) => row.kind === "shopping");
+const fRows = [...ledger.filter((row) => row.kind !== "shopping" && (row.date || "").startsWith(monthKey)).map((l) => ({ k: l.id, name: l.name, amt: l.amt, inc: l.inc, credit: l.credit, led: true })), ...tasks.filter((t) => t.amt != null && (t.date || "").startsWith(monthKey)).map((t) => ({ k: t.id, name: t.title, amt: baseAmt(t, baseCur), inc: false, credit: !!t.credit, receiptId: t.receiptId, rcpt: t.rcpt }))];
+const { income: totInc, expenses: totExp, creditUsed: txCreditUsed } = ledgerTotals(fRows);
+const net = totInc - totExp;
+const credUsed = Math.max(0, creditOpen + txCreditUsed - creditPaid);
 const bPct = budget > 0 ? Math.min(100, Math.round((totExp / budget) * 100)) : 0, cPct = Math.min(100, Math.round((credUsed / CREDIT_LIMIT) * 100));
-const addTx = () => { if (!txf.name.trim() || !(+txf.amt > 0)) { flash("Enter a name and an amount"); return; } setLedger((l) => [...l, { id: "L" + Date.now(), name: txf.name.trim(), amt: +txf.amt, inc: txf.inc, credit: !txf.inc && txf.credit, date: todayNow }]); setTxf({ name: "", amt: "", inc: false, credit: false }); flash("Added to Finance overview"); };
+const addTx = () => {
+ if (txf.shopping) {
+   if (!txf.name.trim() || !isValidShoppingQty(txf.qty)) return false;
+   setLedger((rows) => [...rows, {
+     id: "S" + Date.now(),
+     kind: "shopping",
+     name: txf.name.trim(),
+     qty: Number(txf.qty),
+     unit: txf.unit,
+     bought: false,
+     boughtAt: null,
+     amount: null,
+     date: todayNow,
+   }]);
+   setTxf({ name: "", amt: "", inc: false, credit: false, shopping: true, qty: "1", unit: txf.unit });
+   flash("Added to shopping list");
+   return true;
+ }
+ if (!txf.name.trim() || !(+txf.amt > 0)) { flash("Enter a name and an amount"); return false; }
+ setLedger((l) => [...l, { id: "L" + Date.now(), name: txf.name.trim(), amt: +txf.amt, inc: txf.inc, credit: !txf.inc && txf.credit, date: todayNow }]);
+ setTxf({ name: "", amt: "", inc: false, credit: false, shopping: false, qty: "1", unit: txf.unit });
+ flash("Added to Finance overview");
+ return true;
+};
 const removeStoredImages = (items) => Promise.all(items.filter((item) => item.receiptId).map(async (item) => {
   const dataUrl = await getImage(item.receiptId) || item.rcpt || item.img || null;
   await deleteImage(item.receiptId);
@@ -633,9 +659,26 @@ const openDeleteChoice = (item) => {
   if (item.seriesId) setDeleteChoice(item);
   else deleteTaskItems(item, "one");
 };
-const addCheck = () => { if (!chkIn.trim()) return; setChecks((c) => [...c, { id: "c" + Date.now(), text: chkIn.trim().slice(0, 40), list: chkList, done: false }]); setChkIn(""); };
-const toggleCheck = (it) => { setChecks((c) => c.map((x) => (x.id === it.id ? { ...x, done: !x.done } : x))); if (!it.done) startSnack("\u201c" + it.text + "\u201d completed", () => setChecks((c) => c.map((x) => (x.id === it.id ? { ...x, done: false } : x)))); };
+const addCheck = (item) => {
+ if (chkList === "Groceries") {
+   if (!item?.text?.trim() || !(item.qty > 0)) return false;
+   setChecks((current) => [...current, { id: "c" + Date.now(), text: item.text.trim().slice(0, 40), list: chkList, qty: item.qty, unit: item.unit, done: false, doneAt: null }]);
+   setChkIn("");
+   return true;
+ }
+ if (!chkIn.trim()) return false;
+ setChecks((c) => [...c, { id: "c" + Date.now(), text: chkIn.trim().slice(0, 40), list: chkList, done: false }]);
+ setChkIn("");
+ return true;
+};
+const toggleCheck = (it) => {
+ const done = !it.done;
+ const doneAt = it.list === "Groceries" ? (done ? Date.now() : null) : it.doneAt;
+ setChecks((c) => c.map((x) => (x.id === it.id ? { ...x, done, ...(it.list === "Groceries" ? { doneAt } : {}) } : x)));
+ if (!it.done) startSnack("\u201c" + it.text + "\u201d completed", () => setChecks((c) => c.map((x) => (x.id === it.id ? { ...x, done: false, ...(it.list === "Groceries" ? { doneAt: null } : {}) } : x))));
+};
 const delCheck = (it) => { setChecks((c) => c.filter((x) => x.id !== it.id)); startSnack("Deleted \u201c" + it.text + "\u201d", () => setChecks((c) => [...c, it])); };
+const editCheck = (it, fields) => { setChecks((c) => c.map((x) => (x.id === it.id ? { ...x, ...fields } : x))); };
 const delHist = (items) => { if (!items.length) return; const tI = items.filter((i) => i.kind === "task").map((i) => i.id), nI = items.filter((i) => i.kind === "alert").map((i) => i.id), sT = extras.filter((t) => tI.includes(t.id)), sN = notifLog.filter((n) => nI.includes(n.id)), sD = {}; tI.forEach((id) => { if (done[id]) sD[id] = done[id]; }); const removedImages = removeStoredImages(sT); setExtras((e) => e.filter((t) => !tI.includes(t.id))); setNotifLog((l) => l.filter((n) => !nI.includes(n.id))); setDone((d) => { const n = { ...d }; tI.forEach((id) => delete n[id]); return n; }); startSnack(items.length === 1 ? "Deleted \u201c" + items[0].text + "\u201d" : "Deleted " + items.length + " items", () => { setExtras((e) => [...e, ...sT]); setNotifLog((l) => [...l, ...sN]); setDone((d) => ({ ...d, ...sD })); restoreStoredImages(removedImages); }); };
 const payCredit = () => { const v = +cpAmt; if (!(v > 0)) { flash("Enter a payment amount"); return; } if (v > credUsed) { flash("Payment is more than the credit balance"); return; } setCreditPaid((x) => x + v); setCpAmt(""); flash("Credit payment recorded"); };
 const getRate = () => { fetch("https://open.er-api.com/v6/latest/" + mCur).then((r) => r.json()).then((d) => { const v = d.rates && d.rates[baseCur]; if (v) { setMRate(String(+v.toFixed(4))); flash("Live rate loaded"); } else flash("Rate not available. Enter it manually."); }).catch(() => flash("You're offline. Enter the rate manually.")); };
@@ -1097,8 +1140,8 @@ const areaControls = (
 );
 const Areas = (
   <AreasView
-    data={{ C, CREDIT_LIMIT, areaList, areaTiles, baseCur, bPct, budget, budEdit, cPct, compact, cpAmt, credUsed, done, fRows, fm, isLocked, net, nowMin, off, priBadge, q, selArea, skipped, todayNow, totExp, totInc, txf, fmt }}
-    actions={{ CalendarClock, Check, Pencil, addTx, carryTaskToToday, completeTask, openDeleteChoice, openEd, payCredit, setArea, setBudget, setBudEdit, setCompact, setCpAmt, setLedger, setRcView, setSecs, setTxf, skipTask, toggleDone }}
+    data={{ C, CREDIT_LIMIT, areaList, areaTiles, baseCur, bPct, budget, budEdit, cPct, compact, cpAmt, credUsed, done, fRows, fm, isLocked, ledger, net, nowMin, off, priBadge, q, selArea, shoppingRows, skipped, todayNow, totExp, totInc, txf, fmt }}
+    actions={{ CalendarClock, Check, Pencil, addTx, carryTaskToToday, completeTask, openDeleteChoice, openEd, payCredit, setArea, setBudget, setBudEdit, setCompact, setCpAmt, setLedger, setRcView, setSecs, setTxf, skipTask, startSnack, toggleDone }}
   />
 );
 
@@ -1322,6 +1365,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
   onAdd={addCheck}
   onToggle={toggleCheck}
   onDelete={delCheck}
+  onEdit={editCheck}
   onClearCompleted={(items) => {
     setChecks((current) => current.filter((check) => !items.some((item) => item.id === check.id)));
     startSnack("Cleared " + items.length + " completed", () => setChecks((current) => [...current, ...items]));

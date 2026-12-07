@@ -1,5 +1,7 @@
+import { migrateShoppingItems, migrateShoppingLedger } from "./shopping";
+
 // Increment when the saved shape changes and add a matching migration step in migrate.
-export const STORAGE_SCHEMA_VERSION = 4;
+export const STORAGE_SCHEMA_VERSION = 6;
 
 // Legacy key name; "v1" is historical and does not track the schema.
 // STORAGE_SCHEMA_VERSION inside the saved object is the schema version.
@@ -50,6 +52,8 @@ export const migrate = (saved, defaults = {}) => {
       );
     }
   }
+  if (Array.isArray(migrated.checks)) migrated.checks = migrateShoppingItems(migrated.checks);
+  if (Array.isArray(migrated.ledger)) migrated.ledger = migrateShoppingLedger(migrated.ledger);
   migrated.imagesMigrated = saved.imagesMigrated === true;
   migrated.version = STORAGE_SCHEMA_VERSION;
   delete migrated.autoIds;

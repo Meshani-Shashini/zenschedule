@@ -1,13 +1,15 @@
 import "./controls.css";
 
-export const ListRow = ({ icon, leading, title, subtitle, right, onClick, danger = false, className = "" }) => {
+export const ListRow = ({ icon, leading, title, subtitle, right, onClick, ariaPressed, danger = false, className = "", style }) => {
   const Icon = icon;
   const Component = onClick ? "button" : "div";
 
   return (
     <Component
       {...(onClick ? { type: "button", onClick } : {})}
+      {...(ariaPressed !== undefined ? { "aria-pressed": ariaPressed } : {})}
       className={`zs-list-row${onClick ? " zs-list-row--interactive" : ""}${danger ? " zs-list-row--danger" : ""}${className ? ` ${className}` : ""}`}
+      style={style}
     >
       {leading != null
         ? <span className="zs-list-row__leading">{leading}</span>

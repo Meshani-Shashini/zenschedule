@@ -26,7 +26,7 @@ export const useFinance = (saved) => {
   const [creditOpen, setCreditOpen] = useState(saved.creditOpen ?? 0);
   const [budEdit, setBudEdit] = useState(false);
   const [mCredit, setMCredit] = useState(false);
-  const [txf, setTxf] = useState({ name: "", amt: "", inc: false, credit: false });
+  const [txf, setTxf] = useState({ name: "", amt: "", inc: false, credit: false, shopping: false, qty: "1", unit: "pcs" });
 
   return {
     budEdit, budget, creditOpen, creditPaid, cpAmt, gAdd, gForm, goals, hName, habits, ledger,

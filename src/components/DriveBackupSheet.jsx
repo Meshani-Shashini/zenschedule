@@ -8,6 +8,7 @@ import { IconButton } from "./IconButton";
 import { ListRow } from "./ListRow";
 import { Sheet } from "./Sheet";
 import { Toggle } from "./Toggle";
+import { deriveDriveSyncStatus } from "../lib/driveSyncStatus";
 
 const DESCRIPTION = "Sign in with your Google account to keep a private backup of your schedule. It is stored in a hidden app folder in your Google Drive and is used only by ZenSchedule.";
 
@@ -34,6 +35,17 @@ export const DriveBackupSheet = ({
   modeChangePrompt = null,
   onConfirmModeChange = () => {},
   onCancelModeChange = () => {},
+  safetyPrompt = null,
+  onDownloadPreSyncBackup = () => {},
+  onContinueAfterSafetyBackup = () => {},
+  onCancelSafetyBackup = () => {},
+  recoveryPrompt = false,
+  onRestoreFromDrive = () => {},
+  onReinitializeDrive = () => {},
+  lastSyncedAt = null,
+  lastResult = null,
+  onDownloadForceResyncBackup = async () => false,
+  onForceFullResyncFromDrive = () => {},
 }) => {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
@@ -44,6 +56,10 @@ export const DriveBackupSheet = ({
   const [understandsRecovery, setUnderstandsRecovery] = useState(false);
   const [promptValue, setPromptValue] = useState("");
   const [promptVisible, setPromptVisible] = useState(false);
+  const [forceResyncPrompt, setForceResyncPrompt] = useState(false);
+  const [forceBackupReady, setForceBackupReady] = useState(false);
+  const [forceBackupBusy, setForceBackupBusy] = useState(false);
+  const [forceBackupError, setForceBackupError] = useState("");
 
   if (!open) return null;
 
@@ -102,6 +118,29 @@ export const DriveBackupSheet = ({
   const StatusIcon = statusIcon;
   const showDescription = connected && detailsOpen;
   const ActionIcon = connected ? RefreshCw : Cloud;
+  const syncDetails = deriveDriveSyncStatus({ lastSyncedAt, lastResult });
+  const formatSyncTime = (timestamp) => timestamp == null
+    ? "Never"
+    : new Date(timestamp).toLocaleString();
+  const downloadForceBackup = async () => {
+    setForceBackupBusy(true);
+    setForceBackupError("");
+    try {
+      if (await onDownloadForceResyncBackup() !== true) {
+        throw new Error("The backup download could not be started.");
+      }
+      setForceBackupReady(true);
+    } catch (downloadError) {
+      setForceBackupError(downloadError.message || "The backup download could not be started.");
+    } finally {
+      setForceBackupBusy(false);
+    }
+  };
+  const closeForceResyncPrompt = () => {
+    setForceResyncPrompt(false);
+    setForceBackupReady(false);
+    setForceBackupError("");
+  };
 
   return (
     <div className="zs-sheet-backdrop absolute inset-0 z-30 flex items-end" style={{ background: "#000A" }}>
@@ -190,6 +229,41 @@ export const DriveBackupSheet = ({
               />
               {busy ? "Syncing…" : connected ? "Sync now" : "Connect Google Drive"}
             </span>
+          </Button>
+
+          <Card className="space-y-1" style={{ padding: 12, borderRadius: 16 }}>
+            <p style={{ color: "var(--t1)", fontSize: "var(--fs-xs)" }}>
+              Last successful sync: {formatSyncTime(syncDetails.lastSuccessfulSyncAt)}
+            </p>
+            <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
+              Last result: {syncDetails.lastResultMessage}
+            </p>
+            <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
+              Pulled {syncDetails.pulled} · Pushed {syncDetails.pushed} · Rejected remote records {syncDetails.rejected}
+            </p>
+            <p style={{ color: "var(--t3)", fontSize: "var(--fs-xs)" }}>
+              Receipt/scan images are not synced yet.
+            </p>
+          </Card>
+          {syncDetails.showOfflineWarning && (
+            <Card role="alert" className="flex items-start gap-2" style={{ padding: 12, borderRadius: 16, color: "var(--red)" }}>
+              <AlertTriangle aria-hidden="true" size={18} />
+              <p style={{ fontSize: "var(--fs-xs)" }}>
+                This device has been offline for a long time; sync before editing.
+              </p>
+            </Card>
+          )}
+          <Button
+            variant="ghost"
+            className="w-full"
+            disabled={busy}
+            onClick={() => {
+              setForceBackupReady(false);
+              setForceBackupError("");
+              setForceResyncPrompt(true);
+            }}
+          >
+            Force full resync from Drive
           </Button>
 
           {connected && (
@@ -373,6 +447,87 @@ export const DriveBackupSheet = ({
           )}
         >
           <p style={{ color: "var(--t1)", fontSize: "var(--fs-sm)" }}>{modeChangePrompt.message}</p>
+        </Sheet>
+      )}
+
+      {safetyPrompt && (
+        <Sheet
+          title="Protect your data before syncing"
+          onClose={onCancelSafetyBackup}
+          footer={(
+            <Button variant="primary" className="w-full" onClick={onContinueAfterSafetyBackup}>
+              Continue to sync
+            </Button>
+          )}
+        >
+          <p style={{ color: "var(--t2)", fontSize: "var(--fs-sm)" }}>
+            A separate safety copy was uploaded to Google Drive, and an image-free copy was saved on this device.
+            {safetyPrompt.imagesOmitted
+              ? " The Drive copy exceeded 4 MB, so images were excluded."
+              : ""}
+          </p>
+          <Button variant="secondary" className="w-full" onClick={onDownloadPreSyncBackup}>
+            Download backup
+          </Button>
+          <Button variant="ghost" className="w-full" onClick={onCancelSafetyBackup}>
+            Cancel sync
+          </Button>
+        </Sheet>
+      )}
+
+      {recoveryPrompt && (
+        <Sheet
+          title="Choose how to recover sync"
+          onClose={onClose}
+        >
+          <p style={{ color: "var(--t2)", fontSize: "var(--fs-sm)" }}>
+            This device has not synced recently. Choose which copy to keep before syncing resumes.
+          </p>
+          <Button variant="primary" className="w-full" disabled={busy} onClick={onRestoreFromDrive}>
+            Restore from Google Drive
+          </Button>
+          <Button variant="secondary" className="w-full" disabled={busy} onClick={onReinitializeDrive}>
+            Replace Drive with this device
+          </Button>
+        </Sheet>
+      )}
+
+      {forceResyncPrompt && (
+        <Sheet
+          title="Force full resync from Drive?"
+          onClose={closeForceResyncPrompt}
+          footer={(
+            <div className="flex gap-2">
+              <Button variant="secondary" className="flex-1" disabled={busy} onClick={closeForceResyncPrompt}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                className="flex-1"
+                disabled={!forceBackupReady || forceBackupBusy || busy}
+                onClick={() => {
+                  closeForceResyncPrompt();
+                  onForceFullResyncFromDrive();
+                }}
+              >
+                Replace local data
+              </Button>
+            </div>
+          )}
+        >
+          <p style={{ color: "var(--t2)", fontSize: "var(--fs-sm)" }}>
+            This replaces this device&apos;s synced record data with the merged records from Google Drive.
+            Download a local safety backup first.
+          </p>
+          <Button
+            variant="secondary"
+            className="w-full"
+            disabled={forceBackupBusy || busy}
+            onClick={downloadForceBackup}
+          >
+            {forceBackupBusy ? "Preparing backup…" : forceBackupReady ? "Backup downloaded" : "Download local backup"}
+          </Button>
+          {forceBackupError && <p role="alert" style={{ color: "var(--red)", fontSize: "var(--fs-xs)" }}>{forceBackupError}</p>}
         </Sheet>
       )}
     </div>

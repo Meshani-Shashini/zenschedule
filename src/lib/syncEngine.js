@@ -24,15 +24,12 @@ const SETTINGS_TYPES = {
   creditOpen: "number",
   creditPaid: "number",
   surplus: "number",
-  compact: "boolean",
-  autoRead: "boolean",
   mCredit: "boolean",
-  notifOn: "boolean",
   hideDetailsOnLockScreen: "boolean",
-  smallText: "boolean",
   emg: "object",
 };
 const RESERVED_FIELDS = new Set(["snz", "dis", "version", "savedAt", "imagesMigrated"]);
+const DEVICE_LOCAL_SETTINGS = new Set(["notifOn", "autoRead", "compact", "smallText"]);
 const MAP_VALUE_TYPES = {
   done: "string",
   skipped: "string",
@@ -45,6 +42,12 @@ const MAP_VALUE_TYPES = {
 };
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const IMAGE_FIELDS = ["receiptId", "rcpt", "img"];
+const withoutImageFields = (row) => {
+  const record = { ...row };
+  for (const field of IMAGE_FIELDS) delete record[field];
+  return record;
+};
 const isValidTimestamp = (value) => Number.isFinite(value) && value > 0;
 const isValidId = (value) =>
   (typeof value === "string" && value.length > 0 && value.length <= 512) ||
@@ -219,12 +222,13 @@ export const toRecords = (state = {}, { onReject } = {}) => {
   const sidecarByKey = new Map(sidecar.map((record) => [recordKey(record), record]));
   const records = [];
 
-  const addRows = (collection, rows, stateName = null) => {
+  const addRows = (collection, rows, stateName = null, stripImages = false) => {
     if (!Array.isArray(rows)) return;
     for (const row of rows) {
       if (!isObject(row)) continue;
+      const entity = stripImages ? withoutImageFields(row) : row;
       records.push({
-        ...row,
+        ...entity,
         collection,
         ...(stateName ? { state: stateName } : {}),
         updatedAt: isValidTimestamp(row.updatedAt) ? row.updatedAt : snapshotTimestamp,
@@ -233,9 +237,11 @@ export const toRecords = (state = {}, { onReject } = {}) => {
     }
   };
 
-  addRows("tasks", state.extras, "scheduled");
-  addRows("tasks", state.backlog, "backlog");
-  for (const collection of ARRAY_COLLECTIONS) addRows(collection, state[collection]);
+  addRows("tasks", state.extras, "scheduled", true);
+  addRows("tasks", state.backlog, "backlog", true);
+  for (const collection of ARRAY_COLLECTIONS) {
+    addRows(collection, state[collection], null, collection === "ledger");
+  }
 
   const emitValue = (collection, id, value) => {
     const key = `${collection}\u0000string:${id}`;
@@ -283,6 +289,7 @@ export const toRecords = (state = {}, { onReject } = {}) => {
       continue;
     }
     if (previous.collection === "settings") {
+      if (DEVICE_LOCAL_SETTINGS.has(previous.id)) continue;
       if (isKnownSetting(previous.id)) {
         if (hasOwn(state, previous.id)) continue;
         records.push(previous.deleted
@@ -315,6 +322,21 @@ const toEntity = (record, removeState = false) => {
 };
 
 const outputMap = (entries) => Object.fromEntries(entries);
+const localImageFields = (sourceRows) => {
+  const byId = new Map();
+  for (const row of Array.isArray(sourceRows) ? sourceRows : []) {
+    if (!isObject(row) || !hasOwn(row, "id")) continue;
+    const fields = Object.fromEntries(IMAGE_FIELDS
+      .filter((field) => hasOwn(row, field))
+      .map((field) => [field, row[field]]));
+    if (Object.keys(fields).length) byId.set(String(row.id), fields);
+  }
+  return byId;
+};
+const restoreLocalImageFields = (rows, imageFieldsById) => rows.map((row) => ({
+  ...row,
+  ...(imageFieldsById.get(String(row.id)) || {}),
+}));
 
 export const fromRecords = (input, baseState = {}, { onReject } = {}) => {
   const incoming = validateRecords(input);
@@ -331,15 +353,24 @@ export const fromRecords = (input, baseState = {}, { onReject } = {}) => {
   const touched = [];
   const settings = [];
   const sidecar = [];
+  const taskImages = localImageFields([
+    ...(Array.isArray(baseState.extras) ? baseState.extras : []),
+    ...(Array.isArray(baseState.backlog) ? baseState.backlog : []),
+  ]);
+  const ledgerImages = localImageFields(baseState.ledger);
   const activeTaskIds = new Set(merged
     .filter((record) => record.collection === "tasks" && !record.deleted)
     .map((record) => String(record.id)));
 
   for (const record of merged) {
     if (record.collection === "tasks") {
-      (record.state === "scheduled" ? extras : backlog).push(toEntity(record, true));
+      (record.state === "scheduled" ? extras : backlog).push(
+        withoutImageFields(toEntity(record, true)),
+      );
     } else if (ARRAY_COLLECTIONS.includes(record.collection)) {
-      arrays[record.collection].push(toEntity(record));
+      arrays[record.collection].push(record.collection === "ledger"
+        ? withoutImageFields(toEntity(record))
+        : toEntity(record));
     } else if (MAP_COLLECTIONS.includes(record.collection)) {
       if (["done", "skipped", "touched"].includes(record.collection) &&
           !activeTaskIds.has(String(record.id))) continue;
@@ -348,6 +379,7 @@ export const fromRecords = (input, baseState = {}, { onReject } = {}) => {
       if (record.collection === "touched") touched.push(String(record.id));
       else values[record.collection].push([record.id, record.value]);
     } else if (record.collection === "settings") {
+      if (DEVICE_LOCAL_SETTINGS.has(record.id)) continue;
       sidecar.push(record);
       if (isKnownSetting(record.id)) settings.push(record);
     } else {
@@ -357,8 +389,8 @@ export const fromRecords = (input, baseState = {}, { onReject } = {}) => {
 
   const result = {
     ...baseState,
-    extras,
-    backlog,
+    extras: restoreLocalImageFields(extras, taskImages),
+    backlog: restoreLocalImageFields(backlog, taskImages),
     ...arrays,
     ...Object.fromEntries(MAP_COLLECTIONS
       .filter((key) => key !== "touched")
@@ -366,6 +398,7 @@ export const fromRecords = (input, baseState = {}, { onReject } = {}) => {
     touched,
     [SYNC_EXTENSION_KEY]: latestRecords(sidecar),
   };
+  result.ledger = restoreLocalImageFields(arrays.ledger, ledgerImages);
 
   for (const record of settings) {
     if (record.deleted) delete result[record.id];

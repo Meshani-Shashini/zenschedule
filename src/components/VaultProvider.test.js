@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LS_KEY } from "../lib/storage";
-import { createVault, isSealed } from "../lib/vault";
-import { isVaultRecord, readVaultValue, writeVaultValue } from "./VaultProvider";
+import { createVault, isSealed, sealJson } from "../lib/vault";
+import { isVaultRecord, lockVaultSession, readVaultValue, writeVaultValue } from "./VaultProvider";
+import { unlockVaultRecord } from "../lib/vaultStorage";
 
 let storage;
 
@@ -47,5 +48,37 @@ describe("VaultProvider storage helpers", () => {
   it("does not mistake an ordinary object for an encrypted vault record", () => {
     expect(isVaultRecord({ version: 7, data: [] })).toBe(false);
     expect(isVaultRecord({ v: 1, iv: "iv", ct: "ct" })).toBe(false);
+  });
+
+  it("flushes before clearing the DEK and can unlock the latest saved state", async () => {
+    const passphrase = "separate vault passphrase";
+    const { dek, meta } = await createVault(passphrase);
+    const state = { revision: 2, private: "latest" };
+    const record = { ...await sealJson(dek, state), meta };
+    const sessionRef = { current: { dek, meta, enabled: true } };
+    const flush = vi.fn(async () => {
+      expect(sessionRef.current.dek).toBe(dek);
+    });
+
+    await expect(lockVaultSession({
+      sessionRef,
+      flush,
+      readRecord: () => record,
+    })).resolves.toEqual(record);
+
+    expect(flush).toHaveBeenCalledOnce();
+    expect(sessionRef.current).toEqual({ dek: null, meta, enabled: true });
+    await expect(unlockVaultRecord(record, passphrase)).resolves.toMatchObject({ state });
+  });
+
+  it("keeps the DEK in memory if flushing fails", async () => {
+    const { dek, meta } = await createVault("separate vault passphrase");
+    const sessionRef = { current: { dek, meta, enabled: true } };
+    await expect(lockVaultSession({
+      sessionRef,
+      flush: async () => { throw new Error("storage unavailable"); },
+      readRecord: () => null,
+    })).rejects.toThrow("storage unavailable");
+    expect(sessionRef.current.dek).toBe(dek);
   });
 });

@@ -55,6 +55,9 @@ export const migrate = (saved, defaults = {}) => {
       migrated[key] = value && typeof value === "object" && !Array.isArray(value) ? value : fallback;
     }
   }
+  if (Object.prototype.hasOwnProperty.call(saved, "__syncRecords")) {
+    migrated.__syncRecords = saved.__syncRecords;
+  }
   const migrationUpdatedAt = Number.isFinite(saved.savedAt) && saved.savedAt > 0
     ? saved.savedAt
     : Date.now();

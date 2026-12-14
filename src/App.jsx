@@ -13,6 +13,7 @@ import { useTombstoned } from "./hooks/useTombstoned";
 import { byPriority } from "./lib/priority";
 import { baseAmt } from "./lib/finance";
 import { LAST_ACTIVE_KEY, LS_KEY, MISSED_PENDING_KEY, STORAGE_SCHEMA_VERSION, lsGet, migrate } from "./lib/storage";
+import { createVaultStorage, VAULT_MIGRATION_BACKUP_KEY } from "./lib/vaultStorage";
 import { isValidShoppingQty, ledgerTotals } from "./lib/shopping";
 import { medicationRefillNeeded, migrateMedications } from "./lib/medications";
 import { removeTaskTargets, taskSeriesTargets } from "./lib/taskDelete";
@@ -28,9 +29,15 @@ import {
 } from "./lib/reminders";
 import { isNative, syncNativeReminders, toNativeEvents } from "./lib/nativeReminders";
 import { reminderNotificationContent } from "./lib/reminderContent";
-import { clearImages, deleteImage, getImage, putImage } from "./lib/imageStore";
+import { clearImages, deleteImage, getImage, prepareImageVaultMigration, putImage } from "./lib/imageStore";
 import { migrateImages } from "./lib/imageMigration";
 import { collectBackup } from "./lib/backupData";
+import {
+  PRESYNC_BACKUP_KEY,
+  PRESYNC_IMAGES_OMITTED_KEY,
+  PRESYNC_PROMPT_DEVICE_KEY,
+  PRESYNC_SAFETY_DEVICE_KEY,
+} from "./lib/driveRecordTransport";
 import { purgeState } from "./lib/purge";
 import { persistPurgeResult } from "./lib/purgePersistence";
 import { inWH, whSpan, whStats } from "./lib/workingHours";
@@ -276,7 +283,6 @@ const SHORTCUTS = {
 };
 const expandShortcut = (raw) => (/\s$/.test(raw) ? SHORTCUTS[raw.trim().toLowerCase()] || null : null);
 const readLastActive = () => { try { const value = Number(localStorage.getItem(LAST_ACTIVE_KEY)); return value > 0 ? value : Date.now(); } catch (e) { return Date.now(); } };
-const saveLastActive = (value) => { try { localStorage.setItem(LAST_ACTIVE_KEY, String(value)); } catch (e) {} };
 const readPendingMissed = () => { try { const value = JSON.parse(localStorage.getItem(MISSED_PENDING_KEY) || "[]"); return Array.isArray(value) ? value.filter((event) => event && typeof event.key === "string" && Number.isFinite(event.when)) : []; } catch (e) { return []; } };
 const PRI_BG = { High: "#EF444426", Medium: "#F59E0B26", Low: "#10B98126" };
 const newImageId = () => `image-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -295,11 +301,32 @@ const makeMigrationDefaults = (today, existing = false) => ({
 });
 
 function App() {
+return <Bootstrap />;
+}
+
+function Bootstrap() {
 const vault = useVault();
+if (!vault || vault.initialData === undefined) {
+  return <main className="min-h-screen grid place-items-center" role="status">Loading ZenSchedule…</main>;
+}
+return <AppContent savedRaw={vault.initialData} />;
+}
+
+function AppContent({ savedRaw }) {
+const vault = useVault();
+const vaultRef = useRef(vault);
+vaultRef.current = vault;
+const vaultStorageRef = useRef(null);
+if (!vaultStorageRef.current) {
+  vaultStorageRef.current = createVaultStorage({ getVault: () => vaultRef.current });
+}
+const vaultStorage = vaultStorageRef.current;
+const vaultMigrationRunning = useRef(false);
 const SAVED = useMemo(
-  () => migrate(vault.initialData, makeMigrationDefaults(isoOf(new Date()), !!vault.initialData)),
-  [vault.initialData],
+  () => migrate(savedRaw, makeMigrationDefaults(isoOf(new Date()), !!savedRaw)),
+  [savedRaw],
 );
+const [syncRecords, setSyncRecords] = useState(() => SAVED.__syncRecords);
 const [clock, setClock] = useState(new Date());
 const todayNow = isoOf(clock);
 const cliRef = useRef(null);
@@ -394,14 +421,11 @@ const {
 useEffect(() => {
 if (first.current) { first.current = false; savedAt.current = SAVED.savedAt || 0; }
 else savedAt.current = Date.now();
-const payload = { version:STORAGE_SCHEMA_VERSION, extras: rawExtras, backlog: rawBacklog, done, skipped, taken, medications: rawMedications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger: rawLedger, budget, creditOpen, mCredit, habits: rawHabits, goals: rawGoals, surplus, notifOn, notifLog: rawNotifLog, hideDetailsOnLockScreen, checks: rawChecks, notifs: rawNotifs, touched, creditPaid, smallText, emg, vitals: rawVitals, imagesMigrated, savedAt: savedAt.current };
+const payload = { version:STORAGE_SCHEMA_VERSION, extras: rawExtras, backlog: rawBacklog, done, skipped, taken, medications: rawMedications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger: rawLedger, budget, creditOpen, mCredit, habits: rawHabits, goals: rawGoals, surplus, notifOn, notifLog: rawNotifLog, hideDetailsOnLockScreen, checks: rawChecks, notifs: rawNotifs, touched, creditPaid, smallText, emg, vitals: rawVitals, imagesMigrated, savedAt: savedAt.current, __syncRecords: syncRecords };
 snap.current = payload;
-const timer = setTimeout(() => {
-vault.writeValue(LS_KEY, payload)
+vaultStorage.save(payload)
   .catch((error) => flash("Data could not be saved: " + (error.message || "storage unavailable")));
-}, 500);
-return () => clearTimeout(timer);
-}, [rawExtras, rawBacklog, done, skipped, taken, rawMedications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn, rawNotifLog, hideDetailsOnLockScreen, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals, imagesMigrated, vault.writeValue]);
+}, [rawExtras, rawBacklog, done, skipped, taken, rawMedications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn, rawNotifLog, hideDetailsOnLockScreen, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals, imagesMigrated, syncRecords, vaultStorage]);
 useEffect(() => {
   if (SAVED.imagesMigrated || imageMigrationStarted.current) return undefined;
   imageMigrationStarted.current = true;
@@ -469,22 +493,56 @@ setSnz(d.snz); setDis(d.dis); setRemDef(d.remDef); setBaseCur(d.baseCur); setAut
 setRestS(d.restS); setRestE(d.restE); replaceLedger(d.ledger); setBudget(d.budget); setCreditOpen(d.creditOpen); setMCredit(d.mCredit); setSkipped(d.skipped || {});
 replaceHabits(d.habits); replaceGoals(d.goals); setSurplus(d.surplus); setNotifOn(d.notifOn); replaceNotifLog(d.notifLog); setHideDetailsOnLockScreen(d.hideDetailsOnLockScreen); replaceChecks(d.checks);
 replaceNotifs(d.notifs); setTouched(d.touched); setCreditPaid(d.creditPaid); setSmallText(d.smallText); setEmg(d.emg); replaceVitals(d.vitals);
+setSyncRecords(d.__syncRecords);
 setImageMigrationComplete(true);
 return d;
 };
 const {
+  bioAvail, bioOn, bioRun, chooseMode, failPad, lockRemain, locked, loginDone, padBusy, padErr,
+  padPress, padShake, padVal, pin, removePin, repLock, reportsUnlocked, resetPad, sec, secLen,
+  setLock, setLocked, setPadVal, setRepLock, setReportsUnlocked, setSetLock, setSettingsUnlocked,
+  setSetup, setup, setupDone, settingsUnlocked, verifyPin,
+} = useSecurity({ savedPin: SAVED.pin, tab, flash });
+const syncStateRef = useRef(false);
+syncStateRef.current = !locked && imageMigrationComplete;
+const canSync = useCallback(() => syncStateRef.current && vault.canAccess(), [vault.canAccess]);
+const {
   open: dOpen, setOpen: setDOpen, connected, status: dStatus, busy: dBusy, error: dErr,
+  lastSyncedAt: driveLastSyncedAt, lastResult: driveLastResult,
   linked, autoSync, sync, toggleAuto, disconnect: driveOff, driveEncrypt, toggleEncrypt,
   setPassphrase, clearPassphrase, passphrasePrompt: drivePassphrasePrompt,
   passphraseError: drivePassphraseError, submitPassphrase: submitDrivePassphrase,
   cancelPassphrase: cancelDrivePassphrase, modeChangePrompt: driveModeChange,
   confirmModeChange: confirmDriveModeChange, cancelModeChange, close: closeDriveSheet, runWhenSyncIdle,
+  safetyPrompt, downloadPreSyncBackup, continueAfterSafetyBackup, cancelSafetyBackup,
+  recoveryPrompt, restoreFromDrive, reinitializeDrive,
+  forceFullResyncFromDrive, downloadForceResyncBackup,
+  waitForIdle: waitForDriveIdle,
+  cancelForVaultLock: cancelDriveForVaultLock,
 } = useDriveSync({
-  saved: snap, applyData, collectBackup, flash, clock,
+  saved: snap,
+  applyData,
+  commitState: async (state) => {
+    const unchanged = JSON.stringify(snap.current) === JSON.stringify(state);
+    await vaultStorage.save(state);
+    snap.current = state;
+    if (!unchanged) await applyData(state);
+  },
+  canSync,
+  collectBackup,
+  storePreSyncBackup: (state) => vault.writeValue(PRESYNC_BACKUP_KEY, state),
+  loadPreSyncBackup: () => vault.readValue(PRESYNC_BACKUP_KEY, null),
+  flash,
+  clock,
   rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift, consultState, off, compact,
   snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit,
-  rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals,
+  rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals, syncRecords,
 });
+useEffect(() => vault.registerBeforeLock(async () => {
+  cancelDriveForVaultLock();
+  await waitForDriveIdle();
+  await vaultStorage.flush();
+}), [cancelDriveForVaultLock, vault.registerBeforeLock, vaultStorage, waitForDriveIdle]);
 const purgeStarted = useRef(false);
 useEffect(() => {
   if (purgeStarted.current || dBusy || !imageMigrationComplete) return undefined;
@@ -510,7 +568,7 @@ useEffect(() => {
         const purgedTotal = Object.values(result.purgedCounts).reduce((total, count) => total + count, 0);
         if (purgedTotal) {
           const imageResults = await persistPurgeResult(result, {
-            persist: (state) => vault.writeValue(LS_KEY, state),
+            persist: (state) => vaultStorage.save(state),
             deleteImage,
           });
           snap.current = result.state;
@@ -579,7 +637,7 @@ useEffect(() => {
     if (retryTimer) clearTimeout(retryTimer);
   };
 }, [
-  dBusy, imageMigrationComplete, runWhenSyncIdle, vault.writeValue,
+  dBusy, imageMigrationComplete, runWhenSyncIdle, vaultStorage,
   replaceExtras, replaceBacklog, replaceMedications, replaceNotifLog,
   setDone, setSkipped, setTouched, setTaken, setFreq, setConsultState, flash,
 ]);
@@ -587,13 +645,6 @@ const startVoice = () => { const SR = window.SpeechRecognition || window.webkitS
 useEffect(() => { if (!undo) return; const i = setTimeout(() => setUndo(null), 5000); return () => clearTimeout(i); }, [undo]);
 useEffect(() => { const i = setInterval(() => setClock(new Date()), 5000); return () => clearInterval(i); }, []);
 const secCats = CATS.map((c) => [c, allItems.filter((t) => t.cat === c).length + (c === "Health" ? medications.length : 0)]).filter((x) => x[1]);
-
-const {
-  bioAvail, bioOn, bioRun, chooseMode, failPad, lockRemain, locked, loginDone, padBusy, padErr,
-  padPress, padShake, padVal, pin, removePin, repLock, reportsUnlocked, resetPad, sec, secLen,
-  setLock, setLocked, setPadVal, setRepLock, setReportsUnlocked, setSetLock, setSettingsUnlocked,
-  setSetup, setup, setupDone, settingsUnlocked, verifyPin,
-} = useSecurity({ savedPin: SAVED.pin, tab, flash });
 const toMin = (s) => { const m = s && s.match(/^(\d{1,2}):(\d{2})$/); if (!m) return null; const h = +m[1], n = +m[2]; return h < 24 && n < 60 ? h * 60 + n : null; };
 const create = ({ code, title, notes = "", date, time, pri, extra = {}, completed = false }) => {
 const cat = CODES[code];
@@ -842,20 +893,44 @@ const delHist = (items) => {
 const payCredit = () => { const v = +cpAmt; if (!(v > 0)) { flash("Enter a payment amount"); return; } if (v > credUsed) { flash("Payment is more than the credit balance"); return; } setCreditPaid((x) => x + v); setCpAmt(""); flash("Credit payment recorded"); };
 const getRate = () => { fetch("https://open.er-api.com/v6/latest/" + mCur).then((r) => r.json()).then((d) => { const v = d.rates && d.rates[baseCur]; if (v) { setMRate(String(+v.toFixed(4))); flash("Live rate loaded"); } else flash("Rate not available. Enter it manually."); }).catch(() => flash("You're offline. Enter the rate manually.")); };
 const shareToday = () => { const L = todayTasks.map((t) => (t.t != null ? fmt(t.t) + " " : "") + t.title + (done[t.id] ? " \u2713" : "")); window.open("https://wa.me/?text=" + encodeURIComponent("ZenSchedule \u00b7 " + selDate + "\n" + (L.join("\n") || "No tasks")), "_blank"); };
+const downloadPlaintextBackup = async () => {
+  const saved = await collectBackup(snap.current);
+  const json = JSON.stringify(saved);
+  const tooLarge = new Blob([json]).size > 8 * 1024 * 1024;
+  const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "zenschedule-backup-" + todayNow + ".json";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { tooLarge };
+};
 const backupJson = async () => {
   try {
-    const saved = await collectBackup(snap.current);
-    const json = JSON.stringify(saved);
-    const tooLarge = new Blob([json]).size > 8 * 1024 * 1024;
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
-    a.download = "zenschedule-backup-" + todayNow + ".json";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    const { tooLarge } = await downloadPlaintextBackup();
     flash(tooLarge ? "Backup downloaded · note: larger than 8 MB" : "Backup downloaded");
   } catch (error) {
     flash("Backup could not be created: " + (error.message || "unknown error"));
+  }
+};
+const enableDeviceEncryption = async (passphrase) => {
+  if (vaultMigrationRunning.current) throw new Error("On-device encryption is already in progress.");
+  vaultMigrationRunning.current = true;
+  try {
+    await downloadPlaintextBackup();
+    const result = await vaultStorage.migrateToVault(
+      snap.current,
+      passphrase,
+      vault.activateVault,
+      ({ dek, storage }) => prepareImageVaultMigration(dek, storage),
+    );
+    flash(result.cleanupWarning
+      ? "Encryption enabled; image cleanup is pending: " + result.cleanupWarning
+      : "On-device data and images encrypted");
+  } finally {
+    vaultMigrationRunning.current = false;
   }
 };
 const restoreJson = (e) => {
@@ -866,18 +941,39 @@ const restoreJson = (e) => {
     const o = JSON.parse(tx);
     if (!o || typeof o !== "object") throw 0;
     const d = await applyData(o);
-    await vault.writeValue(LS_KEY, d);
+    await vaultStorage.save(d);
     flash("Backup restored");
-  }).catch((error) => flash(error.message && error.message.startsWith("Could not restore backup images") ? error.message : "That isn't a valid ZenSchedule backup"));
+  }).catch((error) => {
+    if (error.message && error.message.startsWith("Could not restore backup images")) {
+      flash(error.message);
+    } else if (error === 0 || error instanceof SyntaxError) {
+      flash("That isn't a valid ZenSchedule backup");
+    } else {
+      flash("Backup could not be restored: " + (error.message || "unknown error"));
+    }
+  });
 };
 const clearAll = () => {
+  if (vaultMigrationRunning.current) {
+    flash("Wait for on-device encryption to finish before clearing data.");
+    return;
+  }
   if (!confirm("Delete ALL ZenSchedule data on this device? This can't be undone.")) return;
-  clearImages().then(() => {
-    localStorage.removeItem(LS_KEY);
-    localStorage.removeItem(LAST_ACTIVE_KEY);
-    localStorage.removeItem(MISSED_PENDING_KEY);
+  clearImages().then(async () => {
+    for (const key of [
+      LS_KEY,
+      LAST_ACTIVE_KEY,
+      MISSED_PENDING_KEY,
+      PRESYNC_BACKUP_KEY,
+      PRESYNC_IMAGES_OMITTED_KEY,
+      PRESYNC_PROMPT_DEVICE_KEY,
+      PRESYNC_SAFETY_DEVICE_KEY,
+      VAULT_MIGRATION_BACKUP_KEY,
+    ]) {
+      await vaultStorage.removeKey(key);
+    }
     location.reload();
-  });
+  }).catch((error) => flash("Data could not be cleared: " + (error.message || "storage unavailable")));
 };
 const toggleHabit = (id) => setHabits((hs) => toggleHabitDate(hs, id, todayNow));
 const addHabit = () => { if (!hName.trim()) return; setHabits((h) => [...h, { id: createDeviceScopedId("h"), name: hName.trim().slice(0, 30), log: [] }]); setHName(""); };
@@ -968,6 +1064,10 @@ const buildReminderEvents = useMemo(() => (after, through) => {
   }
   return events;
 }, [tasks, notifs, done, skipped, off, remDef, doses, freq, taken, todayNow]);
+const persistLastActive = useCallback((value) => {
+  vaultStorage.writeKey(LAST_ACTIVE_KEY, String(value))
+    .catch((error) => flash("Last-active time could not be saved: " + (error.message || "storage unavailable")));
+}, [vaultStorage, flash]);
 useEffect(() => {
   if (missedApplied.current) return;
   missedApplied.current = true;
@@ -975,19 +1075,31 @@ useEffect(() => {
     const through = Date.now();
     const after = readLastActive();
     const queued = readPendingMissed();
+    const events = buildReminderEvents(after, through);
     const found = missedRemindersBetween(
-      buildReminderEvents(after, through),
+      events,
       after,
       through,
       new Set(rawNotifLog.map((entry) => entry.key).filter(Boolean)),
     );
-    pageMissedReminders = [...queued, ...found].filter((event, index, events) =>
-      events.findIndex((candidate) => candidate.key === event.key) === index);
+    const eventByKey = new Map(events.map((event) => [event.key, event]));
+    const restoredQueue = queued.map((event) => {
+      const currentEvent = eventByKey.get(event.key);
+      const hydrated = { ...currentEvent, ...event };
+      return {
+        ...hydrated,
+        title: hydrated.title || currentEvent?.title || "Missed reminder",
+        kind: hydrated.kind || currentEvent?.kind || "Reminder",
+        body: hydrated.body || currentEvent?.body || "",
+      };
+    });
+    pageMissedReminders = [...restoredQueue, ...found].filter((event, index, reminders) =>
+      reminders.findIndex((candidate) => candidate.key === event.key) === index);
     if (pageMissedReminders.length) {
-      try { localStorage.setItem(MISSED_PENDING_KEY, JSON.stringify(pageMissedReminders)); }
-      catch (error) { flash("Missed reminders could not be saved: " + (error.message || "storage unavailable")); }
+      vaultStorage.writeKey(MISSED_PENDING_KEY, JSON.stringify(pageMissedReminders))
+        .catch((error) => flash("Missed reminders could not be saved: " + (error.message || "storage unavailable")));
     }
-    saveLastActive(through);
+    persistLastActive(through);
   }
   if (!pageMissedReminders.length) return;
   setMissedList(pageMissedReminders);
@@ -1000,13 +1112,13 @@ useEffect(() => {
     }));
     return appendNotificationLogRows(entries, newEntries, rawNotifLog);
   });
-}, [buildReminderEvents, rawNotifLog, setNotifLog]);
+}, [buildReminderEvents, rawNotifLog, setNotifLog, persistLastActive, vaultStorage]);
 useEffect(() => {
   const markActive = () => {
     if (document.hidden) return;
-    saveLastActive(Date.now());
+    persistLastActive(Date.now());
   };
-  const onPageHide = () => saveLastActive(Date.now());
+  const onPageHide = () => persistLastActive(Date.now());
   const interval = setInterval(markActive, 60000);
   document.addEventListener("visibilitychange", markActive);
   window.addEventListener("pagehide", onPageHide);
@@ -1015,7 +1127,7 @@ useEffect(() => {
     document.removeEventListener("visibilitychange", markActive);
     window.removeEventListener("pagehide", onPageHide);
   };
-}, []);
+}, [persistLastActive]);
 useEffect(() => {
   let cancelled = false;
   const native = isNative();
@@ -1287,8 +1399,8 @@ const repCats = ["All", ...new Set(tasks.map((t) => t.cat))], repRows = tasks.fi
 const ReportsView = <ReportsViewComponent data={{ C, PRI_COL, adh, baseCur, done, fmt, fm, isoToFmt, monthCounts, monthKey, net, nowMin, repCats, repF, repRows, skipped, taskStatus, todayNow, totExp, totInc }} actions={{ setRepF, openHistory: () => setHistO(true), openVitals: () => setVitO(true), shareToday, exportCsv, exportPdf }} lockedContent={!hasReportAccess ? unlockPanel("reports") : null} />;
 const SettingsView = (
   <SettingsViewComponent
-    data={{ C, CURS, DEFAULT_WH, REM_DEF, REM_OPTS, autoRead, baseCur, bioAvail, bioOn, effSpan, effWH, fmt, hideDetailsOnLockScreen, hm, isOverridden, lockRemain, notifOn, padBusy, padErr, padShake, padVal, pin, remDef, repLock, restE, restS, secLen, setLock, setup, smallText, triggerStatus, workHrs }}
-    actions={{ backupJson, chooseMode, clearAll, enableNotif, p2, padPress, removePin, resetPad, restoreJson, setAutoRead, setBaseCur, setEmgO, setHideDetailsOnLockScreen, setIsOverridden, setMCur, setNotifO, setPadVal, setRemDef, setRepLock, setRestE, setRestS, setSetLock, setSetup, setSmallText, setWorkHrs, setWhPart, setupDone }}
+    data={{ C, CURS, DEFAULT_WH, REM_DEF, REM_OPTS, autoRead, autoLockMinutes: vault.autoLockMinutes, baseCur, bioAvail, bioOn, effSpan, effWH, fmt, hideDetailsOnLockScreen, hm, isOverridden, lockRemain, notifOn, padBusy, padErr, padShake, padVal, pin, remDef, repLock, restE, restS, secLen, setLock, setup, smallText, triggerStatus, vaultActive: vault.active, workHrs }}
+    actions={{ backupJson, chooseMode, clearAll, enableDeviceEncryption, enableNotif, p2, padPress, removePin, resetPad, restoreJson, setAutoLockMinutes: vault.setAutoLockMinutes, setAutoRead, setBaseCur, setEmgO, setHideDetailsOnLockScreen, setIsOverridden, setMCur, setNotifO, setPadVal, setRemDef, setRepLock, setRestE, setRestS, setSetLock, setSetup, setSmallText, setWorkHrs, setWhPart, setupDone }}
     lockedContent={!hasSettingsAccess ? unlockPanel("settings") : null}
   />
 );
@@ -1490,6 +1602,8 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
   status={dStatus}
   busy={dBusy}
   error={dErr}
+  lastSyncedAt={driveLastSyncedAt}
+  lastResult={driveLastResult}
   linked={linked}
   autoSync={autoSync}
   onSync={() => sync()}
@@ -1505,6 +1619,15 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
   modeChangePrompt={driveModeChange}
   onConfirmModeChange={confirmDriveModeChange}
   onCancelModeChange={cancelModeChange}
+  safetyPrompt={safetyPrompt}
+  onDownloadPreSyncBackup={downloadPreSyncBackup}
+  onContinueAfterSafetyBackup={continueAfterSafetyBackup}
+  onCancelSafetyBackup={cancelSafetyBackup}
+  recoveryPrompt={recoveryPrompt}
+  onRestoreFromDrive={restoreFromDrive}
+  onReinitializeDrive={reinitializeDrive}
+  onDownloadForceResyncBackup={downloadForceResyncBackup}
+  onForceFullResyncFromDrive={forceFullResyncFromDrive}
   onDisconnect={driveOff}
   onClose={closeDriveSheet}
 />
@@ -1560,8 +1683,8 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
   formatTime={fmt}
   onClose={() => {
     setMissedOpen(false);
-    try { localStorage.removeItem(MISSED_PENDING_KEY); }
-    catch (error) { flash("Missed reminders could not be dismissed: " + (error.message || "storage unavailable")); }
+    vaultStorage.removeKey(MISSED_PENDING_KEY)
+      .catch((error) => flash("Missed reminders could not be dismissed: " + (error.message || "storage unavailable")));
   }}
 />
 {notifO && <NotificationsSheet

@@ -68,7 +68,7 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `export const scheduledNotificationReminderEvents = (notifications, after, through) =>` | Builds browser/native reminder events from active notifications within the requested time window. |
 | `export const supportsNotificationTriggers = (scope, registration) =>` | Detects the browser's TimestampTrigger and service-worker notification capabilities. |
 | `export const showReminderNotification = async (registration, title, options, NotificationConstructor) =>` | Uses the service-worker notification API when available and falls back to the page Notifications API; throws when neither is available. |
-| `export const syncNotificationTriggers = async (registration, events, TimestampTrigger, now = Date.now(), hideDetailsOnLockScreen = true) =>` | Reconciles future service-worker notifications using Notification Triggers when supported and applies lock-screen privacy to Health/medication events. |
+| `export const syncNotificationTriggers = async (registration, events, TimestampTrigger, now = Date.now(), hideDetailsOnLockScreen = true) =>` | Reconciles future service-worker notifications using Notification Triggers when supported and applies lock-screen privacy to `Reminder` and `Medication` events. |
 
 ### `src/lib/reminderContent.js`
 
@@ -82,7 +82,9 @@ Function signatures below retain the source parameters and defaults. JSX event c
 |---|---|
 | `export const isNative = () =>` | Detects a Capacitor native platform. |
 | `export const toNativeEvents = (events, hideDetailsOnLockScreen = true) =>` | Adapts reminder events for native scheduling and applies lock-screen privacy. |
-| `export const syncNativeReminders = async (events, now = Date.now()) =>` | Reconciles native local notifications for the next seven days. |
+| `export const syncNativeReminders = async (events, now = Date.now()) =>` | Requests native notification permission when needed, checks/requests Android exact-alarm access, then replaces pending notifications with up to 60 events scheduled in the next seven days. |
+
+In `AppContent`, the reminder effect runs on mount and when its event-builder, notification-setting, permission, or lock-screen-privacy dependencies change. On native platforms it also reruns when the app becomes visible. Its event builder uses active scheduled tasks, notifications, and medication doses; tombstones and ineligible task/dose states are excluded. The native branch is selected by `isNative()` and does not gate scheduling on the browser `notifOn` preference.
 
 ### `src/lib/voice.js`
 
@@ -158,7 +160,27 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `export const MISSED_PENDING_KEY = "zs_missed_pending"` | Queued missed-reminder local-storage key. |
 | `export const lsGet = (key, fallback) =>` | Reads a local-storage string, returning a fallback if missing or inaccessible. |
 | `export const readJson = (key, fallback = {}) =>` | Parses a local-storage JSON value, returning a fallback when unavailable or invalid. |
-| `export const migrate = (saved, defaults = {}) =>` | Applies typed defaults, adds or repairs `updatedAt` and `deleted` on supported record arrays using valid `savedAt` or one migration timestamp, normalizes receipt references and shopping data, resets unsupported legacy fields, and sets the current `STORAGE_SCHEMA_VERSION` on a saved object. |
+| `export const migrate = (saved, defaults = {}) =>` | Applies typed defaults, adds or repairs `updatedAt` and `deleted` on supported record arrays using valid `savedAt` or one migration timestamp, normalizes receipt references and shopping data, preserves `__syncRecords` unchanged, resets unsupported legacy fields, and sets the current `STORAGE_SCHEMA_VERSION` on a saved object. |
+
+### `src/lib/vaultStorage.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const createVaultStorage = (options) =>` | Creates an async adapter for loading, 500 ms debounced/serialized saves, auxiliary key writes, and removals; without an active vault it stores the same plaintext JSON at `LS_KEY`. |
+| `export const isSealedRecord = (value) =>` | Detects a sealed vault record so it is not mistaken for plaintext state. |
+| `export const unlockVaultRecord = async (record, passphrase) =>` | Opens and validates a sealed record without modifying stored data. |
+| `export const recoverInterruptedVaultMigration = (storage) =>` | Restores the plaintext main state and reminder queue if an encryption migration was interrupted. |
+| `createVaultStorage(...).migrateToVault(state, passphrase, onVerified)` | Creates, seals, and verifies a candidate record before switching the main key; retains a recovery copy until read-back verification completes. |
+
+When the vault is active, `LAST_ACTIVE_KEY` remains a plaintext timestamp, while `MISSED_PENDING_KEY` is stored without reminder titles or bodies.
+
+### `src/lib/vaultAutoLock.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const normalizeVaultAutoLockMinutes = (value) =>` | Restricts the timeout to the supported options (1, 5, 10, 15, 30, or 60 minutes), defaulting to five minutes. |
+| `export const readVaultAutoLockMinutes = (storage = globalThis.localStorage) =>` | Loads and normalizes the saved vault auto-lock timeout. |
+| `export const createVisibilityAutoLockController = (options) =>` | Tracks how long the document stays hidden and invokes the lock callback when the configured timeout expires. |
 
 ### `src/lib/deviceIds.js`
 
@@ -262,6 +284,28 @@ Function signatures below retain the source parameters and defaults. JSX event c
 |---|---|
 | `export const prepareDriveBackupSync = async (options) =>` | Chooses whether Drive sync should restore, request a passphrase or mode-change confirmation, upload, or report an error. |
 
+### `src/lib/driveRecordTransport.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const createDriveRecordTransport = ({ getToken, fetchImpl }) =>` | Reads the record snapshot with Drive version metadata; re-reads and compares version, modified time, and checksum before each write, tries `If-Match` when an ETag is available, and leaves post-write verification to `recordSync`. |
+| `export const uploadDriveSafetyCopy = (options) =>` | Creates a separate, non-overwriting Drive safety-copy file. |
+| `export const prepareSafetyCopyData = (backup, limit) =>` | Excludes image data when a safety-copy JSON exceeds the 4 MiB threshold. |
+| `export const withoutImageData = (state) =>` | Removes image payloads/references from the local pre-sync backup. |
+| `export const createSafetyGatedTransport = (transport, beforeFirstWrite) =>` | Ensures first-write protection completes before delegating transport writes. |
+
+### `src/lib/driveSyncStatus.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const deriveDriveSyncStatus = (options) =>` | Derives the visible last-sync/result counts and the warning state for devices offline over 60 days. |
+
+### `src/lib/syncLock.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const requestSyncLock = (operation, lockManager) =>` | Uses the shared `zs-sync` Web Lock when available and otherwise invokes the operation, whose hook-level guard prevents same-instance overlap. |
+
 ### `src/lib/syncEngine.js`
 
 | Source signature | Purpose |
@@ -272,7 +316,14 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `export const fromRecords = (input, baseState = {}, { onReject } = {}) =>` | Rebuilds collection arrays, splits task states, applies map/settings records, retains extension records in `__syncRecords`, and drops orphaned `done`, `skipped`, and `touched` records. |
 | `SYNC_EXTENSION_KEY`, `MAX_REMOTE_RECORD_BYTES`, `MAX_REMOTE_TOTAL_BYTES`, `MAX_REMOTE_RECORD_COUNT` | Extension sidecar key and input limits: 1 MiB per record, 8 MiB total, and 100,000 records. |
 
-The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/`"backlog"`); each of `medications`, `ledger`, `habits`, `goals`, `checks`, `notifs`, `vitals`, and `notifLog` remains its own collection. `done`, `skipped`, `touched`, `taken`, `freq`, `consultState`, `off`, and `remDef` are keyed records; scalar preferences are keyed records in `settings`. `snz`, `dis`, `version`, `savedAt`, and `imagesMigrated` are excluded from records and remain from `baseState` during restore. Unknown collections and fields are carried through `__syncRecords` or mapped rows. This module is not yet connected to Drive sync or the app's fixed persistence payload, so the existing Drive flow still synchronizes whole backups and the extension sidecar does not survive ordinary app persistence.
+The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/`"backlog"`); each of `medications`, `ledger`, `habits`, `goals`, `checks`, `notifs`, `vitals`, and `notifLog` remains its own collection. `done`, `skipped`, `touched`, `taken`, `freq`, `consultState`, `off`, and `remDef` are keyed records; scalar preferences are keyed records in `settings`. `notifOn`, `autoRead`, `compact`, and `smallText` are device-local; `snz`, `dis`, `version`, `savedAt`, and `imagesMigrated` are also excluded from records and remain from `baseState` during restore. Task and ledger image fields are excluded from records and restored from matching local rows. Unknown collections, map/settings record metadata, and extension fields are retained in `__syncRecords` or mapped rows. The app's fixed `LS_KEY` payload stores raw tombstone arrays and `__syncRecords`; backups and Drive snapshots spread that saved payload, and restore/migration preserve the sidecar. These records are internal persistence/sync data, not user-visible CSV/PDF export data.
+
+### `src/lib/recordSync.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const recordSync = async (options) =>` | Merges and validates local/remote records over an injected transport, commits local state before remote writes, performs conflict retries and post-write verification, clamps future timestamps, enforces recovery rules, and returns purge/image-cleanup metadata. |
+| `export class ConflictError` | Identifies a conditional-write or post-write verification conflict for retry. |
 
 ### `src/lib/drivePassphrase.js`
 
@@ -300,7 +351,7 @@ The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/
 |---|---|
 | `src/hooks/useClock.js` — `export const useClock = (interval = 5000) =>` | Returns current time state and refreshes it at the supplied interval. |
 | `src/hooks/useTombstoned.js` — `export const useTombstoned = (initialItems = [], { clock = Date.now } = {}) =>` | Exposes active `items`, full `rawItems`, tombstone-aware `set`, and metadata-preserving `replace` (including functional hydration merges) for a collection. |
-| `src/hooks/useDriveSync.js` — `export const useDriveSync = ({ saved, applyData, collectBackup, flash, clock, rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals }) =>` | Owns Google Drive preferences, authentication, synchronization, encryption prompts, and auto-sync scheduling; tombstoned collections are persisted through raw arrays while local-data checks count active rows. `getLastSyncedAt` reads the local-only Drive preference timestamp, and `runWhenSyncIdle` serializes maintenance against Drive sync. |
+| `src/hooks/useDriveSync.js` — `export const useDriveSync = (options) =>` | Owns Drive authentication and record-sync orchestration, uses `navigator.locks` when available, gates the first record write on Drive/local safety copies, retains passphrase and encryption-mode prompts, persists the last run and successful sync time, and advances `lastSyncedAt` only after a successful record-sync round trip. Provides a fresh local backup download before force resync. The image-free local pre-sync copy is stored under `zs_presync_backup` through the vault. |
 | `src/hooks/useFinance.js` — `export const useFinance = (saved) =>` | Owns budget, credit, and savings state; habits, goals, and ledger expose active rows plus raw rows through tombstone-aware setters and metadata-preserving replacements. Retained default-ID tombstones prevent default re-creation, and startup goal-overflow recovery considers active goals only. |
 | `src/hooks/useHealth.js` — `export const useHealth = ({ saved, selectedDate, today, meals, days, flash, startSnack }) =>` | Owns medication rows and vitals through `useTombstoned`, exposing active rows to health calculations/views and raw rows for persistence; frequency and consultation edits update the owning medication timestamp, while delete/undo preserves orphaned taken/frequency/consultation state. Also owns adherence, emergency, and related actions. |
 | `src/hooks/useLocalState.js` — `export const useLocalState = (key, initialValue, migrate = (value) => value) =>` | Initializes state from local-storage JSON, applies the migration callback, and persists state changes. |
@@ -337,7 +388,8 @@ The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/
 | `src/components/Toggle.jsx` — `export const Toggle = ({ checked, onChange, label }) =>` | Renders a labeled switch-style checkbox. |
 | `src/components/ChecklistSheet.jsx` — `export const ChecklistSheet = ({ open, checks, list, setList, input, setInput, onAdd, onToggle, onDelete, onEdit, onClearCompleted, onClose }) =>` | Renders the active daily tasks and grocery checklist rows, including shopping quantity and expense controls. |
 | `src/components/DeleteSeriesSheet.jsx` — `export const DeleteSeriesSheet = ({ item, onClose, onDelete }) =>` | Confirms whether one or all future occurrences of a repeating task should be deleted. |
-| `src/components/DriveBackupSheet.jsx` — `export const DriveBackupSheet = ({ open, connected, status, busy, error, linked, autoSync, onSync, onToggleAuto, onDisconnect, onClose, ...encryptionProps }) =>` | Renders Google Drive backup controls, optional encryption setup, passphrase entry, and encryption-mode confirmation. |
+| `src/components/DriveBackupSheet.jsx` — `export const DriveBackupSheet = (props) =>` | Renders Google Drive controls, sync time/result counts, the 60-day offline warning, encryption prompts, safety-copy/download and recovery choices, and confirmed force resync after a local backup download. |
+| `src/components/VaultProvider.jsx` — `export const VaultProvider = ({ children }) =>` | Loads plaintext or sealed application data, recovers interrupted encryption migration, and gates App mounting on successful unlock; keeps the data key in memory only. |
 | `src/components/EmergencySheet.jsx` — `export const EmergencySheet = ({ emergency, onChange, onClose }) =>` | Edits emergency profile details and contact phone numbers. |
 | `src/components/EditTaskSheet.jsx` — `export const EditTaskSheet = ({ data, actions }) =>` | Renders task edit and reschedule controls. |
 | `src/components/TaskFormSheet.jsx` — `export const TaskFormSheet = ({ data, actions }) =>` | Renders new-task entry, quick-command input, validation feedback, and the sticky save action. |
@@ -370,11 +422,11 @@ These view components render their screen markup from explicitly supplied data a
 | `src/views/Dash.jsx` — `export const Dash = ({ data, actions }) =>` | Renders dashboard metrics, working-hours progress, and next tasks. |
 | `src/views/Health.jsx` — `export const Health = ({ data, actions }) =>` | Renders medication schedules and adherence actions. |
 | `src/views/ReportsView.jsx` — `export const ReportsView = ({ data, actions, lockedContent }) =>` | Renders filtered task, finance, and medication reports. |
-| `src/views/SettingsView.jsx` — `export const SettingsView = ({ data, actions, lockedContent }) =>` | Renders preferences, reminders, working hours, security, and data management settings. |
+| `src/views/SettingsView.jsx` — `export const SettingsView = ({ data, actions, lockedContent }) =>` | Renders preferences, reminders, working hours, security, data management, opt-in on-device encryption with a separate passphrase and required warning confirmation, and the vault auto-lock timeout selector. |
 
 ## `src/App.jsx`
 
-The root `App` component coordinates feature hooks, persistence, callbacks, and the extracted screens and sheets.
+`App` renders a lightweight `Bootstrap`, which waits for `VaultProvider` to load saved data before mounting `AppContent`. `AppContent` receives that data as `savedRaw` before initializing the application hooks.
 
 ### Module-level functions
 
@@ -393,7 +445,6 @@ The root `App` component coordinates feature hooks, persistence, callbacks, and 
 | `const expandShortcut = (raw) =>` | Resolves a known shortcut only when its input ends in whitespace. |
 | `const lsGet = (k, d) =>` | App-local local-storage string reader with fallback. |
 | `const readLastActive = () =>` | Reads the last-active timestamp, or the current time as fallback. |
-| `const saveLastActive = (value) =>` | Persists the last-active timestamp. |
 | `const readPendingMissed = () =>` | Reads and validates queued missed-reminder records from local storage; missed-log updates flow through the tombstone-aware setter, and persisted payloads retain raw rows. |
 | `const makeMigrationDefaults = (today, existing = false) =>` | Builds typed default saved data for the supplied date and restore state. |
 
@@ -405,7 +456,10 @@ App icon components are exported by `src/components/icons.js` and reused across 
 
 | Source signature | Purpose |
 |---|---|
-| `function App()` | Root React component; initializes state/hooks, derives data, and renders app screens. |
+| `function App()` | Renders the app bootstrap boundary. |
+| `function Bootstrap()` | Reads the loaded saved data from `VaultProvider` and mounts `AppContent` with `savedRaw`; displays the loading state until data is available. |
+| `function AppContent({ savedRaw })` | Initializes app state and feature hooks from bootstrapped saved data, then renders app screens. |
+| `const persistLastActive = (value) =>` | Persists the last-active timestamp through the asynchronous storage adapter. |
 | `const applyData = (raw) =>` | Migrates and applies restored data to all persisted React state. |
 | `const startVoice = () =>` | Starts/stops browser speech recognition and opens the parsed-task confirmation state. |
 | `const tk = (t) =>` | Builds a sortable time key for an area item. |
@@ -449,6 +503,8 @@ App icon components are exported by `src/components/icons.js` and reused across 
 | `const getRate = () =>` | Fetches the selected currency’s rate against the base currency. |
 | `const shareToday = () =>` | Opens WhatsApp with the selected day’s task list. |
 | `const backupJson = () =>` | Downloads the saved JSON backup. |
+| `const downloadPlaintextBackup = () =>` | Downloads a plaintext backup including IndexedDB images before enabling on-device encryption. |
+| `const enableDeviceEncryption = (passphrase) =>` | Downloads the safety backup, then delegates verified migration to the vault storage adapter. |
 | `const restoreJson = (e) =>` | Parses an uploaded backup, migrates it, and applies it to state. |
 | `const clearAll = () =>` | Confirms and clears app data before reloading. |
 | `const toggleHabit = (id) =>` | Adds/removes today’s date from a habit log. |
@@ -551,7 +607,9 @@ These are configuration/data values, not callable functions.
 - **Voice confirmation:** Speech recognition parses a task into a preview; the user confirms before saving.
 - **Missed reminders:** On a later app open, due events are listed as missed; delivery by the browser while closed cannot be confirmed.
 - **Notification Triggers:** Future browser triggers are scheduled only when feature detection succeeds; otherwise reminders remain page-dependent and no background delivery is simulated.
-- **Lock-screen privacy:** Health and medication notifications can hide details behind the generic title “ZenSchedule” and body “You have a reminder”; enabled by default.
+- **Lock-screen privacy:** With the setting enabled, `Reminder` and `Medication` notifications use the generic title “ZenSchedule” and body “You have a reminder”; enabled by default. Generic `Task` event bodies are not redacted and may still expose task notes.
+- **Native reminders:** The Capacitor local-notification scheduler reconciles reminders at app startup, on relevant state changes, and when the app becomes visible. This repository has `capacitor.config.json` but no committed `android/` project or `AndroidManifest.xml`; Android manifest permission declarations therefore are not present to inspect here.
+- **Vault auto-lock:** Encrypted data can be locked after the app remains hidden for a selected 1, 5, 10, 15, 30, or 60 minutes (default five). Pending storage writes and in-flight Drive sync are drained before locking; on save/verification failure, the vault remains unlocked.
 - **Emergency card:** Stores name, blood group, allergies, and key medications.
 - **Vitals log:** Stores dated blood pressure, blood sugar, weight, or temperature readings.
 - **History:** Displays earlier tasks and notification-log records, with delete/undo support.
@@ -561,8 +619,8 @@ These are configuration/data values, not callable functions.
 - **Shopping ledger:** Grocery items support quantity and unit values, bought state, purchase amounts, sorting, and linked expense rows.
 - **Budget:** Tracks monthly expenses against an editable monthly budget.
 - **Surplus:** Unallocated savings can be allocated to goals; goal overflow returns to surplus.
-- **Drive auto-sync:** Optional Google Drive appdata synchronization can restore a newer backup or upload local state; optional passphrase encryption is off by default and stores the passphrase in memory only.
-- **Record-sync foundations:** `src/lib/syncEngine.js` provides validated per-record conversion and deterministic last-write-wins merging; it is not yet wired into the Drive backup flow or app readers.
+- **Drive auto-sync:** Optional Google Drive appdata record synchronization merges concurrent edits; Drive writes compare version metadata and are verified after upload. The first record write on a device requires a separate Drive safety copy and offers an image-free local download.
+- **Record synchronization:** `src/lib/recordSync.js` provides validated per-record conversion, deterministic last-write-wins merging, conflict retries, stale-sync recovery gating, and post-write verification; the Drive hook commits merged local state before upload.
 - **Task tombstones:** Scheduled tasks (`extras`) and backlog items use `useTombstoned`; app readers receive active `items`, while persistence, backup, and Drive snapshots include `rawItems`. Moving between the two lists preserves the logical task record, and deleting a task retains its completion/status keys and receipt images.
 - **Tombstone purge:** At most once per 24 hours after startup hydration, `purgeState` purges task, medication, and notification-log tombstones older than 90 days only when the device synced to Drive within the same 90-day window. Otherwise it reports that a full resync is required and purges nothing. Orphaned task/medication state is removed with its parent; task images are deleted only after the purged snapshot persists. Active notification-log retention remains capped at 100 entries.
 - **PIN lockout:** Five incorrect PIN attempts trigger a 30-second lockout; failure count and expiry are stored in `zs_lock`.

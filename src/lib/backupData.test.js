@@ -31,4 +31,9 @@ describe("collectBackup", () => {
     await expect(collectBackup({ extras: [] })).resolves.toEqual({ extras: [], images: {} });
     expect(getImage).not.toHaveBeenCalled();
   });
+
+  it("requires the decrypted in-memory state instead of reading saved data from local storage", async () => {
+    await expect(collectBackup()).rejects.toThrow("in-memory saved-state object");
+    expect(listImageIds).not.toHaveBeenCalled();
+  });
 });

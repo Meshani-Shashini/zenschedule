@@ -68,9 +68,12 @@ describe("sync record conversion", () => {
     ]);
     expect(byCollection("taken")[0]).toMatchObject({ id: "med-a|2026-12-14", value: 1 });
     expect(byCollection("touched")[0]).toMatchObject({ id: "task-a", value: true });
-    expect(byCollection("settings")).toHaveLength(15);
+    expect(byCollection("settings")).toHaveLength(11);
+    for (const key of ["notifOn", "autoRead", "compact", "smallText"]) {
+      expect(byCollection("settings").some((record) => record.id === key)).toBe(false);
+    }
     expect(records.some((record) => ["snz", "dis", "version", "savedAt", "imagesMigrated"].includes(record.collection))).toBe(false);
-    expect(records).toHaveLength(10 + 8 + 15);
+    expect(records).toHaveLength(10 + 8 + 11);
 
     const base = {
       snz: state.snz,
@@ -78,6 +81,10 @@ describe("sync record conversion", () => {
       version: state.version,
       savedAt: state.savedAt,
       imagesMigrated: state.imagesMigrated,
+      notifOn: state.notifOn,
+      autoRead: state.autoRead,
+      compact: state.compact,
+      smallText: state.smallText,
     };
     const restored = fromRecords(records, base);
 
@@ -89,9 +96,99 @@ describe("sync record conversion", () => {
     expect(restored.remDef).toEqual(state.remDef);
     expect(restored.ledger[0].state).toBe("future-ledger-state");
     expect(restored.settings).toBeUndefined();
-    for (const key of ["snz", "dis", "version", "savedAt", "imagesMigrated"]) {
+    for (const key of [
+      "snz", "dis", "version", "savedAt", "imagesMigrated",
+      "notifOn", "autoRead", "compact", "smallText",
+    ]) {
       expect(restored[key]).toBe(base[key]);
     }
+  });
+
+  it("keeps device-specific settings local, including matching records in the sidecar", () => {
+    const state = {
+      notifOn: true,
+      autoRead: false,
+      compact: true,
+      smallText: false,
+      __syncRecords: [
+        row("settings", "notifOn", { value: false }),
+        row("settings", "futureSetting", { value: "keep" }),
+      ],
+    };
+    const records = toRecords(state);
+    const restored = fromRecords([
+      ...records,
+      row("settings", "notifOn", { value: false }),
+      row("settings", "autoRead", { value: true }),
+      row("settings", "compact", { value: false }),
+      row("settings", "smallText", { value: true }),
+    ], state);
+
+    const settingIds = records.filter((record) => record.collection === "settings").map((record) => record.id);
+    for (const key of ["notifOn", "autoRead", "compact", "smallText"]) {
+      expect(settingIds).not.toContain(key);
+    }
+    expect(restored).toMatchObject({
+      notifOn: true,
+      autoRead: false,
+      compact: true,
+      smallText: false,
+    });
+    expect(restored[SYNC_EXTENSION_KEY]).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ collection: "settings", id: "notifOn" }),
+      ]),
+    );
+    expect(restored[SYNC_EXTENSION_KEY]).toContainEqual(
+      expect.objectContaining({ collection: "settings", id: "futureSetting" }),
+    );
+  });
+
+  it("strips task and ledger image fields from records and restores local image fields by ID", () => {
+    const localState = {
+      extras: [{
+        id: "task-image",
+        title: "Local title",
+        receiptId: "task-receipt",
+        rcpt: "legacy-receipt",
+        img: "legacy-scan",
+        updatedAt: 12,
+        deleted: false,
+      }],
+      backlog: [],
+      ledger: [{
+        id: "ledger-image",
+        amt: 20,
+        receiptId: "ledger-receipt",
+        rcpt: "ledger-legacy",
+        img: "ledger-scan",
+        updatedAt: 13,
+        deleted: false,
+      }],
+    };
+    const records = toRecords(localState);
+
+    expect(records.filter((record) => record.collection === "tasks" || record.collection === "ledger")
+      .some((record) => ["receiptId", "rcpt", "img"].some((field) => field in record))).toBe(false);
+
+    const remoteRecords = records.map((record) => record.collection === "tasks"
+      ? { ...record, title: "Remote title" }
+      : record);
+    const restored = fromRecords(remoteRecords, localState);
+
+    expect(restored.extras[0]).toMatchObject({
+      id: "task-image",
+      title: "Remote title",
+      receiptId: "task-receipt",
+      rcpt: "legacy-receipt",
+      img: "legacy-scan",
+    });
+    expect(restored.ledger[0]).toMatchObject({
+      id: "ledger-image",
+      receiptId: "ledger-receipt",
+      rcpt: "ledger-legacy",
+      img: "ledger-scan",
+    });
   });
 
   it("drops done, skipped, and touched records that have no active task", () => {

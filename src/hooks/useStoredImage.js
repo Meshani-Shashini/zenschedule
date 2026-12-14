@@ -7,10 +7,15 @@ export const useStoredImage = (receiptId, inlineFallback) => {
   useEffect(() => {
     if (!receiptId) return;
     let active = true;
-    getImage(receiptId).then((dataUrl) => {
+    const loadImage = () => getImage(receiptId).then((dataUrl) => {
       if (active) setStored({ receiptId, dataUrl });
     });
-    return () => { active = false; };
+    window.addEventListener("zs-image-key-change", loadImage);
+    loadImage();
+    return () => {
+      active = false;
+      window.removeEventListener("zs-image-key-change", loadImage);
+    };
   }, [receiptId]);
 
   if (!receiptId) return inlineFallback || null;

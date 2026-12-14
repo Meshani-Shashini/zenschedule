@@ -6,10 +6,15 @@ import { ListRow } from "../components/ListRow";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { Toggle } from "../components/Toggle";
 import { PinPad } from "../components/PinPad";
+import { VAULT_AUTO_LOCK_OPTIONS } from "../lib/vaultAutoLock";
 
 export const SettingsView = ({ data, actions, lockedContent }) => {
   const restoreInput = useRef(null);
   const [pwaDetailsOpen, setPwaDetailsOpen] = useState(false);
+  const [vaultPassphrase, setVaultPassphrase] = useState("");
+  const [vaultConfirmed, setVaultConfirmed] = useState(false);
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [vaultError, setVaultError] = useState("");
 
   if (lockedContent) return lockedContent;
 
@@ -19,6 +24,7 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
     REM_DEF,
     REM_OPTS,
     autoRead,
+    autoLockMinutes,
     baseCur,
     bioAvail,
     bioOn,
@@ -44,6 +50,7 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
     setup,
     smallText,
     triggerStatus,
+    vaultActive,
     workHrs,
   } = data;
   const {
@@ -51,12 +58,14 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
     chooseMode,
     clearAll,
     enableNotif,
+    enableDeviceEncryption,
     p2,
     padPress,
     removePin,
     resetPad,
     restoreJson,
     setAutoRead,
+    setAutoLockMinutes,
     setBaseCur,
     setEmgO,
     setHideDetailsOnLockScreen,
@@ -98,6 +107,20 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
     { value: "pin", label: "PIN code", icon: KeyRound },
     { value: "bio", label: "Biometrics", icon: Fingerprint },
   ];
+  const enableDeviceEncryptionAction = async () => {
+    if (!vaultPassphrase || !vaultConfirmed || vaultBusy) return;
+    setVaultBusy(true);
+    setVaultError("");
+    try {
+      await enableDeviceEncryption(vaultPassphrase);
+      setVaultPassphrase("");
+      setVaultConfirmed(false);
+    } catch (error) {
+      setVaultError(error.message || "Device encryption could not be enabled.");
+    } finally {
+      setVaultBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-3">
@@ -274,11 +297,79 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
               <Toggle checked={repLock} onChange={setRepLock} label="Require PIN to open Reports" />
             </>
           )}
+          <label className="flex items-center justify-between gap-3 text-sm">
+            <span>Lock encrypted data after app is hidden</span>
+            <select
+              aria-label="Vault auto-lock time"
+              value={autoLockMinutes}
+              onChange={(event) => setAutoLockMinutes(event.target.value)}
+              className="rounded-lg px-2 outline-none"
+              style={selectStyle}
+            >
+              {VAULT_AUTO_LOCK_OPTIONS.map((minutes) => (
+                <option key={minutes} value={minutes}>{minutes} min</option>
+              ))}
+            </select>
+          </label>
+          <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
+            Applies to encrypted data on this device. The default is 5 minutes.
+          </p>
         </div>
       </Accordion>
 
       <Accordion title="Data">
         <div className="space-y-2 p-2">
+          <div className="space-y-3 rounded-xl p-3" style={{ background: "var(--card)" }}>
+            <p className="font-semibold" style={{ color: "var(--t1)", fontSize: "var(--fs-sm)" }}>
+              Encrypt data on this device
+            </p>
+            <p role="note" style={{ color: "var(--am)", fontSize: "var(--fs-xs)" }}>
+              A forgotten passphrase cannot be recovered; only your backup file can restore data.
+            </p>
+            {vaultActive ? (
+              <p role="status" style={{ color: "var(--em)", fontSize: "var(--fs-xs)" }}>
+                This device&apos;s saved data is encrypted. The vault passphrase is separate from your app PIN.
+              </p>
+            ) : (
+              <>
+                <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
+                  Your vault passphrase is separate from your app PIN.
+                </p>
+                <label className="block space-y-1">
+                  <span className="text-xs" style={{ color: "var(--t2)" }}>Vault passphrase</span>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    value={vaultPassphrase}
+                    onChange={(event) => setVaultPassphrase(event.target.value)}
+                    className="w-full rounded-xl px-3 py-2.5 text-sm outline-none"
+                    style={{ background: "var(--deep)", color: "var(--t1)" }}
+                  />
+                </label>
+                <label className="flex items-start gap-2 text-xs" style={{ color: "var(--t2)" }}>
+                  <input
+                    type="checkbox"
+                    required
+                    checked={vaultConfirmed}
+                    onChange={(event) => setVaultConfirmed(event.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>I understand that a forgotten vault passphrase cannot be recovered.</span>
+                </label>
+                {vaultError && <p role="alert" style={{ color: "var(--red)", fontSize: "var(--fs-xs)" }}>{vaultError}</p>}
+                <Button
+                  variant="danger"
+                  size="sm"
+                  className="w-full [&>.zs-button__surface]:w-full"
+                  disabled={!vaultPassphrase || !vaultConfirmed || vaultBusy}
+                  onClick={enableDeviceEncryptionAction}
+                >
+                  {vaultBusy ? "Downloading backup and encrypting…" : "Encrypt data on this device"}
+                </Button>
+              </>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="secondary" size="sm" icon={Download} className="flex-1 min-w-0 [&>.zs-button__surface]:w-full" onClick={backupJson}>
               Backup

@@ -1,16 +1,17 @@
 import { addDays } from "./dates";
+import { getDeviceId } from "./deviceIds";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 export const CATEGORY_CODES = { PT: "Personal", PS: "Personal", OT: "Official", OM: "Official", HC: "Health", FN: "Fitness", HM: "Home", FI: "Finance", MT: "Maintenance", EN: "Entertainment" };
 
 export const nextId = (code, items = []) => {
   const prefix = code === "BK" ? "BK" : code;
-  const pattern = new RegExp(`^${prefix}(\\d+)$`);
+  const pattern = new RegExp(`^${prefix}(\\d+)(?:-[a-z0-9]{4})?$`);
   const max = items.reduce((largest, item) => {
     const match = item && typeof item.id === "string" ? item.id.match(pattern) : null;
     return match ? Math.max(largest, Number(match[1])) : largest;
   }, 0);
-  return prefix + String(max + 1).padStart(3, "0");
+  return prefix + String(max + 1).padStart(3, "0") + "-" + getDeviceId();
 };
 
 export const parseDMMMY = (value) => {

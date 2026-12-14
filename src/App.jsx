@@ -7,6 +7,7 @@ import { SettingsView as SettingsViewComponent } from "./views/SettingsView";
 import { fmt, maskDate, p2, parseTimeS, say12 } from "./lib/time";
 import { addDays, addMon, isoOf, parseDateS, streakOf } from "./lib/dates";
 import { nextId, parse, parseNotifArgs } from "./lib/parse";
+import { createDeviceScopedId } from "./lib/deviceIds";
 import { byPriority } from "./lib/priority";
 import { baseAmt } from "./lib/finance";
 import { LAST_ACTIVE_KEY, LS_KEY, MISSED_PENDING_KEY, STORAGE_SCHEMA_VERSION, lsGet, migrate } from "./lib/storage";
@@ -15,6 +16,8 @@ import { medicationRefillNeeded, migrateMedications } from "./lib/medications";
 import { removeTaskTargets, taskSeriesTargets } from "./lib/taskDelete";
 import { taskStatus, taskStatusCounts } from "./lib/taskStatus";
 import { missedRemindersBetween, showReminderNotification, syncNotificationTriggers } from "./lib/reminders";
+import { isNative, syncNativeReminders, toNativeEvents } from "./lib/nativeReminders";
+import { reminderNotificationContent } from "./lib/reminderContent";
 import { clearImages, deleteImage, getImage, putImage } from "./lib/imageStore";
 import { migrateImages } from "./lib/imageMigration";
 import { collectBackup } from "./lib/backupData";
@@ -49,6 +52,7 @@ import { usePdfExport } from "./hooks/usePdfExport";
 import { useDriveSync } from "./hooks/useDriveSync";
 import { useTaskForm } from "./hooks/useTaskForm";
 import { Card } from "./components/Card";
+import { useVault } from "./components/VaultProvider";
 import { Badge } from "./components/Badge";
 import { Button } from "./components/Button";
 import { Chip } from "./components/Chip";
@@ -253,15 +257,17 @@ const makeMigrationDefaults = (today, existing = false) => ({
   ledger: [], budget: 0, creditOpen: 0, mCredit: false,
   habits: [{ id: "h1", name: "Drink water", log: [] }, { id: "h2", name: "Workout", log: [] }, { id: "h3", name: "Read", log: [] }],
   goals: [{ id: "g1", name: "Buy Laptop", target: 150000, saved: 0 }],
-  surplus: 0, notifOn: false, notifLog: [],
+  surplus: 0, notifOn: false, notifLog: [], hideDetailsOnLockScreen: true,
   checks: [{ id: "c1", text: "Milk", list: "Groceries", qty: 1, unit: "pcs", done: false, doneAt: null }, { id: "c2", text: "Eggs", list: "Groceries", qty: 1, unit: "pcs", done: false, doneAt: null }, { id: "c3", text: "Take out the trash", list: "Tasks", done: false }],
   notifs: [], touched: [], skipped: {}, creditPaid: 0, smallText: false, emg: {}, vitals: [], savedAt: 0,
   imagesMigrated: false,
 });
-function App({ savedRaw }) {
+
+function App() {
+const vault = useVault();
 const SAVED = useMemo(
-  () => migrate(savedRaw, makeMigrationDefaults(isoOf(new Date()), !!savedRaw)),
-  [savedRaw],
+  () => migrate(vault.initialData, makeMigrationDefaults(isoOf(new Date()), !!vault.initialData)),
+  [vault.initialData],
 );
 const [clock, setClock] = useState(new Date());
 const todayNow = isoOf(clock);
@@ -314,6 +320,7 @@ const {
   setMissedOpen, setNfDate, setNfTime, setNfTitle, setNfTried, setNotifLog, setNotifO,
   setNotifOn, setNotifs, setPerm, setTestRes, setTriggerStatus, testRes, triggerStatus,
 } = useNotifications(SAVED);
+const [hideDetailsOnLockScreen, setHideDetailsOnLockScreen] = useState(SAVED.hideDetailsOnLockScreen);
 const finance = useFinance(SAVED);
 const {
   budEdit, budget, creditOpen, creditPaid, cpAmt, gAdd, gForm, goals, hName, habits, ledger,
@@ -345,14 +352,14 @@ const {
 useEffect(() => {
 if (first.current) { first.current = false; savedAt.current = SAVED.savedAt || 0; }
 else savedAt.current = Date.now();
-const payload = { version:STORAGE_SCHEMA_VERSION, extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, creditPaid, smallText, emg, vitals, imagesMigrated, savedAt: savedAt.current };
+const payload = { version:STORAGE_SCHEMA_VERSION, extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, hideDetailsOnLockScreen, checks, notifs, touched, creditPaid, smallText, emg, vitals, imagesMigrated, savedAt: savedAt.current };
 snap.current = payload;
 const timer = setTimeout(() => {
-try { localStorage.setItem(LS_KEY, JSON.stringify(payload)); }
-catch (e) { flash("Storage is full. Export a backup or remove receipt/scan images"); }
+vault.writeValue(LS_KEY, payload)
+  .catch((error) => flash("Data could not be saved: " + (error.message || "storage unavailable")));
 }, 500);
 return () => clearTimeout(timer);
-}, [extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, creditPaid, smallText, emg, vitals, imagesMigrated]);
+}, [extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, hideDetailsOnLockScreen, checks, notifs, touched, creditPaid, smallText, emg, vitals, imagesMigrated, vault.writeValue]);
 useEffect(() => {
   if (SAVED.imagesMigrated || imageMigrationStarted.current) return undefined;
   imageMigrationStarted.current = true;
@@ -408,7 +415,7 @@ setMedications(migrateMedications(d.medications, []));
 setFreq(d.freq); setShift(d.shift); setConsultState(d.consultState); setOff(d.off); setCompact(d.compact);
 setSnz(d.snz); setDis(d.dis); setRemDef(d.remDef); setBaseCur(d.baseCur); setAutoRead(d.autoRead);
 setRestS(d.restS); setRestE(d.restE); setLedger(d.ledger); setBudget(d.budget); setCreditOpen(d.creditOpen); setMCredit(d.mCredit); setSkipped(d.skipped || {});
-setHabits(d.habits); setGoals(d.goals); setSurplus(d.surplus); setNotifOn(d.notifOn); setNotifLog(d.notifLog); setChecks(d.checks);
+setHabits(d.habits); setGoals(d.goals); setSurplus(d.surplus); setNotifOn(d.notifOn); setNotifLog(d.notifLog); setHideDetailsOnLockScreen(d.hideDetailsOnLockScreen); setChecks(d.checks);
 setNotifs(d.notifs); setTouched(d.touched); setCreditPaid(d.creditPaid); setSmallText(d.smallText); setEmg(d.emg); setVitals(d.vitals);
 return d;
 };
@@ -523,7 +530,7 @@ const {
 const mPastWarning = mSched && !mAlreadyDid && isPastSchedule(mDate, mTime);
 const endEff = mTime + durEff;
 const validateNotif = (title, dateIso, minutes) => { if (!String(title).trim()) return "Title is required"; if (String(title).trim().length > 40) return "Title is too long (max 40 characters)"; if (!dateIso) return "Date must be in DD/MM/YYYY format"; if (minutes == null) return "Time must be in 24-hour HH:mm format (e.g. 14:30)"; if (new Date(dateIso + "T00:00:00").getTime() + minutes * 60000 <= Date.now()) return "That date and time is in the past"; return ""; };
-const saveNotif = (title, dateIso, minutes) => { const err = validateNotif(title, dateIso, minutes); if (err) return err; setNotifs((n) => [...n, { id: "N" + Date.now().toString(36), title: String(title).trim(), date: dateIso, t: minutes }]); return ""; };
+const saveNotif = (title, dateIso, minutes) => { const err = validateNotif(title, dateIso, minutes); if (err) return err; setNotifs((n) => [...n, { id: createDeviceScopedId("N"), title: String(title).trim(), date: dateIso, t: minutes }]); return ""; };
 const sysNotify = (title, body) => { const o = { body, icon: "icon-192.png", tag: "zs-" + Date.now() }; const reg = navigator.serviceWorker && navigator.serviceWorker.getRegistration ? navigator.serviceWorker.getRegistration() : Promise.resolve(null); return reg.then((r) => showReminderNotification(r, title, o, window.Notification)); };
 const testNotif = async () => { let msg, ok = false; if (!("Notification" in window)) msg = "This browser doesn't support notifications."; else { let p = Notification.permission; if (p === "default") { p = await Notification.requestPermission(); setPerm(p); } if (p !== "granted") msg = "Notifications are blocked. Allow them in your browser's site settings, then test again."; else { try { await sysNotify("ZenSchedule test", "If you can see this, notifications are working \u2713"); ok = true; msg = "Test notification sent at " + fmt(nowMin) + ". If nothing appeared, check Do Not Disturb and your device's notification settings."; } catch (e) { msg = "Couldn't show the notification: " + (e && e.message ? e.message : "unknown error"); } } } setTestRes({ ok, msg }); flash(ok ? "Test notification sent" : "Test failed"); return { ok, msg }; };
 const parseCmd = (line) => { const [c, ...r] = line.trim().split(/\s+/); return { cmd: (c || "").toLowerCase(), body: r.join(" ") }; };
@@ -587,7 +594,7 @@ const addTx = () => {
  if (txf.shopping) {
    if (!txf.name.trim() || !isValidShoppingQty(txf.qty)) return false;
    setLedger((rows) => [...rows, {
-     id: "S" + Date.now(),
+     id: createDeviceScopedId("S"),
      kind: "shopping",
      name: txf.name.trim(),
      qty: Number(txf.qty),
@@ -602,7 +609,7 @@ const addTx = () => {
    return true;
  }
  if (!txf.name.trim() || !(+txf.amt > 0)) { flash("Enter a name and an amount"); return false; }
- setLedger((l) => [...l, { id: "L" + Date.now(), name: txf.name.trim(), amt: +txf.amt, inc: txf.inc, credit: !txf.inc && txf.credit, date: todayNow }]);
+ setLedger((l) => [...l, { id: createDeviceScopedId("L"), name: txf.name.trim(), amt: +txf.amt, inc: txf.inc, credit: !txf.inc && txf.credit, date: todayNow }]);
  setTxf({ name: "", amt: "", inc: false, credit: false, shopping: false, qty: "1", unit: txf.unit });
  flash("Added to Finance overview");
  return true;
@@ -663,12 +670,12 @@ const openDeleteChoice = (item) => {
 const addCheck = (item) => {
  if (chkList === "Groceries") {
    if (!item?.text?.trim() || !(item.qty > 0)) return false;
-   setChecks((current) => [...current, { id: "c" + Date.now(), text: item.text.trim().slice(0, 40), list: chkList, qty: item.qty, unit: item.unit, done: false, doneAt: null }]);
+   setChecks((current) => [...current, { id: createDeviceScopedId("c"), text: item.text.trim().slice(0, 40), list: chkList, qty: item.qty, unit: item.unit, done: false, doneAt: null }]);
    setChkIn("");
    return true;
  }
  if (!chkIn.trim()) return false;
- setChecks((c) => [...c, { id: "c" + Date.now(), text: chkIn.trim().slice(0, 40), list: chkList, done: false }]);
+ setChecks((c) => [...c, { id: createDeviceScopedId("c"), text: chkIn.trim().slice(0, 40), list: chkList, done: false }]);
  setChkIn("");
  return true;
 };
@@ -708,7 +715,7 @@ const restoreJson = (e) => {
     const o = JSON.parse(tx);
     if (!o || typeof o !== "object") throw 0;
     const d = await applyData(o);
-    localStorage.setItem(LS_KEY, JSON.stringify(d));
+    await vault.writeValue(LS_KEY, d);
     flash("Backup restored");
   }).catch((error) => flash(error.message && error.message.startsWith("Could not restore backup images") ? error.message : "That isn't a valid ZenSchedule backup"));
 };
@@ -722,8 +729,8 @@ const clearAll = () => {
   });
 };
 const toggleHabit = (id) => setHabits((hs) => hs.map((h) => (h.id === id ? { ...h, log: h.log.includes(todayNow) ? h.log.filter((d) => d !== todayNow) : [...h.log, todayNow] } : h)));
-const addHabit = () => { if (!hName.trim()) return; setHabits((h) => [...h, { id: "h" + Date.now(), name: hName.trim().slice(0, 30), log: [] }]); setHName(""); };
-const addGoal = () => { if (!gForm.name.trim() || !(+gForm.target > 0)) { flash("Enter a goal name and target amount"); return; } const target = +gForm.target, take = Math.min(surplus, target); setGoals((g) => [...g, { id: "g" + Date.now(), name: gForm.name.trim().slice(0, 30), target, saved: take }]); if (take > 0) { setSurplus((x) => x - take); flash(fm(take) + " allocated from Unallocated Surplus"); } setGForm({ name: "", target: "" }); };
+const addHabit = () => { if (!hName.trim()) return; setHabits((h) => [...h, { id: createDeviceScopedId("h"), name: hName.trim().slice(0, 30), log: [] }]); setHName(""); };
+const addGoal = () => { if (!gForm.name.trim() || !(+gForm.target > 0)) { flash("Enter a goal name and target amount"); return; } const target = +gForm.target, take = Math.min(surplus, target); setGoals((g) => [...g, { id: createDeviceScopedId("g"), name: gForm.name.trim().slice(0, 30), target, saved: take }]); if (take > 0) { setSurplus((x) => x - take); flash(fm(take) + " allocated from Unallocated Surplus"); } setGForm({ name: "", target: "" }); };
 const allocGoal = (id) => { const v = +gAdd[id]; if (!(v > 0)) { flash("Enter an amount to save"); return; } const i0 = goals.findIndex((g) => g.id === id), order = [...goals.slice(i0), ...goals.slice(0, i0)], add = {}; let left = v; for (const g of order) { if (left <= 0) break; const put = Math.min(Math.max(0, g.target - g.saved), left); if (put > 0) { add[g.id] = put; left -= put; } } setGoals((gs) => gs.map((g) => (add[g.id] ? { ...g, saved: Math.min(g.target, g.saved + add[g.id]) } : g))); if (left > 0.005) setSurplus((x) => x + left); setGAdd((a) => ({ ...a, [id]: "" })); const moved = order.filter((g) => add[g.id] && g.id !== id).map((g) => g.name); flash(left > 0.005 ? "All goals are full. " + fm(left) + " added to Unallocated Surplus" : moved.length ? "Overflow moved to: " + moved.join(", ") : "Savings added"); };
 const compressImg = (file) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, 800 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL("image/jpeg", 0.6)); }; im.onerror = () => res(""); im.src = fr.result; }; fr.onerror = () => res(""); fr.readAsDataURL(file); });
 const discardDraftReceipt = () => { if (mRcId) deleteImage(mRcId); setMRc(""); setMRcId(""); };
@@ -834,18 +841,21 @@ useEffect(() => {
         id: "missed-" + event.key, key: event.key, d: event.date, title: event.title,
         kind: event.kind, at: fmt(event.minutes), missed: true,
       }));
-      try {
-        const saved = JSON.parse(localStorage.getItem(LS_KEY) || "{}");
-        const entries = Array.isArray(saved.notifLog) ? saved.notifLog : [];
-        const known = new Set(entries.map((entry) => entry.key).filter(Boolean));
-        localStorage.setItem(MISSED_PENDING_KEY, JSON.stringify(pageMissedReminders));
-        localStorage.setItem(LS_KEY, JSON.stringify({
-          ...saved,
-          notifLog: [...entries, ...missedRows.filter((entry) => !known.has(entry.key))].slice(-100),
-        }));
-      } catch (error) {
-        flash("Missed reminders could not be saved: " + (error.message || "storage unavailable"));
-      }
+      const persistMissedReminders = async () => {
+        try {
+          const saved = await vault.readValue(LS_KEY, {});
+          const entries = Array.isArray(saved.notifLog) ? saved.notifLog : [];
+          const known = new Set(entries.map((entry) => entry.key).filter(Boolean));
+          localStorage.setItem(MISSED_PENDING_KEY, JSON.stringify(pageMissedReminders));
+          await vault.writeValue(LS_KEY, {
+            ...saved,
+            notifLog: [...entries, ...missedRows.filter((entry) => !known.has(entry.key))].slice(-100),
+          });
+        } catch (error) {
+          flash("Missed reminders could not be saved: " + (error.message || "storage unavailable"));
+        }
+      };
+      persistMissedReminders();
     }
     saveLastActive(through);
   }
@@ -861,7 +871,7 @@ useEffect(() => {
     }));
     return [...entries, ...newEntries].slice(-100);
   });
-}, [buildReminderEvents, notifLog]);
+}, [buildReminderEvents, notifLog, vault.readValue, vault.writeValue]);
 useEffect(() => {
   const markActive = () => {
     if (document.hidden) return;
@@ -879,7 +889,24 @@ useEffect(() => {
 }, []);
 useEffect(() => {
   let cancelled = false;
+  const native = isNative();
   const syncTriggers = async () => {
+    if (native) {
+      try {
+        const now = Date.now();
+        const events = toNativeEvents(
+          buildReminderEvents(now, now + 7 * 24 * 60 * 60 * 1000),
+          hideDetailsOnLockScreen,
+        );
+        const synced = await syncNativeReminders(events);
+        if (!cancelled) {
+          setTriggerStatus(synced ? "Native reminders scheduled." : "Enable native notifications to schedule reminders.");
+        }
+      } catch (error) {
+        if (!cancelled) setTriggerStatus(`Native reminder scheduling failed: ${error.message || "unknown error"}.`);
+      }
+      return;
+    }
     if (!("serviceWorker" in navigator)) {
       setTriggerStatus("Service workers are unavailable in this browser.");
       return;
@@ -912,22 +939,46 @@ useEffect(() => {
         buildReminderEvents(now, now + 30 * 24 * 60 * 60 * 1000),
         window.TimestampTrigger,
         now,
+        hideDetailsOnLockScreen,
       );
       if (!cancelled) setTriggerStatus(`${result.scheduled} reminder triggers queued by this browser.`);
     } catch (error) {
       if (!cancelled) setTriggerStatus(`Trigger scheduling failed: ${error.message || "unknown error"}. In-app and next-open reminders remain available.`);
     }
   };
+  const onVisibilityChange = () => {
+    if (!document.hidden) syncTriggers();
+  };
   syncTriggers();
-  navigator.serviceWorker?.addEventListener("controllerchange", syncTriggers);
+  if (native) document.addEventListener("visibilitychange", onVisibilityChange);
+  else navigator.serviceWorker?.addEventListener("controllerchange", syncTriggers);
   return () => {
     cancelled = true;
-    navigator.serviceWorker?.removeEventListener("controllerchange", syncTriggers);
+    if (native) document.removeEventListener("visibilitychange", onVisibilityChange);
+    else navigator.serviceWorker?.removeEventListener("controllerchange", syncTriggers);
   };
-}, [buildReminderEvents, notifOn, perm]);
+}, [buildReminderEvents, hideDetailsOnLockScreen, notifOn, perm]);
 useEffect(() => { if (alarm && autoRead) speak(readText(alarm)); }, [alarm && alarm.key, autoRead]);
-useEffect(() => { if (!notifOn || !alarm || notifSeen.current[alarm.key] || !document.hidden || !("Notification" in window) || Notification.permission !== "granted") return; notifSeen.current[alarm.key] = 1; const o = { body: readText(alarm), tag: "zs-trigger:" + alarm.key, icon: "icon-192.png", requireInteraction: true, data: { when: Date.now() + (alarm.mins - alarm.lead) * 60000 } }; const show = async () => { try { const registration = navigator.serviceWorker && navigator.serviceWorker.getRegistration ? await navigator.serviceWorker.getRegistration() : null; await showReminderNotification(registration, "ZenSchedule \u00b7 " + alarm.kind, o, window.Notification); } catch (error) { flash("Couldn't show the reminder notification: " + (error.message || "unknown error")); } }; show(); }, [alarm && alarm.key, clock.getMinutes()]);
-useEffect(() => { if (!alarm || logSeen.current[alarm.key]) return; logSeen.current[alarm.key] = 1; setNotifLog((l) => [...l, { id: Date.now(), key: alarm.key, d: todayNow, title: alarm.title, kind: alarm.kind, at: fmt(alarm.at) }].slice(-100)); }, [alarm && alarm.key]);
+useEffect(() => {
+  if (!notifOn || !alarm || notifSeen.current[alarm.key] || !document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
+  notifSeen.current[alarm.key] = 1;
+  const content = reminderNotificationContent({
+    kind: alarm.kind,
+    title: "ZenSchedule \u00b7 " + alarm.kind,
+    body: readText(alarm),
+  }, hideDetailsOnLockScreen);
+  const o = { body: content.body, tag: "zs-trigger:" + alarm.key, icon: "icon-192.png", requireInteraction: true, data: { when: Date.now() + (alarm.mins - alarm.lead) * 60000 } };
+  const show = async () => {
+    try {
+      const registration = navigator.serviceWorker && navigator.serviceWorker.getRegistration ? await navigator.serviceWorker.getRegistration() : null;
+      await showReminderNotification(registration, content.title, o, window.Notification);
+    } catch (error) {
+      flash("Couldn't show the reminder notification: " + (error.message || "unknown error"));
+    }
+  };
+  show();
+}, [alarm && alarm.key, clock.getMinutes(), hideDetailsOnLockScreen, notifOn]);
+useEffect(() => { if (!alarm || logSeen.current[alarm.key]) return; logSeen.current[alarm.key] = 1; setNotifLog((l) => [...l, { id: createDeviceScopedId(), key: alarm.key, d: todayNow, title: alarm.title, kind: alarm.kind, at: fmt(alarm.at) }].slice(-100)); }, [alarm && alarm.key]);
 const { exportCsv, exportPdf } = usePdfExport({
   tasks, backlog, done, skipped, todayNow, nowMin, fmt, baseCur, isPaid, fRows,
   totInc, totExp, monthKey, net, budget, doses, DAYS, freq, taken, consultState,
@@ -1107,8 +1158,8 @@ const repCats = ["All", ...new Set(tasks.map((t) => t.cat))], repRows = tasks.fi
 const ReportsView = <ReportsViewComponent data={{ C, PRI_COL, adh, baseCur, done, fmt, fm, isoToFmt, monthCounts, monthKey, net, nowMin, repCats, repF, repRows, skipped, taskStatus, todayNow, totExp, totInc }} actions={{ setRepF, openHistory: () => setHistO(true), openVitals: () => setVitO(true), shareToday, exportCsv, exportPdf }} lockedContent={!hasReportAccess ? unlockPanel("reports") : null} />;
 const SettingsView = (
   <SettingsViewComponent
-    data={{ C, CURS, DEFAULT_WH, REM_DEF, REM_OPTS, autoRead, baseCur, bioAvail, bioOn, effSpan, effWH, fmt, hm, isOverridden, lockRemain, notifOn, padBusy, padErr, padShake, padVal, pin, remDef, repLock, restE, restS, secLen, setLock, setup, smallText, triggerStatus, workHrs }}
-    actions={{ backupJson, chooseMode, clearAll, enableNotif, p2, padPress, removePin, resetPad, restoreJson, setAutoRead, setBaseCur, setEmgO, setIsOverridden, setMCur, setNotifO, setPadVal, setRemDef, setRepLock, setRestE, setRestS, setSetLock, setSetup, setSmallText, setWorkHrs, setWhPart, setupDone }}
+    data={{ C, CURS, DEFAULT_WH, REM_DEF, REM_OPTS, autoRead, baseCur, bioAvail, bioOn, effSpan, effWH, fmt, hideDetailsOnLockScreen, hm, isOverridden, lockRemain, notifOn, padBusy, padErr, padShake, padVal, pin, remDef, repLock, restE, restS, secLen, setLock, setup, smallText, triggerStatus, workHrs }}
+    actions={{ backupJson, chooseMode, clearAll, enableNotif, p2, padPress, removePin, resetPad, restoreJson, setAutoRead, setBaseCur, setEmgO, setHideDetailsOnLockScreen, setIsOverridden, setMCur, setNotifO, setPadVal, setRemDef, setRepLock, setRestE, setRestS, setSetLock, setSetup, setSmallText, setWorkHrs, setWhPart, setupDone }}
     lockedContent={!hasSettingsAccess ? unlockPanel("settings") : null}
   />
 );

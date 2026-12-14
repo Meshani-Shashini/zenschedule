@@ -25,6 +25,7 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
     effSpan,
     effWH,
     fmt,
+    hideDetailsOnLockScreen,
     hm,
     isOverridden,
     lockRemain,
@@ -58,6 +59,7 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
     setAutoRead,
     setBaseCur,
     setEmgO,
+    setHideDetailsOnLockScreen,
     setIsOverridden,
     setMCur,
     setPadVal,
@@ -235,6 +237,7 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
             </Button>
           </div>
           <p className="text-xs" role="status" style={{ color: "var(--t2)" }}>{triggerStatus}</p>
+          <Toggle checked={hideDetailsOnLockScreen} onChange={setHideDetailsOnLockScreen} label="Hide details on lock screen" />
           <Toggle checked={autoRead} onChange={setAutoRead} label="Read reminders aloud" />
         </div>
       </Accordion>

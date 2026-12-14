@@ -6,6 +6,8 @@ import {
   isValidQty,
   isValidShoppingQty,
   ledgerTotals,
+  migrateShoppingItems,
+  migrateShoppingLedger,
   removeLinkedExpense,
   sortShoppingItems,
 } from "./shopping";
@@ -51,23 +53,44 @@ describe("shopping helpers", () => {
   });
 
   it("adds safe defaults to old grocery entries without changing tasks", () => {
-    const migrated = migrate({ checks: [
+    const migrated = migrate({ savedAt: 100, checks: [
       { id: "g1", text: "Milk", list: "Groceries", done: false },
       { id: "t1", text: "Task", list: "Tasks", done: false },
-    ] }, { checks: [] });
+    ] }, { checks: [], savedAt: 0 });
 
     expect(migrated.checks[0]).toMatchObject({ qty: 1, unit: "pcs", done: false, doneAt: null });
-    expect(migrated.checks[1]).toEqual({ id: "t1", text: "Task", list: "Tasks", done: false });
+    expect(migrated.checks[1]).toEqual({
+      id: "t1",
+      text: "Task",
+      list: "Tasks",
+      done: false,
+      updatedAt: 100,
+      deleted: false,
+    });
+  });
+
+  it("preserves sync metadata through shopping item and ledger migrations", () => {
+    const check = { id: "c1", list: "Groceries", updatedAt: 123, deleted: true };
+    const ledgerRow = { id: "s1", kind: "shopping", updatedAt: 456, deleted: true };
+
+    expect(migrateShoppingItems([check])[0]).toMatchObject({
+      updatedAt: 123,
+      deleted: true,
+    });
+    expect(migrateShoppingLedger([ledgerRow])[0]).toMatchObject({
+      updatedAt: 456,
+      deleted: true,
+    });
   });
 
   it("migrates only shopping ledger rows and leaves existing money rows unchanged", () => {
     const oldExpense = { id: "L1", name: "Bus", amt: 50, inc: false, credit: false, date: "2026-12-07" };
-    const migrated = migrate({ ledger: [
+    const migrated = migrate({ savedAt: 100, ledger: [
       oldExpense,
       { id: "S1", kind: "shopping", name: "Rice", date: "2026-12-07" },
-    ] }, { ledger: [] });
+    ] }, { ledger: [], savedAt: 0 });
 
-    expect(migrated.ledger[0]).toEqual(oldExpense);
+    expect(migrated.ledger[0]).toEqual({ ...oldExpense, updatedAt: 100, deleted: false });
     expect(migrated.ledger[1]).toMatchObject({
       qty: 1,
       unit: "pcs",

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   medicationDaysRemaining,
   medicationRefillNeeded,
@@ -16,6 +16,16 @@ const medicine = (overrides = {}) => ({
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+beforeEach(() => {
+  vi.stubGlobal("localStorage", {
+    getItem: (key) => key === "zs_device_id" ? "a3f0" : null,
+    setItem: () => {},
+  });
+  vi.spyOn(Math, "random").mockReturnValue(0);
 });
 
 describe("normalizeMedication", () => {
@@ -43,8 +53,8 @@ describe("normalizeMedication", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(0));
 
-    expect(normalizeMedication({ name: "Medicine" })).toEqual({
-      id: "med-0",
+    expect(normalizeMedication({ name: "Medicine" })).toMatchObject({
+      id: expect.stringMatching(/^med-[a-z0-9]+a3f000$/),
       name: "Medicine",
       dose: "",
       meal: "Breakfast",
@@ -53,6 +63,25 @@ describe("normalizeMedication", () => {
       total: 0,
       day: 0,
       fasting: false,
+    });
+  });
+
+  it("preserves valid sync metadata when normalizing and migrating medications", () => {
+    const tombstone = {
+      id: "med-deleted",
+      name: "Medicine",
+      updatedAt: 123,
+      deleted: true,
+    };
+
+    expect(normalizeMedication(tombstone)).toMatchObject({
+      id: "med-deleted",
+      updatedAt: 123,
+      deleted: true,
+    });
+    expect(migrateMedications([tombstone])[0]).toMatchObject({
+      updatedAt: 123,
+      deleted: true,
     });
   });
 
@@ -72,8 +101,8 @@ describe("normalizeMedication", () => {
       total: "invalid",
       day: -2,
       fasting: "false",
-    })).toEqual({
-      id: "med-0",
+    })).toMatchObject({
+      id: expect.stringMatching(/^med-[a-z0-9]+a3f000$/),
       name: "Medicine",
       dose: "",
       meal: "Breakfast",
@@ -135,12 +164,11 @@ describe("migrateMedications", () => {
     expect(migrateMedications([null, { name: "" }], fallback)).toEqual([]);
   });
 
-  it("deduplicates separate entries that receive the same generated ID", () => {
+  it("keeps separate entries with device-scoped generated IDs", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(0));
 
-    // NOTE: possible bug — multiple valid medicines without IDs can receive the same millisecond-based ID.
-    expect(migrateMedications([{ name: "First" }, { name: "Second" }])).toHaveLength(1);
+    expect(migrateMedications([{ name: "First" }, { name: "Second" }])).toHaveLength(2);
   });
 });
 

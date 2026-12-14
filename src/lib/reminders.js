@@ -1,3 +1,5 @@
+import { reminderNotificationContent } from "./reminderContent";
+
 const TRIGGER_TAG = "zs-trigger:";
 
 export const missedRemindersBetween = (events, after, through, seenKeys = new Set()) =>
@@ -20,7 +22,13 @@ export const showReminderNotification = async (registration, title, options, Not
   return new NotificationConstructor(title, options);
 };
 
-export const syncNotificationTriggers = async (registration, events, TimestampTrigger, now = Date.now()) => {
+export const syncNotificationTriggers = async (
+  registration,
+  events,
+  TimestampTrigger,
+  now = Date.now(),
+  hideDetailsOnLockScreen = true,
+) => {
   if (!supportsNotificationTriggers({ TimestampTrigger }, registration)) {
     return { supported: false, scheduled: 0 };
   }
@@ -34,14 +42,29 @@ export const syncNotificationTriggers = async (registration, events, TimestampTr
   for (const notification of existing) {
     const key = notification.tag.slice(TRIGGER_TAG.length);
     const event = desired.get(key);
-    if (event && notification.data?.when === event.when) retained.add(key);
+    const content = event && reminderNotificationContent({
+      kind: event.kind,
+      title: `ZenSchedule · ${event.kind}`,
+      body: event.body,
+    }, hideDetailsOnLockScreen);
+    if (
+      event &&
+      notification.data?.when === event.when &&
+      notification.title === content.title &&
+      notification.body === content.body
+    ) retained.add(key);
     else if (!notification.data?.when || notification.data.when > now) notification.close();
   }
 
   for (const event of upcoming) {
     if (retained.has(event.key)) continue;
-    await registration.showNotification(`ZenSchedule · ${event.kind}`, {
-      body: event.body || "",
+    const content = reminderNotificationContent({
+      kind: event.kind,
+      title: `ZenSchedule · ${event.kind}`,
+      body: event.body,
+    }, hideDetailsOnLockScreen);
+    await registration.showNotification(content.title, {
+      body: content.body,
       icon: "icon-192.png",
       tag: `${TRIGGER_TAG}${event.key}`,
       data: { when: event.when },

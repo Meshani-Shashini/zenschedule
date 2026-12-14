@@ -14,6 +14,7 @@ import { Delete } from "../components/icons";
 import { ArrowDownLeft, ArrowUpRight, Check, CreditCard, ShoppingCart, X } from "lucide-react";
 import { taskStatus } from "../lib/taskStatus";
 import { createLinkedExpense, formatQty, isValidShoppingQty, removeLinkedExpense, SHOPPING_UNITS, sortShoppingItems } from "../lib/shopping";
+import { createDeviceScopedId } from "../lib/deviceIds";
 
 export const AreaControls = ({ data, actions }) => {
   const { C, areaTiles, compact, q, selArea, sortBy } = data;
@@ -148,7 +149,7 @@ export const Areas = ({ data, actions }) => {
       setShoppingPriceError("Enter a price greater than 0, or skip.");
       return;
     }
-    setLedger((rows) => createLinkedExpense(rows, item.id, amount, todayNow, `L${Date.now()}`));
+    setLedger((rows) => createLinkedExpense(rows, item.id, amount, todayNow, createDeviceScopedId("L")));
     setPendingPriceId(null);
     setShoppingPrice("");
     setShoppingPriceError("");

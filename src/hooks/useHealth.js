@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { addDays } from "../lib/dates";
+import { createDeviceScopedId } from "../lib/deviceIds";
 import { medicationRefillNeeded, migrateMedications } from "../lib/medications";
 
 export const useHealth = ({ saved, selectedDate, today, meals, days, flash, startSnack }) => {
@@ -70,7 +71,7 @@ export const useHealth = ({ saved, selectedDate, today, meals, days, flash, star
     const total = Math.max(0, Math.floor(+medForm.total || 0));
     const day = Math.min(total, Math.max(0, Math.floor(+medForm.day || 0)));
     const medicine = {
-      id: medEdit || "med-" + Date.now().toString(36),
+      id: medEdit || createDeviceScopedId("med-"),
       name: medForm.name.trim().slice(0, 60),
       dose: medForm.dose.trim().slice(0, 30),
       meal: medForm.meal,

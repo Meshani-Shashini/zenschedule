@@ -37,7 +37,7 @@ Function signatures below retain the source parameters and defaults. JSX event c
 
 | Source signature | Purpose |
 |---|---|
-| `export const nextId = (code, items = []) =>` | Returns the next three-digit ID using the largest numeric suffix for the prefix. |
+| `export const nextId = (code, items = []) =>` | Returns the next three-digit ID using the largest numeric suffix across legacy and device-suffixed IDs, then appends the persisted four-character device suffix. |
 | `export const parseDMMMY = (value) =>` | Validates and parses `DDMMMYY` or `DDMMMYYYY` into an ISO date. |
 | `export const parse = (text, existing = []) =>` | Parses the app’s long comma-delimited quick command or short command format and assigns an ID. |
 | `const priority = (value) =>` | Capitalizes a parsed priority label inside `parse`. |
@@ -64,7 +64,21 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `export const missedRemindersBetween = (events, after, through, seenKeys = new Set()) =>` | Returns unseen reminder events due after a saved active time and through the current time. |
 | `export const supportsNotificationTriggers = (scope, registration) =>` | Detects the browser's TimestampTrigger and service-worker notification capabilities. |
 | `export const showReminderNotification = async (registration, title, options, NotificationConstructor) =>` | Uses the service-worker notification API when available and falls back to the page Notifications API; throws when neither is available. |
-| `export const syncNotificationTriggers = async (registration, events, TimestampTrigger, now = Date.now()) =>` | Reconciles future service-worker notifications using Notification Triggers when supported. |
+| `export const syncNotificationTriggers = async (registration, events, TimestampTrigger, now = Date.now(), hideDetailsOnLockScreen = true) =>` | Reconciles future service-worker notifications using Notification Triggers when supported and applies lock-screen privacy to Health/medication events. |
+
+### `src/lib/reminderContent.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const reminderNotificationContent = ({ kind, title, body }, hideDetailsOnLockScreen = true) =>` | Selects generic or detailed notification title/body according to reminder kind and the lock-screen privacy setting. |
+
+### `src/lib/nativeReminders.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const isNative = () =>` | Detects a Capacitor native platform. |
+| `export const toNativeEvents = (events, hideDetailsOnLockScreen = true) =>` | Adapts reminder events for native scheduling and applies lock-screen privacy. |
+| `export const syncNativeReminders = async (events, now = Date.now()) =>` | Reconciles native local notifications for the next seven days. |
 
 ### `src/lib/voice.js`
 
@@ -88,6 +102,21 @@ Function signatures below retain the source parameters and defaults. JSX event c
 
 `baseAmount` is an export alias of this same function, not a second implementation.
 
+### `src/lib/shopping.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const SHOPPING_UNITS = [...]` | Defines the supported shopping quantity units. |
+| `export const isValidQty = (qty) =>` | Accepts positive shopping quantities of at least 0.01. |
+| `export const isValidShoppingQty = (qty) =>` | Accepts positive shopping ledger quantities greater than zero. |
+| `export const formatQty = (qty, unit) =>` | Formats a quantity with a supported unit and removes trailing zeros. |
+| `export const sortShoppingItems = (items) =>` | Moves unbought shopping items before bought items, then sorts bought items by purchase time. |
+| `export const ledgerTotals = (rows) =>` | Totals income, expenses, credit use, and net value while excluding shopping rows. |
+| `export const createLinkedExpense = (rows, shoppingId, amount, date, expenseId) =>` | Updates a shopping row with a price and creates a linked expense once. |
+| `export const removeLinkedExpense = (rows, shoppingId) =>` | Removes a shopping row’s linked expense and restores it to an unbought state. |
+| `export const migrateShoppingItems = (items) =>` | Normalizes shopping checklist quantities, units, and bought state. |
+| `export const migrateShoppingLedger = (rows) =>` | Normalizes shopping ledger quantities, units, bought state, and prices. |
+
 ### `src/lib/priority.js`
 
 | Source signature | Purpose |
@@ -98,19 +127,56 @@ Function signatures below retain the source parameters and defaults. JSX event c
 
 | Source signature | Purpose |
 |---|---|
-| `export const b64 = (buffer) =>` | Encodes bytes as Base64. |
+| `export const b64 = (buffer) =>` | Encodes bytes as Base64 using bounded chunks for large buffers. |
 | `export const unb64 = (value) =>` | Decodes Base64 into a byte array. |
 | `export const hashPin = async (code, saltB64) =>` | Derives a 256-bit PBKDF2/SHA-256 PIN hash using the supplied Base64 salt. |
+
+### `src/lib/vault.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const createVault = async (secret) =>` | Creates a random non-extractable AES-GCM data key and PBKDF2-wrapped vault metadata. |
+| `export const openVault = (secret, meta) =>` | Authenticates vault metadata and unwraps the non-extractable data key. |
+| `export const changeSecret = async (oldSecret, newSecret, meta) =>` | Re-wraps the same data key with a new secret and fresh salt/IV. |
+| `export const sealJson = (dek, obj) =>` / `unsealJson(dek, box)` | Encrypts or decrypts JSON using a fresh AES-GCM IV. |
+| `export const sealBytes = (dek, uint8array)` / `unsealBytes(dek, box)` | Encrypts or decrypts binary data using a fresh AES-GCM IV. |
+| `export const isSealed = (obj) =>` | Detects version-one AES-GCM data envelopes. |
 
 ### `src/lib/storage.js`
 
 | Source signature | Purpose |
 |---|---|
-| `export const STORAGE_SCHEMA_VERSION = 4` | Current persisted-data schema version. |
+| `export const STORAGE_SCHEMA_VERSION = 9` | Current persisted-data schema version. |
 | `export const LS_KEY = "zs_data_v1"` | Main ZenSchedule local-storage key. |
+| `export const SEC_KEY = "zs_sec"` | Legacy PIN and security configuration local-storage key. |
+| `export const LAST_ACTIVE_KEY = "zs_last_active"` | Last-active timestamp local-storage key used for missed-reminder detection. |
+| `export const MISSED_PENDING_KEY = "zs_missed_pending"` | Queued missed-reminder local-storage key. |
 | `export const lsGet = (key, fallback) =>` | Reads a local-storage string, returning a fallback if missing or inaccessible. |
 | `export const readJson = (key, fallback = {}) =>` | Parses a local-storage JSON value, returning a fallback when unavailable or invalid. |
-| `export const migrate = (saved, defaults = {}) =>` | Applies typed defaults, normalizes optional image references and migration status, and sets the current `STORAGE_SCHEMA_VERSION` on a saved object. |
+| `export const migrate = (saved, defaults = {}) =>` | Applies typed defaults, adds or repairs `updatedAt` and `deleted` on supported record arrays using valid `savedAt` or one migration timestamp, normalizes receipt references and shopping data, resets unsupported legacy fields, and sets the current `STORAGE_SCHEMA_VERSION` on a saved object. |
+
+### `src/lib/deviceIds.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const getDeviceId = (storage = globalThis.localStorage) =>` | Reads or creates the persisted four-character base-36 device ID in `zs_device_id`; it is not part of saved state or backups. |
+| `export const createDeviceScopedId = (prefix = "", storage = globalThis.localStorage) =>` | Creates a new ID from an optional prefix, a monotonic base-36 timestamp, the device ID, and two random base-36 characters. |
+
+### `src/lib/tombstones.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const activeRecords = (rawItems) =>` | Returns rows that are not marked `deleted: true`. |
+| `export const updateTombstonedRecords = (rawItems, proposedItems, now) =>` | Diffs rows by ID, preserving unchanged metadata, stamping edits and reactivations, and tombstoning removed rows. |
+| `export const replaceTombstonedRecords = (replacement) =>` | Validates unique IDs and returns replacement rows without altering their metadata. |
+| `export const createTombstonedCollection = (rawItems, setRawItems, clock = Date.now) =>` | Creates the `{ items, rawItems, set, replace }` collection interface with an injectable clock. |
+| `export const moveBetween = (extras, backlog, id, destination, changes = {}, clock = Date.now) =>` | Moves an item between scheduled and backlog arrays without creating a delete/create pair. |
+
+### `src/lib/backupData.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const collectBackup = async (saved = readJson(LS_KEY, {})) =>` | Adds IndexedDB image records to a saved-state backup snapshot. |
 
 ### `src/lib/imageStore.js`
 
@@ -158,6 +224,12 @@ Function signatures below retain the source parameters and defaults. JSX event c
 |---|---|
 | `export const loadGoogleIdentity = () =>` | Loads Google Identity Services on demand and resolves/rejects the script load. |
 
+### `src/lib/driveSync.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const decideSync = ({ localUpdatedAt, remoteUpdatedAt, remoteExists, remoteEncrypted }) =>` | Chooses upload, restore, or passphrase/mode confirmation based on remote existence, encryption, and timestamps. |
+
 ### `src/lib/backupCrypto.js`
 
 | Source signature | Purpose |
@@ -171,6 +243,18 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | Source signature | Purpose |
 |---|---|
 | `export const prepareDriveBackupSync = async (options) =>` | Chooses whether Drive sync should restore, request a passphrase or mode-change confirmation, upload, or report an error. |
+
+### `src/lib/syncEngine.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const validateRecords = (input) =>` | Checks record shape, known collection value types, JSON serializability, and per-record, total-byte, and record-count limits; returns valid records and per-record errors. |
+| `export const toRecords = (state = {}, { onReject } = {}) =>` | Converts saved state to LWW records: `extras` and `backlog` become `tasks` records with a `state`; keyed maps become one record per key; scalar preferences become `settings` records. |
+| `export const mergeRecords = (localRecords, remoteRecords) =>` | Validates and merges records by collection and ID, choosing the greater `updatedAt`, then resolving ties deterministically with deleted records winning timestamp ties. |
+| `export const fromRecords = (input, baseState = {}, { onReject } = {}) =>` | Rebuilds collection arrays, splits task states, applies map/settings records, retains extension records in `__syncRecords`, and drops orphaned `done`, `skipped`, and `touched` records. |
+| `SYNC_EXTENSION_KEY`, `MAX_REMOTE_RECORD_BYTES`, `MAX_REMOTE_TOTAL_BYTES`, `MAX_REMOTE_RECORD_COUNT` | Extension sidecar key and input limits: 1 MiB per record, 8 MiB total, and 100,000 records. |
+
+The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/`"backlog"`); each of `medications`, `ledger`, `habits`, `goals`, `checks`, `notifs`, `vitals`, and `notifLog` remains its own collection. `done`, `skipped`, `touched`, `taken`, `freq`, `consultState`, `off`, and `remDef` are keyed records; scalar preferences are keyed records in `settings`. `snz`, `dis`, `version`, `savedAt`, and `imagesMigrated` are excluded from records and remain from `baseState` during restore. Unknown collections and fields are carried through `__syncRecords` or mapped rows. This module is not yet connected to Drive sync or the app's fixed persistence payload, so the existing Drive flow still synchronizes whole backups and the extension sidecar does not survive ordinary app persistence.
 
 ### `src/lib/drivePassphrase.js`
 
@@ -197,6 +281,7 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | Module and source signature | Purpose |
 |---|---|
 | `src/hooks/useClock.js` — `export const useClock = (interval = 5000) =>` | Returns current time state and refreshes it at the supplied interval. |
+| `src/hooks/useTombstoned.js` — `export const useTombstoned = (initialItems = [], { clock = Date.now } = {}) =>` | Exposes active `items`, full `rawItems`, tombstone-aware `set`, and metadata-preserving `replace` for a collection. |
 | `src/hooks/useDriveSync.js` — `export const useDriveSync = ({ saved, applyData, collectBackup, flash, clock, extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, creditPaid, smallText, emg, vitals }) =>` | Owns Google Drive preferences, authentication, synchronization, encryption prompts, and auto-sync scheduling. |
 | `src/hooks/useFinance.js` — `export const useFinance = (saved) =>` | Owns budget, ledger, credit, habit, goal, and savings state. |
 | `src/hooks/useHealth.js` — `export const useHealth = ({ saved, selectedDate, today, meals, days, flash, startSnack }) =>` | Owns medication, adherence, consultation, emergency, vitals, and related actions. |
@@ -227,12 +312,12 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `src/components/Button.jsx` — `export const Button = ({ variant = "primary", size = "md", icon, children, className = "", ...props }) =>` | Renders a themed button with an optional icon and forwarded button props. |
 | `src/components/Countdown.jsx` — `export const Countdown = ({ targetMs }) =>` | Displays a live countdown or `Now` using the shared clock store. |
 | `src/components/IconButton.jsx` — `export const IconButton = React.forwardRef(function IconButton({ icon, label, size = 40, iconSize = 20, className = "", style, ...props }, ref)` | Renders an accessible icon-only button. |
-| `src/components/ListRow.jsx` — `export const ListRow = ({ icon, leading, title, subtitle, right, onClick, danger = false, className = "" }) =>` | Renders an interactive or static settings-style row. |
+| `src/components/ListRow.jsx` — `export const ListRow = ({ icon, leading, title, subtitle, right, onClick, ariaPressed, danger = false, className = "", style }) =>` | Renders an interactive or static settings-style row. |
 | `src/components/NowLine.jsx` — `export const NowLine = ({ startMin, endMin }) =>` | Displays the live current-time marker within an agenda time range. |
 | `src/components/OverflowMenu.jsx` — `export const OverflowMenu = ({ items = [], label = "More options", icon = MoreHorizontal }) =>` | Renders a keyboard-accessible overflow menu. |
 | `src/components/SegmentedControl.jsx` — `export const SegmentedControl = ({ options, value, onChange, height = 40 }) =>` | Renders an accessible segmented selector with arrow-key navigation. |
 | `src/components/Toggle.jsx` — `export const Toggle = ({ checked, onChange, label }) =>` | Renders a labeled switch-style checkbox. |
-| `src/components/ChecklistSheet.jsx` — `export const ChecklistSheet = ({ open, checks, list, setList, input, setInput, onAdd, onToggle, onDelete, onClearCompleted, onClose }) =>` | Renders the daily tasks and grocery checklist sheet. |
+| `src/components/ChecklistSheet.jsx` — `export const ChecklistSheet = ({ open, checks, list, setList, input, setInput, onAdd, onToggle, onDelete, onEdit, onClearCompleted, onClose }) =>` | Renders the daily tasks and grocery checklist sheet, including shopping quantity and expense controls. |
 | `src/components/DeleteSeriesSheet.jsx` — `export const DeleteSeriesSheet = ({ item, onClose, onDelete }) =>` | Confirms whether one or all future occurrences of a repeating task should be deleted. |
 | `src/components/DriveBackupSheet.jsx` — `export const DriveBackupSheet = ({ open, connected, status, busy, error, linked, autoSync, onSync, onToggleAuto, onDisconnect, onClose, ...encryptionProps }) =>` | Renders Google Drive backup controls, optional encryption setup, passphrase entry, and encryption-mode confirmation. |
 | `src/components/EmergencySheet.jsx` — `export const EmergencySheet = ({ emergency, onChange, onClose }) =>` | Edits emergency profile details and contact phone numbers. |
@@ -426,6 +511,7 @@ These are configuration/data values, not callable functions.
 | `FONTS`, `PCSS` | `src/App.jsx` | Platform font stacks and platform/compact-mode CSS. |
 | `LS_KEY`, `LAST_ACTIVE_KEY`, `MISSED_PENDING_KEY` | `src/App.jsx` | Main, last-active, and pending-missed-reminder storage keys. |
 | `SEC_KEY`, `choreRe`, `LIM` | `src/App.jsx` / `src/hooks/useSecurity.js` | Security storage key, chore matcher, and input limits. |
+| `SHOPPING_UNITS` | `src/lib/shopping.js` | Supported shopping quantities: pieces, kilograms, grams, litres, and millilitres. |
 | `NOW`, `TODAY`, `TODAY_STR` | `src/App.jsx` | Module-load date values used to seed sample tasks. Live app date is `todayNow`, derived from the clock state. |
 
 ## Features
@@ -447,15 +533,18 @@ These are configuration/data values, not callable functions.
 - **Voice confirmation:** Speech recognition parses a task into a preview; the user confirms before saving.
 - **Missed reminders:** On a later app open, due events are listed as missed; delivery by the browser while closed cannot be confirmed.
 - **Notification Triggers:** Future browser triggers are scheduled only when feature detection succeeds; otherwise reminders remain page-dependent and no background delivery is simulated.
+- **Lock-screen privacy:** Health and medication notifications can hide details behind the generic title “ZenSchedule” and body “You have a reminder”; enabled by default.
 - **Emergency card:** Stores name, blood group, allergies, and key medications.
 - **Vitals log:** Stores dated blood pressure, blood sugar, weight, or temperature readings.
 - **History:** Displays earlier tasks and notification-log records, with delete/undo support.
 - **Notification log and controls:** Reminder events are logged; active alarms can be snoozed for 15 minutes or dismissed. Optional browser notifications and read-aloud are available.
 - **Receipt viewer:** Finance task receipt images can be opened in a viewer; images can be attached to finance entries.
 - **Credit balance:** Tracks credit-funded expenses, an opening credit balance, payments, and a configured credit limit.
+- **Shopping ledger:** Grocery items support quantity and unit values, bought state, purchase amounts, sorting, and linked expense rows.
 - **Budget:** Tracks monthly expenses against an editable monthly budget.
 - **Surplus:** Unallocated savings can be allocated to goals; goal overflow returns to surplus.
 - **Drive auto-sync:** Optional Google Drive appdata synchronization can restore a newer backup or upload local state; optional passphrase encryption is off by default and stores the passphrase in memory only.
+- **Record-sync foundations:** `src/lib/syncEngine.js` provides validated per-record conversion and deterministic last-write-wins merging; it is not yet wired into the Drive backup flow or app readers.
 - **PIN lockout:** Five incorrect PIN attempts trigger a 30-second lockout; failure count and expiry are stored in `zs_lock`.
 - **Service worker:** `vite-plugin-pwa` generates the Workbox service worker and manifest from `vite.config.js`; registration code is emitted by the plugin.
 
@@ -463,6 +552,7 @@ These are configuration/data values, not callable functions.
 
 - Browser support for Notification Triggers is limited. Service-worker and page notification APIs provide best-effort delivery only; a PWA cannot promise reliable background notifications while closed.
 - Medication records are now persisted and migrated by `src/lib/medications.js`; no separate hard-coded medication array is used by the health hook.
+- Schema 9 adds `updatedAt` and `deleted` metadata to persisted record arrays. The tombstoned collection helpers exist, but current app readers and persistence have not been switched to their `items`/`rawItems` interface.
 - Voice parsing in `src/lib/voice.js` is English-only.
 - The New task form and some remaining dialog and orchestration logic are still in `src/App.jsx`; the App-size refactor is ongoing.
 

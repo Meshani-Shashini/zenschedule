@@ -1,7 +1,19 @@
 import { migrateShoppingItems, migrateShoppingLedger } from "./shopping";
 
 // Increment when the saved shape changes and add a matching migration step in migrate.
-export const STORAGE_SCHEMA_VERSION = 6;
+export const STORAGE_SCHEMA_VERSION = 9;
+const RECORD_COLLECTIONS = [
+  "extras",
+  "backlog",
+  "medications",
+  "ledger",
+  "habits",
+  "goals",
+  "checks",
+  "notifs",
+  "vitals",
+  "notifLog",
+];
 
 // Legacy key name; "v1" is historical and does not track the schema.
 // STORAGE_SCHEMA_VERSION inside the saved object is the schema version.
@@ -42,6 +54,23 @@ export const migrate = (saved, defaults = {}) => {
     else if (fallback && typeof fallback === "object") {
       migrated[key] = value && typeof value === "object" && !Array.isArray(value) ? value : fallback;
     }
+  }
+  const migrationUpdatedAt = Number.isFinite(saved.savedAt) && saved.savedAt > 0
+    ? saved.savedAt
+    : Date.now();
+  for (const key of RECORD_COLLECTIONS) {
+    if (!Array.isArray(migrated[key])) continue;
+    migrated[key] = migrated[key].map((item) =>
+      item && typeof item === "object" && !Array.isArray(item)
+        ? {
+          ...item,
+          updatedAt: Number.isFinite(item.updatedAt) && item.updatedAt > 0
+            ? item.updatedAt
+            : migrationUpdatedAt,
+          deleted: typeof item.deleted === "boolean" ? item.deleted : false,
+        }
+        : item,
+    );
   }
   for (const key of ["extras", "backlog"]) {
     if (Array.isArray(migrated[key])) {

@@ -12,6 +12,21 @@ import { medicationDaysRemaining, medicationRefillNeeded, migrateMedications, no
 import { removeTaskTargets, taskSeriesTargets } from "./taskDelete";
 import { taskStatus, taskStatusCounts } from "./taskStatus";
 import { missedRemindersBetween, showReminderNotification, syncNotificationTriggers } from "./reminders";
+import { afterEach, beforeEach, vi } from "vitest";
+
+let storageValues;
+
+beforeEach(() => {
+  storageValues = new Map([["zs_device_id", "a3f0"]]);
+  vi.stubGlobal("localStorage", {
+    getItem: (key) => storageValues.get(key) || null,
+    setItem: (key, value) => storageValues.set(key, String(value)),
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("time and dates", () => {
   it("formats clock minutes and handles values across midnight", () => {
@@ -121,7 +136,13 @@ describe("notification reminders", () => {
     const scheduled = [];
     const registration = {
       getNotifications: async () => [
-        { tag: "zs-trigger:keep", data: { when: 2000 }, close: () => closed.push("keep") },
+        {
+          tag: "zs-trigger:keep",
+          data: { when: 2000 },
+          title: "ZenSchedule",
+          body: "You have a reminder",
+          close: () => closed.push("keep"),
+        },
         { tag: "zs-trigger:stale", data: { when: 3000 }, close: () => closed.push("stale") },
       ],
       showNotification: async (title, options) => scheduled.push({ title, options }),
@@ -183,15 +204,40 @@ describe("parsers and identifiers", () => {
       time: "21:00", dur: 120, pr: "High", dateBad: false,
     });
     const short = parse("=OT Submit report,2026-10-14 09:30 high priority", []);
-    expect(short).toMatchObject({ code: "OT", title: "Submit report", date: "2026-10-14", time: "09:30", pr: "high", id: "OT001" });
+    expect(short).toMatchObject({ code: "OT", title: "Submit report", date: "2026-10-14", time: "09:30", pr: "high", id: "OT001-a3f0" });
     expect(parse("")).toBeNull();
     expect(parse("=XX invalid", [])).toBeNull();
   });
 
   it("generates IDs from the highest extant suffix after deletions", () => {
-    expect(nextId("PT", [{ id: "PT001" }, { id: "PT003" }])).toBe("PT004");
-    expect(nextId("PT", [{ id: "PT001" }, { id: "PT003" }, { id: "PT004x" }])).toBe("PT004");
-    expect(parse("=PT New task", [{ id: "PT001" }, { id: "PT005" }]).id).toBe("PT006");
+    expect(nextId("PT", [{ id: "PT001" }, { id: "PT003" }])).toBe("PT004-a3f0");
+    expect(nextId("PT", [{ id: "PT001" }, { id: "PT003" }, { id: "PT004x" }])).toBe("PT004-a3f0");
+    expect(parse("=PT New task", [{ id: "PT001" }, { id: "PT005" }]).id).toBe("PT006-a3f0");
+  });
+
+  it("finds the highest numeric suffix across legacy and device-scoped task IDs", () => {
+    expect(nextId("PT", [
+      { id: "PT004-a3f0" },
+      { id: "PT008" },
+      { id: "PT006-zzzz" },
+    ])).toBe("PT009-a3f0");
+  });
+
+  it("generates different next task IDs for devices with identical task state", () => {
+    const items = [{ id: "PT014" }];
+    const makeStorage = (deviceId) => ({
+      getItem: (key) => key === "zs_device_id" ? deviceId : null,
+      setItem: () => {},
+    });
+
+    vi.stubGlobal("localStorage", makeStorage("aaaa"));
+    const first = nextId("PT", items);
+    vi.stubGlobal("localStorage", makeStorage("bbbb"));
+    const second = nextId("PT", items);
+
+    expect(first).toBe("PT015-aaaa");
+    expect(second).toBe("PT015-bbbb");
+    expect(first).not.toBe(second);
   });
 
   it("parses notification arguments and relative dates", () => {

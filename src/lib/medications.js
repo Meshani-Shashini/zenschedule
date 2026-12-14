@@ -1,3 +1,5 @@
+import { createDeviceScopedId } from "./deviceIds";
+
 export const normalizeMedication = (medicine) => {
   if (!medicine || typeof medicine !== "object") return null;
   const name = typeof medicine.name === "string" ? medicine.name.trim() : "";
@@ -10,7 +12,7 @@ export const normalizeMedication = (medicine) => {
   const total = Number.isFinite(+medicine.total) ? Math.max(0, Math.floor(+medicine.total)) : 0;
   const day = Number.isFinite(+medicine.day) ? Math.max(0, Math.floor(+medicine.day)) : 0;
   return {
-    id: typeof medicine.id === "string" && medicine.id ? medicine.id : "med-" + Date.now(),
+    id: typeof medicine.id === "string" && medicine.id ? medicine.id : createDeviceScopedId("med-"),
     name,
     dose: typeof medicine.dose === "string" ? medicine.dose : "",
     meal: ["Breakfast", "Lunch", "Dinner", "Bedtime"].includes(medicine.meal) ? medicine.meal : "Breakfast",
@@ -19,6 +21,10 @@ export const normalizeMedication = (medicine) => {
     total,
     day: Math.min(day, total),
     fasting: !!medicine.fasting,
+    ...(Number.isFinite(medicine.updatedAt) && medicine.updatedAt > 0
+      ? { updatedAt: medicine.updatedAt }
+      : {}),
+    ...(typeof medicine.deleted === "boolean" ? { deleted: medicine.deleted } : {}),
   };
 };
 

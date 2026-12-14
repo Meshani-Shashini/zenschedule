@@ -13,6 +13,18 @@ const defaults = {
   skipped: {},
   imagesMigrated: false,
 };
+const recordCollectionDefaults = Object.fromEntries([
+  "extras",
+  "backlog",
+  "medications",
+  "ledger",
+  "habits",
+  "goals",
+  "checks",
+  "notifs",
+  "vitals",
+  "notifLog",
+].map((key) => [key, []]));
 
 let values;
 
@@ -26,6 +38,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -86,6 +99,101 @@ describe("migrate", () => {
   it("always sets the current schema version, including for higher and missing versions", () => {
     expect(migrate({ version: 999 }, defaults).version).toBe(STORAGE_SCHEMA_VERSION);
     expect(migrate({}, defaults).version).toBe(STORAGE_SCHEMA_VERSION);
+  });
+
+  it.each([7, 8])("migrates a schema-%i backup without changing IDs or related maps", (version) => {
+    const backup = JSON.parse(JSON.stringify({
+      version,
+      savedAt: 500,
+      extras: [{ id: "PT001", receiptId: null }],
+      backlog: [{ id: "BK001", receiptId: null }],
+      medications: [{ id: "med-1", name: "Medicine" }],
+      ledger: [{ id: "L1", name: "Bus", amt: 10 }],
+      habits: [{ id: "h1", name: "Walk" }],
+      goals: [{ id: "g1", name: "Trip" }],
+      checks: [{ id: "c1", text: "Task", list: "Tasks" }],
+      notifs: [{ id: "N1", title: "Reminder" }],
+      vitals: [{ id: "v1", type: "Pulse" }],
+      notifLog: [{ id: "log-1", title: "Reminder" }],
+      done: { PT001: "2026-12-01" },
+      skipped: { BK001: "2026-12-02" },
+      taken: { "med-1|2026-12-03": 1 },
+      freq: { "med-1": [1, 0, 1] },
+    }));
+
+    const migrated = migrate(backup, { ...recordCollectionDefaults, savedAt: 0 });
+
+    expect(migrated.version).toBe(9);
+    for (const key of Object.keys(recordCollectionDefaults)) {
+      expect(migrated[key][0]).toMatchObject({ updatedAt: 500, deleted: false });
+    }
+    expect(migrated.extras[0].id).toBe("PT001");
+    expect(migrated.backlog[0].id).toBe("BK001");
+    expect(migrated).toMatchObject({
+      done: backup.done,
+      skipped: backup.skipped,
+      taken: backup.taken,
+      freq: backup.freq,
+    });
+    expect(migrate(migrated, { ...recordCollectionDefaults, savedAt: 0 })).toEqual(migrated);
+  });
+
+  it("preserves tombstoned rows through task and collection migration", () => {
+    const collections = {
+      extras: [{ id: "PT001", receiptId: null, updatedAt: 10, deleted: true, title: "Removed task" }],
+      backlog: [{ id: "BK001", receiptId: null, updatedAt: 11, deleted: true, title: "Removed backlog task" }],
+      medications: [{ id: "med-1", updatedAt: 12, deleted: true }],
+      ledger: [{ id: "L1", updatedAt: 13, deleted: true, amount: 10 }],
+      habits: [{ id: "h1", updatedAt: 14, deleted: true }],
+      goals: [{ id: "g1", updatedAt: 15, deleted: true }],
+      checks: [{ id: "c1", list: "Tasks", updatedAt: 16, deleted: true }],
+      notifs: [{ id: "N1", updatedAt: 17, deleted: true }],
+      vitals: [{ id: "v1", updatedAt: 18, deleted: true }],
+      notifLog: [{ id: "log-1", updatedAt: 19, deleted: true }],
+    };
+
+    const migrated = migrate({ ...collections, savedAt: 100 }, {
+      ...recordCollectionDefaults,
+      savedAt: 0,
+    });
+
+    for (const [key, [row]] of Object.entries(collections)) {
+      expect(migrated[key][0]).toEqual(row);
+    }
+    expect(migrate(migrated, { ...recordCollectionDefaults, savedAt: 0 })).toEqual(migrated);
+  });
+
+  it("repairs malformed metadata using savedAt or one captured migration timestamp", () => {
+    const savedAtMigrated = migrate({
+      savedAt: 42,
+      extras: [{ id: "PT001", updatedAt: 0, deleted: "yes" }],
+      backlog: [{ id: "BK001", updatedAt: "42", deleted: 1 }],
+      medications: [{ id: "med-1", updatedAt: -1, deleted: true }],
+    }, { ...recordCollectionDefaults, savedAt: 0 });
+
+    expect(savedAtMigrated.extras[0]).toMatchObject({ updatedAt: 42, deleted: false });
+    expect(savedAtMigrated.backlog[0]).toMatchObject({ updatedAt: 42, deleted: false });
+    expect(savedAtMigrated.medications[0]).toMatchObject({ updatedAt: 42, deleted: true });
+
+    vi.spyOn(Date, "now").mockReturnValue(1234);
+    const nowMigrated = migrate({
+      extras: [{ id: "PT002" }],
+      backlog: [{ id: "BK002" }],
+      notifs: [{ id: "N2" }],
+    }, { ...recordCollectionDefaults, savedAt: 0 });
+
+    expect(nowMigrated.extras[0].updatedAt).toBe(1234);
+    expect(nowMigrated.backlog[0].updatedAt).toBe(1234);
+    expect(nowMigrated.notifs[0].updatedAt).toBe(1234);
+    expect(Date.now).toHaveBeenCalledTimes(1);
+  });
+
+  it("defaults the lock-screen privacy setting to true and preserves valid booleans", () => {
+    const privacyDefaults = { hideDetailsOnLockScreen: true };
+
+    expect(migrate({}, privacyDefaults).hideDetailsOnLockScreen).toBe(true);
+    expect(migrate({ hideDetailsOnLockScreen: false }, privacyDefaults).hideDetailsOnLockScreen).toBe(false);
+    expect(migrate({ hideDetailsOnLockScreen: "false" }, privacyDefaults).hideDetailsOnLockScreen).toBe(true);
   });
 
   it("is idempotent and does not mutate the input", () => {

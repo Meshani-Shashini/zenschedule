@@ -155,7 +155,13 @@ describe("syncNotificationTriggers", () => {
         this.when = when;
       }
     }
-    const retained = { tag: "zs-trigger:keep", data: { when: 120 }, close: vi.fn() };
+    const retained = {
+      tag: "zs-trigger:keep",
+      data: { when: 120 },
+      title: "ZenSchedule · task",
+      body: "",
+      close: vi.fn(),
+    };
     const stale = { tag: "zs-trigger:stale", data: { when: 130 }, close: vi.fn() };
     const missingTime = { tag: "zs-trigger:missing", close: vi.fn() };
     const expired = { tag: "zs-trigger:expired", data: { when: 90 }, close: vi.fn() };
@@ -174,8 +180,8 @@ describe("syncNotificationTriggers", () => {
     await expect(syncNotificationTriggers(registration, events, FakeTimestampTrigger, now))
       .resolves.toEqual({ supported: true, scheduled: 2 });
     expect(registration.showNotification).toHaveBeenCalledTimes(1);
-    expect(registration.showNotification).toHaveBeenCalledWith("ZenSchedule · medication", {
-      body: "Dose",
+    expect(registration.showNotification).toHaveBeenCalledWith("ZenSchedule", {
+      body: "You have a reminder",
       icon: "icon-192.png",
       tag: "zs-trigger:new",
       data: { when: 140 },
@@ -187,6 +193,29 @@ describe("syncNotificationTriggers", () => {
     expect(unrelated.close).not.toHaveBeenCalled();
     // NOTE: possible bug — an expired trigger notification is not closed because its stored time is not in the future.
     expect(expired.close).not.toHaveBeenCalled();
+  });
+
+  it("replaces a pending health trigger when lock-screen privacy changes", async () => {
+    const existing = {
+      tag: "zs-trigger:medicine",
+      data: { when: 120 },
+      title: "ZenSchedule · Reminder",
+      body: "Take medicine",
+      close: vi.fn(),
+    };
+    const registration = {
+      getNotifications: vi.fn().mockResolvedValue([existing]),
+      showNotification: vi.fn().mockResolvedValue(undefined),
+    };
+
+    await syncNotificationTriggers(registration, [
+      { key: "medicine", kind: "Reminder", when: 120, body: "Take medicine" },
+    ], class FakeTimestampTrigger {}, 100);
+
+    expect(existing.close).toHaveBeenCalledOnce();
+    expect(registration.showNotification).toHaveBeenCalledWith("ZenSchedule", expect.objectContaining({
+      body: "You have a reminder",
+    }));
   });
 
   it("does nothing when TimestampTrigger is unavailable", async () => {

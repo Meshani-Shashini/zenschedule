@@ -1,4 +1,12 @@
-export const b64 = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer)));
+export const b64 = (buffer) => {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+};
 export const unb64 = (value) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 
 export const hashPin = async (code, saltB64) => {

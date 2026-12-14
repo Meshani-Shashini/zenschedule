@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { isoOf } from "../lib/dates";
 import { p2 } from "../lib/time";
 import { byPriority } from "../lib/priority";
+import { nextId } from "../lib/parse";
+import { useTombstoned } from "./useTombstoned";
 
 const PRIORITY = { High: 0, Medium: 1, Low: 2 };
 const isoToDateInput = (iso) => {
@@ -11,8 +13,10 @@ const isoToDateInput = (iso) => {
 
 export const useTasks = ({ saved, selectedDate, categories, formatTime, parseCommand, defaultCurrency }) => {
   const [done, setDone] = useState(() => saved.done || {});
-  const [backlog, setBacklog] = useState(() => saved.backlog || []);
-  const [extras, setExtras] = useState(() => saved.extras || []);
+  const extrasCollection = useTombstoned(saved.extras || []);
+  const backlogCollection = useTombstoned(saved.backlog || []);
+  const { items: extras, rawItems: rawExtras, set: setExtras, replace: replaceExtras } = extrasCollection;
+  const { items: backlog, rawItems: rawBacklog, set: setBacklog, replace: replaceBacklog } = backlogCollection;
   const [cli, setCli] = useState("");
   const [aCat, setACat] = useState(null);
   const [area, setArea] = useState(null);
@@ -66,6 +70,7 @@ export const useTasks = ({ saved, selectedDate, categories, formatTime, parseCom
 
   const tasks = useMemo(() => [...extras].sort((a, b) => a.t - b.t), [extras]);
   const allItems = [...tasks, ...backlog];
+  const nextTaskId = (code, pending = []) => nextId(code, [...rawExtras, ...rawBacklog, ...pending]);
   const todayTasks = useMemo(
     () => tasks.filter((task) => task.date === selectedDate && !off[task.cat])
       .sort(sortPri ? byPriority : (a, b) => a.t - b.t),
@@ -102,16 +107,19 @@ export const useTasks = ({ saved, selectedDate, categories, formatTime, parseCom
         (!search || task.title.toLowerCase().includes(search) || task.id.toLowerCase().includes(search)))
       .sort(compare);
   }, [tasks, backlog, selArea, q, sortBy, off, formatTime]);
-  const preview = parseCommand(cli, allItems);
+  const parsedPreview = parseCommand(cli, allItems);
+  const preview = parsedPreview
+    ? { ...parsedPreview, id: nextTaskId(parsedPreview.code) }
+    : parsedPreview;
 
   return {
-    aCat, agendaCats, agendaDates, allItems, area, areaList, areaTiles, backlog, badge, compact, deleteChoice,
-    done, drawer, durCustom, ed, extras, mAlreadyDid, mAmt, mCode, mCur, mDate, mDateS, mDur, mEndS, mHeavy,
+    aCat, agendaCats, agendaDates, allItems, area, areaList, areaTiles, backlog, rawBacklog, badge, compact, deleteChoice,
+    done, drawer, durCustom, ed, extras, rawExtras, mAlreadyDid, mAmt, mCode, mCur, mDate, mDateS, mDur, mEndS, mHeavy,
     mHH, mKeys, mMM, mMode, mNotes, mNum, mPri, mRate, mRem, mRemC, mRep, mRepM, mSched, mTitle, mTried,
     manual, mPay, off, openB, preview, priSheet, q, secs, selArea, selCat, shown, skipped, sortBy, sortPri,
-    tasks, todayTasks, touched, vBacklog, vp, cli,
-    setACat, setArea, setBacklog, setBadge, setCompact, setDeleteChoice, setDone, setDrawer, setDurCustom,
-    setEd, setExtras, setMAlreadyDid, setMAmt, setMCode, setMCur, setMDate, setMDateS, setMDur, setMEndS,
+    tasks, todayTasks, touched, vBacklog, vp, cli, nextTaskId,
+    setACat, setArea, setBacklog, replaceBacklog, setBadge, setCompact, setDeleteChoice, setDone, setDrawer, setDurCustom,
+    setEd, setExtras, replaceExtras, setMAlreadyDid, setMAmt, setMCode, setMCur, setMDate, setMDateS, setMDur, setMEndS,
     setMHeavy, setMHH, setMKeys, setMMM, setMMode, setMNotes, setMNum, setMPay, setMPri, setMRate, setMRem,
     setMRemC, setMRep, setMRepM, setMSched, setMTitle, setMTried, setManual, setOff, setOpenB, setPriSheet,
     setQ, setSecs, setSkipped, setSortBy, setSortPri, setTouched, setVP: setVp, setCli, setVp,

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { createTombstonedCollection, moveBetween } from "./tombstones";
+import { createTombstonedCollection, moveBetween, moveTombstonedBetween } from "./tombstones";
+import { removeTaskTargets, taskSeriesTargets } from "./taskDelete";
+import { migrate } from "./storage";
 
 const makeHarness = (initialItems, clock) => {
   let rawItems = initialItems;
@@ -92,6 +94,48 @@ describe("tombstoned collections", () => {
     expect(clock).toHaveBeenCalledTimes(2);
   });
 
+  it("moves raw collections without a source tombstone and preserves prior tombstones", () => {
+    const scheduled = {
+      id: "task",
+      title: "Scheduled task",
+      t: 540,
+      flex: false,
+      updatedAt: 100,
+      deleted: false,
+    };
+    const removed = { id: "old", updatedAt: 90, deleted: true };
+    const clock = vi.fn().mockReturnValueOnce(200).mockReturnValueOnce(300);
+    const moved = moveTombstonedBetween(
+      [scheduled, removed],
+      [{ id: "task", updatedAt: 80, deleted: true }],
+      "task",
+      "backlog",
+      { id: "task", title: "Scheduled task", updatedAt: 100, deleted: false },
+      clock,
+    );
+
+    expect(moved.moved).toBe(true);
+    expect(moved.extras).toEqual([removed]);
+    expect(moved.backlog).toEqual([{
+      id: "task",
+      title: "Scheduled task",
+      updatedAt: 200,
+      deleted: false,
+    }]);
+
+    const undone = moveTombstonedBetween(
+      moved.extras,
+      moved.backlog,
+      "task",
+      "extras",
+      scheduled,
+      clock,
+    );
+    expect(undone.extras).toEqual([{ ...scheduled, updatedAt: 300 }, removed]);
+    expect(undone.backlog).toEqual([]);
+    expect(clock).toHaveBeenCalledTimes(2);
+  });
+
   it("replaces records without altering incoming metadata", () => {
     const state = makeHarness([{ id: "old", updatedAt: 10, deleted: true }], vi.fn());
     const incoming = [
@@ -103,6 +147,46 @@ describe("tombstoned collections", () => {
 
     expect(state.current.rawItems).toEqual(incoming);
     expect(state.current.items).toEqual([incoming[0]]);
+  });
+
+  it("supports functional replace for async hydration while preserving v9 tombstones", () => {
+    const backup = {
+      version: 9,
+      savedAt: 100,
+      extras: [{ id: "scheduled", updatedAt: 20, deleted: true, title: "Removed" }],
+      backlog: [{ id: "backlog", updatedAt: 30, deleted: false, title: "Keep" }],
+    };
+    const restored = migrate(backup, { extras: [], backlog: [] });
+    const extras = makeHarness([], vi.fn());
+    const backlog = makeHarness([], vi.fn());
+
+    extras.current.replace((current) => [...current, ...restored.extras]);
+    backlog.current.replace(restored.backlog);
+
+    expect(extras.current.rawItems).toEqual(restored.extras);
+    expect(extras.current.items).toEqual([]);
+    expect(backlog.current.rawItems).toEqual(restored.backlog);
+    expect(backlog.current.items).toEqual(restored.backlog);
+  });
+
+  it("tombstones a deleted series and reactivates its rows with fresh timestamps on undo", () => {
+    const rows = [
+      { id: "series-1", seriesId: "series", date: "2026-12-10", updatedAt: 10, deleted: false },
+      { id: "series-2", seriesId: "series", date: "2026-12-14", updatedAt: 11, deleted: false },
+      { id: "other", seriesId: "other", date: "2026-12-15", updatedAt: 12, deleted: false },
+    ];
+    const targets = taskSeriesTargets(rows, rows[0], "future");
+    const clock = vi.fn().mockReturnValueOnce(20).mockReturnValueOnce(30);
+    const state = makeHarness(rows, clock);
+
+    state.current.set((items) => removeTaskTargets(items, targets));
+    expect(state.current.items.map((item) => item.id)).toEqual(["other"]);
+    expect(state.current.rawItems).toContainEqual({ ...rows[0], updatedAt: 20, deleted: true });
+    expect(state.current.rawItems).toContainEqual({ ...rows[1], updatedAt: 20, deleted: true });
+
+    state.current.set((items) => [...items, ...targets]);
+    expect(state.current.items).toContainEqual({ ...rows[0], updatedAt: 30, deleted: false });
+    expect(state.current.items).toContainEqual({ ...rows[1], updatedAt: 30, deleted: false });
   });
 
   it("updates 5,000 records without quadratic diffing", () => {

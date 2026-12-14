@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { migrate } from "./storage";
+import { createTombstonedCollection } from "./tombstones";
 import {
   createLinkedExpense,
+  deleteShoppingItem,
   formatQty,
   isValidQty,
   isValidShoppingQty,
@@ -83,6 +85,19 @@ describe("shopping helpers", () => {
     });
   });
 
+  it("preserves shopping tombstones and timestamps through the saved-state migration", () => {
+    const check = { id: "c1", list: "Groceries", qty: 2, unit: "kg", updatedAt: 123, deleted: true };
+    const ledgerRow = { id: "s1", kind: "shopping", qty: 3, unit: "pcs", updatedAt: 456, deleted: true };
+    const restored = migrate({
+      savedAt: 999,
+      checks: [check],
+      ledger: [ledgerRow],
+    }, { checks: [], ledger: [] });
+
+    expect(restored.checks[0]).toMatchObject({ updatedAt: 123, deleted: true });
+    expect(restored.ledger[0]).toMatchObject({ updatedAt: 456, deleted: true });
+  });
+
   it("migrates only shopping ledger rows and leaves existing money rows unchanged", () => {
     const oldExpense = { id: "L1", name: "Bus", amt: 50, inc: false, credit: false, date: "2026-12-07" };
     const migrated = migrate({ savedAt: 100, ledger: [
@@ -107,6 +122,8 @@ describe("shopping helpers", () => {
       { id: "E1", name: "Rice", amt: 25, inc: false, credit: false, sourceId: "S1" },
       { id: "C1", amt: 30, inc: false, credit: true },
       { id: "I1", amt: 100, inc: true, credit: false },
+      { id: "deleted-expense", amt: 900, inc: false, credit: true, deleted: true },
+      { id: "deleted-income", amt: 500, inc: true, deleted: true },
     ];
 
     expect(ledgerTotals(rows)).toEqual({ income: 100, expenses: 55, creditUsed: 30, net: 45 });
@@ -124,7 +141,23 @@ describe("shopping helpers", () => {
       .toEqual(["first", "second", "newer", "older"]);
   });
 
-  it("creates and removes the expense linked to a bought shopping row", () => {
+  it("stamps a shopping row when its bought state changes", () => {
+    let rawItems = [{ id: "S1", kind: "shopping", bought: false, updatedAt: 10, deleted: false }];
+    let collection;
+    const setRawItems = (update) => {
+      rawItems = typeof update === "function" ? update(rawItems) : update;
+      collection = createTombstonedCollection(rawItems, setRawItems, () => 20);
+    };
+    collection = createTombstonedCollection(rawItems, setRawItems, () => 20);
+
+    collection.set((rows) => rows.map((row) => row.id === "S1"
+      ? { ...row, bought: true, boughtAt: 15 }
+      : row));
+
+    expect(collection.items[0]).toMatchObject({ bought: true, boughtAt: 15, updatedAt: 20, deleted: false });
+  });
+
+  it("creates and removes the expense linked to a bought shopping row with metadata", () => {
     const shopping = {
       id: "S1",
       kind: "shopping",
@@ -136,11 +169,78 @@ describe("shopping helpers", () => {
       amount: null,
       date: "2026-12-07",
     };
-    const priced = createLinkedExpense([shopping], "S1", 25, "2026-12-07", "L1");
+    const priced = createLinkedExpense([shopping], "S1", 25, "2026-12-07", "L1", () => 150);
 
     expect(priced).toHaveLength(2);
-    expect(priced[0].amount).toBe(25);
-    expect(priced[1]).toMatchObject({ id: "L1", name: "Rice", amt: 25, sourceId: "S1" });
-    expect(removeLinkedExpense(priced, "S1")).toEqual([{ ...shopping, bought: false, boughtAt: null, amount: null }]);
+    expect(priced[0]).toMatchObject({ amount: 25, updatedAt: 150, deleted: false });
+    expect(priced[1]).toMatchObject({ id: "L1", name: "Rice", amt: 25, sourceId: "S1", updatedAt: 150, deleted: false });
+    expect(removeLinkedExpense(priced, "S1", () => 200)).toEqual([{
+      ...shopping,
+      bought: false,
+      boughtAt: null,
+      amount: null,
+      updatedAt: 200,
+      deleted: false,
+    }]);
+  });
+
+  it("tombstones a deleted shopping item and linked expense, then reactivates both on undo", () => {
+    let rawItems = [
+      { id: "S1", kind: "shopping", name: "Rice", bought: true, updatedAt: 10, deleted: false },
+      { id: "L1", name: "Rice", amt: 25, sourceId: "S1", updatedAt: 11, deleted: false },
+      { id: "S2", kind: "shopping", name: "Eggs", updatedAt: 12, deleted: false },
+    ];
+    const originalRows = rawItems;
+    const clockValues = [30, 40];
+    const clock = () => clockValues.shift();
+    let collection;
+    const setRawItems = (update) => {
+      rawItems = typeof update === "function" ? update(rawItems) : update;
+      collection = createTombstonedCollection(rawItems, setRawItems, clock);
+    };
+    collection = createTombstonedCollection(rawItems, setRawItems, clock);
+    const removed = collection.items.filter((row) => row.id === "S1" || row.sourceId === "S1");
+
+    collection.set((rows) => deleteShoppingItem(rows, "S1"));
+    expect(collection.items.map((row) => row.id)).toEqual(["S2"]);
+    expect(collection.rawItems.filter((row) => row.id === "S1" || row.id === "L1"))
+      .toEqual([
+        { ...originalRows[0], updatedAt: 30, deleted: true },
+        { ...originalRows[1], updatedAt: 30, deleted: true },
+      ]);
+
+    collection.set((rows) => [...rows, ...removed]);
+    expect(collection.items.map((row) => row.id)).toEqual(["S2", "S1", "L1"]);
+    expect(collection.items.filter((row) => row.id === "S1" || row.id === "L1")
+      .every((row) => row.deleted === false && row.updatedAt === 40)).toBe(true);
+  });
+
+  it("tombstones removed linked expenses and stamps the shopping row when unlinking", () => {
+    let rawItems = [
+      { id: "S1", kind: "shopping", bought: true, boughtAt: 10, amount: 25, updatedAt: 10, deleted: false },
+      { id: "L1", amt: 25, sourceId: "S1", updatedAt: 10, deleted: false },
+    ];
+    let collection;
+    const setRawItems = (update) => {
+      rawItems = typeof update === "function" ? update(rawItems) : update;
+      collection = createTombstonedCollection(rawItems, setRawItems, () => 50);
+    };
+    collection = createTombstonedCollection(rawItems, setRawItems, () => 50);
+
+    collection.set((rows) => removeLinkedExpense(rows, "S1", () => 40));
+
+    expect(collection.items).toEqual([{
+      ...rawItems[0],
+      bought: false,
+      boughtAt: null,
+      amount: null,
+      updatedAt: 50,
+      deleted: false,
+    }]);
+    expect(collection.rawItems.find((row) => row.id === "L1")).toMatchObject({
+      sourceId: "S1",
+      updatedAt: 50,
+      deleted: true,
+    });
   });
 });

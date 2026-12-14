@@ -8,9 +8,9 @@ const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
 export const useDriveSync = ({
   saved, applyData, collectBackup, flash, clock,
-  extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact,
-  snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit,
-  habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, creditPaid, smallText, emg, vitals,
+  rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift, consultState, off, compact,
+  snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit,
+  rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals,
 }) => {
   const [dv, setDv] = useState(() => { try { return JSON.parse(localStorage.getItem("zs_drive")) || {}; } catch (e) { return {}; } });
   const [dOpen, setDOpen] = useState(false), [dBusy, setDBusy] = useState(false), [dErr, setDErr] = useState("");
@@ -42,7 +42,15 @@ export const useDriveSync = ({
         ? await (await ok(await fetch(API + "drive/v3/files/" + f.id + "?alt=media", { headers: H }))).json()
         : null;
       const localHasData = ["extras", "backlog", "done", "skipped", "taken", "medications", "ledger", "habits", "goals", "checks", "notifs", "notifLog", "vitals"]
-        .some((key) => Array.isArray(local[key]) ? local[key].length > 0 : local[key] && Object.keys(local[key]).length > 0);
+        .some((key) => {
+          if (["extras", "backlog", "medications", "ledger", "habits", "goals", "checks", "notifs", "notifLog", "vitals"].includes(key)) {
+            return Array.isArray(local[key]) &&
+              local[key].some((item) => item && typeof item === "object" && item.deleted !== true);
+          }
+          return Array.isArray(local[key])
+            ? local[key].length > 0
+            : local[key] && Object.keys(local[key]).length > 0;
+        });
       const timestampAction = decideSync({
         localUpdatedAt: local.updatedAt ?? local.savedAt ?? 0,
         remoteUpdatedAt: remote?.updatedAt ?? remote?.savedAt ?? 0,
@@ -136,7 +144,7 @@ export const useDriveSync = ({
   const connected = !!(tok.current && tok.current.exp > clock.getTime());
   const mins = dv.last ? Math.floor((clock.getTime() - dv.last) / 60000) : 0;
   const dStatus = connected ? "Connected to Google Drive \u2022 Synced " + (dv.last ? (mins < 1 ? "just now" : mins + " min ago") : "not yet") : dv.linked ? "Linked to Google Drive \u2022 Sign in again to sync" : "Not connected to Google Drive";
-  useEffect(() => { if (!connected || dv.auto === false) return; const i = setTimeout(sync, 8000); return () => clearTimeout(i); }, [extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, creditPaid, smallText, emg, vitals]);
+  useEffect(() => { if (!connected || dv.auto === false) return; const i = setTimeout(sync, 8000); return () => clearTimeout(i); }, [rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals]);
 
   return {
     open: dOpen,

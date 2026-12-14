@@ -1,13 +1,12 @@
 import { useEffect, useRef } from "react";
 import { isoOf, parseDateS } from "../lib/dates";
-import { nextId } from "../lib/parse";
 import { deleteImage } from "../lib/imageStore";
 import { p2 } from "../lib/time";
 import { validate } from "../lib/validate";
 import { repeatDates } from "../lib/repeat";
 
 export const useTaskForm = ({
-  tasks, recentTasks, allItems, categories, shortcuts, cliTemplate, noteLimit, fmt, flash, today,
+  tasks, recentTasks, allItems, nextTaskId, moveTaskBetween, startSnack, categories, shortcuts, cliTemplate, noteLimit, fmt, flash, today,
   dateFormat, timeStep, mCode, mDate, mDateS, mHH, mMM, mSched, mHeavy, mDur, mEndS,
   restS, restE, setMTitle, setMCode, setMDur, setMEndS, setMHeavy, setMPri, setMNotes,
   setMDate, setMDateS, setMHH, setMMM, setMNum, setCli, setBadge, preview, cli, selectedDate,
@@ -67,7 +66,7 @@ export const useTaskForm = ({
     const repN = !mAlreadyDid && mCode === "HM" && mSched && choreRe.test(mTitle) ? (mRep === "daily" ? 7 : mRep === "weekly" ? 4 : 1) : 1;
     const receiptWillBeSaved = mCode === "FI" && +mAmt > 0 && !(mRepM && mSched && !mAlreadyDid);
     if (burnout) setTimeout(() => flash("Consider adding a rest day to avoid over-exertion"), 1800);
-    if (mCode === "FI" && mRepM && mSched && !mAlreadyDid) { const dates = repeatDates(mDate, "monthly", 6), ex = { ...(remV ? { rem: remV } : {}), ...(+mAmt > 0 ? { amt: +mAmt, cur: mCur, rate: mCur === baseCurrency ? 1 : +mRate, pay: "Pending", credit: mCredit } : {}) }; const seriesId = "SR-" + Date.now().toString(36); setExtras((e) => { const created = []; for (let k = 0; k < 6; k++) { const id = nextId("FI", [...e, ...created]); created.push({ id, cat: "Finance", title: mTitle.trim(), notes: mNotes.trim(), t: mTime, flex: false, date: dates[k], pri: mPri, seriesId, ...ex }); } return [...e, ...created]; }); flash("6 monthly bills scheduled"); } else if (repN > 1) { const dates = repeatDates(mDate, mRep, repN), seriesId = "SR-" + Date.now().toString(36); setExtras((e) => { const created = []; for (let k = 0; k < repN; k++) { const id = nextId("HM", [...e, ...created]); created.push({ id, cat: "Home", title: mTitle.trim(), notes: mNotes.trim(), t: mTime, flex: false, date: dates[k], pri: mPri, seriesId, ...(remV ? { rem: remV } : {}) }); } return [...e, ...created]; }); flash(repN + " " + mRep + " chores scheduled"); } else
+    if (mCode === "FI" && mRepM && mSched && !mAlreadyDid) { const dates = repeatDates(mDate, "monthly", 6), ex = { ...(remV ? { rem: remV } : {}), ...(+mAmt > 0 ? { amt: +mAmt, cur: mCur, rate: mCur === baseCurrency ? 1 : +mRate, pay: "Pending", credit: mCredit } : {}) }; const seriesId = "SR-" + Date.now().toString(36); setExtras((e) => { const created = []; for (let k = 0; k < 6; k++) { const id = nextTaskId("FI", created); created.push({ id, cat: "Finance", title: mTitle.trim(), notes: mNotes.trim(), t: mTime, flex: false, date: dates[k], pri: mPri, seriesId, ...ex }); } return [...e, ...created]; }); flash("6 monthly bills scheduled"); } else if (repN > 1) { const dates = repeatDates(mDate, mRep, repN), seriesId = "SR-" + Date.now().toString(36); setExtras((e) => { const created = []; for (let k = 0; k < repN; k++) { const id = nextTaskId("HM", created); created.push({ id, cat: "Home", title: mTitle.trim(), notes: mNotes.trim(), t: mTime, flex: false, date: dates[k], pri: mPri, seriesId, ...(remV ? { rem: remV } : {}) }); } return [...e, ...created]; }); flash(repN + " " + mRep + " chores scheduled"); } else
     create({ code: mCode, title: mTitle.trim(), notes: [mNotes.trim(), mNum && "Qty " + mNum].filter(Boolean).join(" \u00b7 "), date: mDate, time: mSched ? +mHH * 60 + +mMM : null, pri: mPri, completed: mAlreadyDid, extra: { ...(remV ? { rem: remV } : {}), ...(mCode === "FN" ? { dur: durEff, heavy: mHeavy } : mSched ? { dur: durEff } : {}), ...(mCode === "FI" && +mAmt > 0 ? { amt: +mAmt, cur: mCur, rate: mCur === baseCurrency ? 1 : +mRate, pay: mPay, credit: mCredit, ...(mRcId ? { receiptId: mRcId } : mRc ? { rcpt: mRc } : {}) } : {}) } });
     if (!receiptWillBeSaved && mRcId) deleteImage(mRcId);
     setManual(false); setMRem("default"); setMRemC(""); setMPay("Pending"); setMCredit(false); setMRepM(false); setMRc(""); setMRcId(""); setMRep("once"); setMDur(""); setMEndS(""); setDurCustom(false); try { localStorage.removeItem("zs_draft"); } catch (e) {} setMHeavy(true); setMAmt(""); setMRate(""); setMTitle(""); setMNotes(""); setMNum(""); setMCode("PT"); setMPri("Medium"); setMSched(true); setMAlreadyDid(false); setMKeys(false); setMDate(today); setMTried(false);
@@ -89,13 +88,14 @@ export const useTaskForm = ({
     const isTask = item.t != null;
     if (sched) {
       n.t = +hh * 60 + +mm; n.flex = false; n.date = date || today;
-      if (isTask) setExtras((e) => e.map((x) => (x.id === item.id ? n : x)));
-      else { setBacklog((b) => b.filter((x) => x.id !== item.id)); setExtras((e) => [...e, n]); }
     } else {
       delete n.t; delete n.flex;
-      if (isTask) { setExtras((e) => e.filter((x) => x.id !== item.id)); setBacklog((b) => [...b, n]); }
-      else setBacklog((b) => b.map((x) => (x.id === item.id ? n : x)));
     }
+    if (sched !== isTask) {
+      moveTaskBetween(item.id, sched ? "extras" : "backlog", n);
+      startSnack("Moved " + item.title, () => moveTaskBetween(item.id, isTask ? "extras" : "backlog", item));
+    } else if (sched) setExtras((items) => items.map((current) => current.id === item.id ? n : current));
+    else setBacklog((items) => items.map((current) => current.id === item.id ? n : current));
     setEd(null); flash(item.id + (sched ? " scheduled for " + n.date + " " + fmt(n.t) : " moved to backlog"));
   };
 

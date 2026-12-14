@@ -62,6 +62,10 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | Source signature | Purpose |
 |---|---|
 | `export const missedRemindersBetween = (events, after, through, seenKeys = new Set()) =>` | Returns unseen reminder events due after a saved active time and through the current time. |
+| `export const scheduledTaskReminderCandidates = (tasks, done = {}, skipped = {}, off = {}, remDef = {}) =>` | Returns eligible scheduled tasks and their reminder lead times, excluding tombstoned, completed, skipped, or hidden tasks. |
+| `export const scheduledMedicationReminderCandidates = (doses, freq = {}, taken = {}, weekday, date) =>` | Returns due medication doses while excluding tombstones and doses already taken on that date. |
+| `export const scheduledNotificationCandidates = (notifications) =>` | Returns active scheduled notifications only. |
+| `export const scheduledNotificationReminderEvents = (notifications, after, through) =>` | Builds browser/native reminder events from active notifications within the requested time window. |
 | `export const supportsNotificationTriggers = (scope, registration) =>` | Detects the browser's TimestampTrigger and service-worker notification capabilities. |
 | `export const showReminderNotification = async (registration, title, options, NotificationConstructor) =>` | Uses the service-worker notification API when available and falls back to the page Notifications API; throws when neither is available. |
 | `export const syncNotificationTriggers = async (registration, events, TimestampTrigger, now = Date.now(), hideDetailsOnLockScreen = true) =>` | Reconciles future service-worker notifications using Notification Triggers when supported and applies lock-screen privacy to Health/medication events. |
@@ -110,10 +114,11 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `export const isValidQty = (qty) =>` | Accepts positive shopping quantities of at least 0.01. |
 | `export const isValidShoppingQty = (qty) =>` | Accepts positive shopping ledger quantities greater than zero. |
 | `export const formatQty = (qty, unit) =>` | Formats a quantity with a supported unit and removes trailing zeros. |
-| `export const sortShoppingItems = (items) =>` | Moves unbought shopping items before bought items, then sorts bought items by purchase time. |
-| `export const ledgerTotals = (rows) =>` | Totals income, expenses, credit use, and net value while excluding shopping rows. |
-| `export const createLinkedExpense = (rows, shoppingId, amount, date, expenseId) =>` | Updates a shopping row with a price and creates a linked expense once. |
-| `export const removeLinkedExpense = (rows, shoppingId) =>` | Removes a shopping row’s linked expense and restores it to an unbought state. |
+| `export const sortShoppingItems = (items) =>` | Excludes tombstoned shopping rows, moves unbought rows before bought rows, then sorts bought rows by purchase time. |
+| `export const ledgerTotals = (rows) =>` | Totals active income, expenses, credit use, and net value while excluding shopping rows. |
+| `export const createLinkedExpense = (rows, shoppingId, amount, date, expenseId, clock = Date.now) =>` | Updates a shopping row and creates its linked expense with sync metadata. |
+| `export const removeLinkedExpense = (rows, shoppingId, clock = Date.now) =>` | Removes a shopping row’s active linked expense and restores it to an unbought state with updated metadata; the tombstone-aware setter retains the removed row. |
+| `export const deleteShoppingItem = (rows, shoppingId) =>` | Removes a shopping item and linked expense from the active proposal so the collection setter tombstones both. |
 | `export const migrateShoppingItems = (items) =>` | Normalizes shopping checklist quantities, units, and bought state. |
 | `export const migrateShoppingLedger = (rows) =>` | Normalizes shopping ledger quantities, units, bought state, and prices. |
 
@@ -171,6 +176,7 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `export const replaceTombstonedRecords = (replacement) =>` | Validates unique IDs and returns replacement rows without altering their metadata. |
 | `export const createTombstonedCollection = (rawItems, setRawItems, clock = Date.now) =>` | Creates the `{ items, rawItems, set, replace }` collection interface with an injectable clock. |
 | `export const moveBetween = (extras, backlog, id, destination, changes = {}, clock = Date.now) =>` | Moves an item between scheduled and backlog arrays without creating a delete/create pair. |
+| `export const moveTombstonedBetween = (rawExtras, rawBacklog, id, destination, sourceItem, clock = Date.now) =>` | Moves a row between raw task collections, preserves unrelated tombstones, and avoids tombstoning the moved row. |
 
 ### `src/lib/backupData.js`
 
@@ -281,15 +287,15 @@ The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/
 | Module and source signature | Purpose |
 |---|---|
 | `src/hooks/useClock.js` — `export const useClock = (interval = 5000) =>` | Returns current time state and refreshes it at the supplied interval. |
-| `src/hooks/useTombstoned.js` — `export const useTombstoned = (initialItems = [], { clock = Date.now } = {}) =>` | Exposes active `items`, full `rawItems`, tombstone-aware `set`, and metadata-preserving `replace` for a collection. |
-| `src/hooks/useDriveSync.js` — `export const useDriveSync = ({ saved, applyData, collectBackup, flash, clock, extras, backlog, done, skipped, taken, medications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger, budget, creditOpen, mCredit, habits, goals, surplus, notifOn, notifLog, checks, notifs, touched, creditPaid, smallText, emg, vitals }) =>` | Owns Google Drive preferences, authentication, synchronization, encryption prompts, and auto-sync scheduling. |
-| `src/hooks/useFinance.js` — `export const useFinance = (saved) =>` | Owns budget, ledger, credit, habit, goal, and savings state. |
-| `src/hooks/useHealth.js` — `export const useHealth = ({ saved, selectedDate, today, meals, days, flash, startSnack }) =>` | Owns medication, adherence, consultation, emergency, vitals, and related actions. |
+| `src/hooks/useTombstoned.js` — `export const useTombstoned = (initialItems = [], { clock = Date.now } = {}) =>` | Exposes active `items`, full `rawItems`, tombstone-aware `set`, and metadata-preserving `replace` (including functional hydration merges) for a collection. |
+| `src/hooks/useDriveSync.js` — `export const useDriveSync = ({ saved, applyData, collectBackup, flash, clock, rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals }) =>` | Owns Google Drive preferences, authentication, synchronization, encryption prompts, and auto-sync scheduling; tombstoned collections are persisted through raw arrays while local-data checks count active rows. |
+| `src/hooks/useFinance.js` — `export const useFinance = (saved) =>` | Owns budget, credit, and savings state; habits, goals, and ledger expose active rows plus raw rows through tombstone-aware setters and metadata-preserving replacements. Retained default-ID tombstones prevent default re-creation, and startup goal-overflow recovery considers active goals only. |
+| `src/hooks/useHealth.js` — `export const useHealth = ({ saved, selectedDate, today, meals, days, flash, startSnack }) =>` | Owns medication rows and vitals through `useTombstoned`, exposing active rows to health calculations/views and raw rows for persistence; frequency and consultation edits update the owning medication timestamp, while delete/undo preserves orphaned taken/frequency/consultation state. Also owns adherence, emergency, and related actions. |
 | `src/hooks/useLocalState.js` — `export const useLocalState = (key, initialValue, migrate = (value) => value) =>` | Initializes state from local-storage JSON, applies the migration callback, and persists state changes. |
-| `src/hooks/useNotifications.js` — `export const useNotifications = (saved) =>` | Owns notification, command-line, trigger-status, and missed-reminder state. |
+| `src/hooks/useNotifications.js` — `export const useNotifications = (saved) =>` | Owns notification and notification-log rows through tombstone-aware `{ items, rawItems, set, replace }` collections, alongside command-line, trigger-status, and missed-reminder state. `appendNotificationLogRows` deduplicates against active and tombstoned IDs/keys while retaining at most 100 active rows. |
 | `src/hooks/useSecurity.js` — `export const useSecurity = ({ savedPin, tab, flash }) =>` | Owns PIN, biometric, lock, and protected-screen access state and actions. |
-| `src/hooks/useTasks.js` — `export const useTasks = ({ saved, selectedDate, categories, formatTime, parseCommand, defaultCurrency }) =>` | Owns task/form state and derives filtered, sorted task collections for the app. |
-| `src/hooks/useTaskForm.js` — `export const useTaskForm = ({ tasks, recentTasks, allItems, categories, shortcuts, cliTemplate, noteLimit, fmt, flash, today, dateFormat, timeStep, mCode, mDate, mDateS, mHH, mMM, mSched, mHeavy, mDur, mEndS, restS, restE, setMTitle, setMCode, setMDur, setMEndS, setMHeavy, setMPri, setMNotes, setMDate, setMDateS, setMHH, setMMM, setMNum, setCli, setBadge, preview, cli, selectedDate, toMin, mTitle, mNotes, mNum, mTried, mAlreadyDid, mPri, mAmt, mCur, mRate, mRem, mRemC, mRep, mRepM, mPay, mCredit, mRc, mRcId, baseCurrency, choreRe, isLocked, done, ed, extras, backlog, touched, create, setManual, setMTried, setMRem, setMRemC, setMPay, setMCredit, setMRepM, setMRc, setMRcId, setMRep, setDurCustom, setMAmt, setMRate, setMSched, setMAlreadyDid, setMKeys, setExtras, setBacklog, setDone, setTouched, setEd }) =>` | Owns manual-form helpers, validation/errors, CLI and manual saves, edit/reschedule actions, repeat scheduling, and draft persistence using state from `useTasks`. |
+| `src/hooks/useTasks.js` — `export const useTasks = ({ saved, selectedDate, categories, formatTime, parseCommand, defaultCurrency }) =>` | Owns task/form state, initializes scheduled and backlog rows with `useTombstoned`, and derives active-only task lists, counts, search results, and CLI previews. Exposes raw rows only for persistence/sync and ID allocation. |
+| `src/hooks/useTaskForm.js` — `export const useTaskForm = ({ tasks, recentTasks, allItems, nextTaskId, moveTaskBetween, startSnack, categories, shortcuts, cliTemplate, noteLimit, fmt, flash, today, dateFormat, timeStep, mCode, mDate, mDateS, mHH, mMM, mSched, mHeavy, mDur, mEndS, restS, restE, setMTitle, setMCode, setMDur, setMEndS, setMHeavy, setMPri, setMNotes, setMDate, setMDateS, setMHH, setMMM, setMNum, setCli, setBadge, preview, cli, selectedDate, toMin, mTitle, mNotes, mNum, mTried, mAlreadyDid, mPri, mAmt, mCur, mRate, mRem, mRemC, mRep, mRepM, mPay, mCredit, mRc, mRcId, baseCurrency, choreRe, isLocked, done, ed, extras, backlog, touched, create, setManual, setMTried, setMRem, setMRemC, setMPay, setMCredit, setMRepM, setMRc, setMRcId, setMRep, setDurCustom, setMAmt, setMRate, setMSched, setMAlreadyDid, setMKeys, setExtras, setBacklog, setDone, setTouched, setEd }) =>` | Owns manual-form helpers, validation/errors, CLI and manual saves, edit/reschedule actions, repeat scheduling, and draft persistence; scheduled/backlog mutations use the tombstone-aware setters and cross-list moves use `moveTaskBetween`. |
 | `src/hooks/useAppUpdate.js` — `export const useAppUpdate = () =>` | Registers PWA update handling and checks the service worker on load, visibility changes, and every 30 minutes. |
 | `src/hooks/useNow.js` — `export const useNow = () =>` | Publishes a second-resolution timestamp through a shared external-store subscription while the document is visible. |
 | `src/hooks/usePdfExport.js` — `export const usePdfExport = ({ tasks, backlog, done, skipped, todayNow, nowMin, fmt, baseCur, isPaid, fRows, totInc, totExp, monthKey, net, budget, doses, DAYS, freq, taken, consultState, taskStatus, flash, setExp }) =>` | Returns `buildRows`, `exportCsv`, and `exportPdf` for schedule, finance, and medication reports. |
@@ -317,14 +323,14 @@ The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/
 | `src/components/OverflowMenu.jsx` — `export const OverflowMenu = ({ items = [], label = "More options", icon = MoreHorizontal }) =>` | Renders a keyboard-accessible overflow menu. |
 | `src/components/SegmentedControl.jsx` — `export const SegmentedControl = ({ options, value, onChange, height = 40 }) =>` | Renders an accessible segmented selector with arrow-key navigation. |
 | `src/components/Toggle.jsx` — `export const Toggle = ({ checked, onChange, label }) =>` | Renders a labeled switch-style checkbox. |
-| `src/components/ChecklistSheet.jsx` — `export const ChecklistSheet = ({ open, checks, list, setList, input, setInput, onAdd, onToggle, onDelete, onEdit, onClearCompleted, onClose }) =>` | Renders the daily tasks and grocery checklist sheet, including shopping quantity and expense controls. |
+| `src/components/ChecklistSheet.jsx` — `export const ChecklistSheet = ({ open, checks, list, setList, input, setInput, onAdd, onToggle, onDelete, onEdit, onClearCompleted, onClose }) =>` | Renders the active daily tasks and grocery checklist rows, including shopping quantity and expense controls. |
 | `src/components/DeleteSeriesSheet.jsx` — `export const DeleteSeriesSheet = ({ item, onClose, onDelete }) =>` | Confirms whether one or all future occurrences of a repeating task should be deleted. |
 | `src/components/DriveBackupSheet.jsx` — `export const DriveBackupSheet = ({ open, connected, status, busy, error, linked, autoSync, onSync, onToggleAuto, onDisconnect, onClose, ...encryptionProps }) =>` | Renders Google Drive backup controls, optional encryption setup, passphrase entry, and encryption-mode confirmation. |
 | `src/components/EmergencySheet.jsx` — `export const EmergencySheet = ({ emergency, onChange, onClose }) =>` | Edits emergency profile details and contact phone numbers. |
 | `src/components/EditTaskSheet.jsx` — `export const EditTaskSheet = ({ data, actions }) =>` | Renders task edit and reschedule controls. |
 | `src/components/TaskFormSheet.jsx` — `export const TaskFormSheet = ({ data, actions }) =>` | Renders new-task entry, quick-command input, validation feedback, and the sticky save action. |
 | `src/components/HabitsGoalsSheet.jsx` — `export const HabitsGoalsSheet = ({ data, actions }) =>` | Renders habit streaks and savings-goal controls. |
-| `src/components/HistorySheet.jsx` — `export const HistorySheet = ({ open, tasks, done, notifications, today, formatTime, formatDate, filter, setFilter, onDelete, onClose }) =>` | Displays prior tasks and notification events with delete/undo callbacks. |
+| `src/components/HistorySheet.jsx` — `export const HistorySheet = ({ open, tasks, done, notifications, today, formatTime, formatDate, filter, setFilter, onDelete, onClose }) =>` | Displays prior active tasks and notification-log rows with delete/undo callbacks. |
 | `src/components/MedicationSheet.jsx` — `export const MedicationSheet = ({ open, editing, form, setForm, meals, days, onSave, onClose }) =>` | Edits medication details and schedules. |
 | `src/components/MicrophoneHelpSheet.jsx` — `export const MicrophoneHelpSheet = ({ onClose, onRetry }) =>` | Explains microphone permission setup for voice entry. |
 | `src/components/MissedRemindersSheet.jsx` — `export const MissedRemindersSheet = ({ open, reminders, formatDate, formatTime, onClose }) =>` | Lists reminders that were due while the app was closed. |
@@ -376,7 +382,7 @@ The root `App` component coordinates feature hooks, persistence, callbacks, and 
 | `const lsGet = (k, d) =>` | App-local local-storage string reader with fallback. |
 | `const readLastActive = () =>` | Reads the last-active timestamp, or the current time as fallback. |
 | `const saveLastActive = (value) =>` | Persists the last-active timestamp. |
-| `const readPendingMissed = () =>` | Reads and validates queued missed-reminder records from local storage. |
+| `const readPendingMissed = () =>` | Reads and validates queued missed-reminder records from local storage; missed-log updates flow through the tombstone-aware setter, and persisted payloads retain raw rows. |
 | `const makeMigrationDefaults = (today, existing = false) =>` | Builds typed default saved data for the supplied date and restore state. |
 
 `const loadTess = loadTesseract` is an alias to the library function, not a separate implementation.
@@ -545,6 +551,7 @@ These are configuration/data values, not callable functions.
 - **Surplus:** Unallocated savings can be allocated to goals; goal overflow returns to surplus.
 - **Drive auto-sync:** Optional Google Drive appdata synchronization can restore a newer backup or upload local state; optional passphrase encryption is off by default and stores the passphrase in memory only.
 - **Record-sync foundations:** `src/lib/syncEngine.js` provides validated per-record conversion and deterministic last-write-wins merging; it is not yet wired into the Drive backup flow or app readers.
+- **Task tombstones:** Scheduled tasks (`extras`) and backlog items use `useTombstoned`; app readers receive active `items`, while persistence, backup, and Drive snapshots include `rawItems`. Moving between the two lists preserves the logical task record, and deleting a task retains its completion/status keys and receipt images.
 - **PIN lockout:** Five incorrect PIN attempts trigger a 30-second lockout; failure count and expiry are stored in `zs_lock`.
 - **Service worker:** `vite-plugin-pwa` generates the Workbox service worker and manifest from `vite.config.js`; registration code is emitted by the plugin.
 
@@ -552,7 +559,7 @@ These are configuration/data values, not callable functions.
 
 - Browser support for Notification Triggers is limited. Service-worker and page notification APIs provide best-effort delivery only; a PWA cannot promise reliable background notifications while closed.
 - Medication records are now persisted and migrated by `src/lib/medications.js`; no separate hard-coded medication array is used by the health hook.
-- Schema 9 adds `updatedAt` and `deleted` metadata to persisted record arrays. The tombstoned collection helpers exist, but current app readers and persistence have not been switched to their `items`/`rawItems` interface.
+- Schema 9 adds `updatedAt` and `deleted` metadata to persisted record arrays. Only `extras` and `backlog` currently use the tombstone-aware interface; the other record collections and purge policy remain unchanged.
 - Voice parsing in `src/lib/voice.js` is English-only.
 - The New task form and some remaining dialog and orchestration logic are still in `src/App.jsx`; the App-size refactor is ongoing.
 

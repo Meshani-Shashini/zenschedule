@@ -1,4 +1,5 @@
 import { reminderNotificationContent } from "./reminderContent";
+import { isoOf } from "./dates";
 
 const TRIGGER_TAG = "zs-trigger:";
 
@@ -6,6 +7,41 @@ export const missedRemindersBetween = (events, after, through, seenKeys = new Se
   events
     .filter((event) => event.when > after && event.when <= through && !seenKeys.has(event.key))
     .sort((a, b) => a.when - b.when);
+
+export const scheduledTaskReminderCandidates = (tasks, done = {}, skipped = {}, off = {}, remDef = {}) =>
+  tasks
+    .filter((task) => task && task.deleted !== true && task.t != null && task.date &&
+      !done[task.id] && !skipped[task.id] && !off[task.cat])
+    .map((task) => ({
+      task,
+      lead: task.rem != null
+        ? task.rem
+        : remDef[task.cat === "Fitness" ? "Health" : task.cat] || 30,
+    }));
+
+export const scheduledMedicationReminderCandidates = (doses, freq = {}, taken = {}, weekday, date) =>
+  doses.filter((medication) => medication && medication.deleted !== true &&
+    (freq[medication.id] || medication.days)[weekday] && !taken[medication.id + "|" + date]);
+
+export const scheduledNotificationCandidates = (notifications) =>
+  notifications.filter((notification) => notification && notification.deleted !== true);
+
+export const scheduledNotificationReminderEvents = (notifications, after, through) =>
+  scheduledNotificationCandidates(notifications).flatMap((notification) => {
+    const whenDate = new Date(notification.date + "T00:00:00");
+    whenDate.setMinutes(notification.t);
+    const when = whenDate.getTime();
+    if (!(when > after && when <= through)) return [];
+    return [{
+      key: notification.id + notification.date,
+      title: notification.title,
+      kind: "Notification",
+      body: "",
+      when,
+      date: isoOf(whenDate),
+      minutes: whenDate.getHours() * 60 + whenDate.getMinutes(),
+    }];
+  });
 
 export const supportsNotificationTriggers = (scope, registration) =>
   typeof scope?.TimestampTrigger === "function" &&

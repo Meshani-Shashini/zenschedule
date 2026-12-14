@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { at } from "../test/helpers";
 import {
   missedRemindersBetween,
+  scheduledMedicationReminderCandidates,
+  scheduledNotificationCandidates,
+  scheduledNotificationReminderEvents,
+  scheduledTaskReminderCandidates,
   showReminderNotification,
   supportsNotificationTriggers,
   syncNotificationTriggers,
@@ -100,6 +104,51 @@ describe("missedRemindersBetween", () => {
   });
 });
 
+describe("scheduledTaskReminderCandidates", () => {
+  it("does not produce reminders for tombstoned tasks", () => {
+    const tasks = [
+      { id: "active", title: "Active task", date: "2026-12-14", t: 540, cat: "Personal" },
+      { id: "deleted", title: "Removed task", date: "2026-12-14", t: 600, cat: "Personal", deleted: true },
+    ];
+
+    expect(scheduledTaskReminderCandidates(tasks).map(({ task }) => task.id)).toEqual(["active"]);
+  });
+});
+
+describe("scheduledMedicationReminderCandidates", () => {
+  it("does not produce reminders for tombstoned medications or doses already taken", () => {
+    const doses = [
+      { id: "active", name: "Active", days: [1, 0, 0, 0, 0, 0, 0] },
+      { id: "deleted", name: "Deleted", days: [1, 0, 0, 0, 0, 0, 0], deleted: true },
+      { id: "taken", name: "Taken", days: [1, 0, 0, 0, 0, 0, 0] },
+    ];
+
+    expect(scheduledMedicationReminderCandidates(
+      doses,
+      {},
+      { "taken|2026-12-14": 1 },
+      0,
+      "2026-12-14",
+    ).map((medication) => medication.id)).toEqual(["active"]);
+  });
+});
+
+describe("scheduledNotificationCandidates", () => {
+  it("filters deleted notifications from browser and native reminder events", () => {
+    const date = "2026-12-14";
+    const when = new Date(date + "T00:00:00");
+    when.setMinutes(600);
+    const notifications = [
+      { id: "active", title: "Active", date, t: 600, deleted: false },
+      { id: "deleted", title: "Deleted", date, t: 660, deleted: true },
+    ];
+
+    expect(scheduledNotificationCandidates(notifications).map(({ id }) => id)).toEqual(["active"]);
+    expect(scheduledNotificationReminderEvents(notifications, when.getTime() - 1, when.getTime() + 1))
+      .toMatchObject([{ key: "active" + date, title: "Active", kind: "Notification", when: when.getTime() }]);
+  });
+});
+
 describe("supportsNotificationTriggers", () => {
   const TimestampTrigger = class {};
   const registration = {
@@ -148,6 +197,28 @@ describe("showReminderNotification", () => {
 });
 
 describe("syncNotificationTriggers", () => {
+  it("schedules only active notification records", async () => {
+    const date = "2026-12-14";
+    const when = new Date(date + "T00:00:00");
+    when.setMinutes(600);
+    class FakeTimestampTrigger {
+      constructor(timestamp) { this.timestamp = timestamp; }
+    }
+    const registration = {
+      getNotifications: vi.fn().mockResolvedValue([]),
+      showNotification: vi.fn().mockResolvedValue(undefined),
+    };
+    const events = scheduledNotificationReminderEvents([
+      { id: "active", title: "Active", date, t: 600 },
+      { id: "deleted", title: "Deleted", date, t: 660, deleted: true },
+    ], when.getTime() - 1, when.getTime() + 1);
+
+    await expect(syncNotificationTriggers(registration, events, FakeTimestampTrigger, when.getTime() - 1))
+      .resolves.toMatchObject({ scheduled: 1 });
+    expect(registration.showNotification).toHaveBeenCalledOnce();
+    expect(registration.showNotification.mock.calls[0][1].tag).toBe("zs-trigger:active" + date);
+  });
+
   it("schedules future events once and closes stale future notifications", async () => {
     const now = 100;
     class FakeTimestampTrigger {

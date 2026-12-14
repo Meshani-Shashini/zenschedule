@@ -12,7 +12,9 @@ export const useTombstoned = (initialItems = [], { clock = Date.now } = {}) => {
     });
   }, [clock]);
   const replace = useCallback((replacement) => {
-    setRawItems(replaceTombstonedRecords(replacement));
+    setRawItems((current) => replaceTombstonedRecords(
+      typeof replacement === "function" ? replacement(current) : replacement,
+    ));
   }, []);
   const items = useMemo(() => activeRecords(rawItems), [rawItems]);
 

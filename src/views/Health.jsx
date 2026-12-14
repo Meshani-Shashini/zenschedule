@@ -28,7 +28,7 @@ export const Health = ({ data, actions }) => {
     openMedForm,
     setCForm,
     setConsult,
-    setFreq,
+    setMedicationFrequency,
     setOff,
     setShift,
     setTaken,
@@ -68,7 +68,7 @@ export const Health = ({ data, actions }) => {
           <div className="flex gap-1">
             {DAYS.map((day, index) => {
               const schedule = freq[medication.id] || medication.days;
-              return <button key={day} onClick={() => setFreq((current) => { const next = [...(current[medication.id] || medication.days)]; next[index] = next[index] ? 0 : 1; return { ...current, [medication.id]: next }; })} className="flex-1 h-11 rounded-lg text-[11px] font-medium" style={{ background: schedule[index] ? C.blue : C.line, color: schedule[index] ? "#fff" : C.t2 }}>{day}</button>;
+              return <button key={day} onClick={() => setMedicationFrequency(medication.id, (current) => { const next = [...current]; next[index] = next[index] ? 0 : 1; return next; })} className="flex-1 h-11 rounded-lg text-[11px] font-medium" style={{ background: schedule[index] ? C.blue : C.line, color: schedule[index] ? "#fff" : C.t2 }}>{day}</button>;
             })}
           </div>
           <div>

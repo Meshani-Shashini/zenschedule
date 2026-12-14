@@ -4,8 +4,9 @@ const assertUniqueIds = (items) => {
   if (!Array.isArray(items)) throw new TypeError("A tombstoned collection must be an array.");
   const ids = new Set();
   for (const item of items) {
-    if (!isRecord(item) || typeof item.id !== "string" || !item.id) {
-      throw new TypeError("Every tombstoned record must have a non-empty string id.");
+    if (!isRecord(item) ||
+      !((typeof item.id === "string" && item.id) || (typeof item.id === "number" && Number.isFinite(item.id)))) {
+      throw new TypeError("Every tombstoned record must have a non-empty string or finite numeric id.");
     }
     if (ids.has(item.id)) throw new TypeError(`Duplicate tombstoned record id: ${item.id}`);
     ids.add(item.id);
@@ -79,7 +80,9 @@ export const createTombstonedCollection = (rawItems, setRawItems, clock = Date.n
     });
   },
   replace: (replacement) => {
-    setRawItems(replaceTombstonedRecords(replacement));
+    setRawItems((current) => replaceTombstonedRecords(
+      typeof replacement === "function" ? replacement(current) : replacement,
+    ));
   },
 });
 
@@ -103,4 +106,33 @@ export const moveBetween = (extras, backlog, id, destination, changes = {}, cloc
   return destination === "extras"
     ? { extras: nextTarget, backlog: nextSource }
     : { extras: nextSource, backlog: nextTarget };
+};
+
+export const moveTombstonedBetween = (rawExtras, rawBacklog, id, destination, sourceItem, clock = Date.now) => {
+  if (destination !== "extras" && destination !== "backlog") {
+    throw new TypeError('Move destination must be "extras" or "backlog".');
+  }
+  const extras = activeRecords(rawExtras);
+  const backlog = activeRecords(rawBacklog);
+  const source = destination === "extras" ? backlog : extras;
+  if (!source.some((item) => item.id === id)) {
+    return { extras: rawExtras, backlog: rawBacklog, moved: false };
+  }
+  const moveExtras = destination === "backlog" && sourceItem
+    ? extras.map((item) => item.id === id ? sourceItem : item)
+    : extras;
+  const moveBacklog = destination === "extras" && sourceItem
+    ? backlog.map((item) => item.id === id ? sourceItem : item)
+    : backlog;
+  const moved = moveBetween(moveExtras, moveBacklog, id, destination, {}, clock);
+  const keepTombstones = (items, rawItems) => [
+    ...items,
+    ...rawItems.filter((item) => item?.deleted === true && item.id !== id),
+  ];
+
+  return {
+    extras: keepTombstones(moved.extras, rawExtras),
+    backlog: keepTombstones(moved.backlog, rawBacklog),
+    moved: true,
+  };
 };

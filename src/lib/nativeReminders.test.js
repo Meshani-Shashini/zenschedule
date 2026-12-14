@@ -20,6 +20,7 @@ vi.mock("@capacitor/core", () => ({ Capacitor }), { virtual: true });
 vi.mock("@capacitor/local-notifications", () => ({ LocalNotifications }), { virtual: true });
 
 import { isNative, syncNativeReminders, toNativeEvents } from "./nativeReminders";
+import { scheduledNotificationReminderEvents } from "./reminders";
 
 describe("native reminders", () => {
   beforeEach(() => {
@@ -66,6 +67,20 @@ describe("native reminders", () => {
     expect(scheduled.notifications[0]).toMatchObject({
       schedule: { at: new Date(now + 1000), allowWhileIdle: true },
     });
+  });
+
+  it("does not schedule tombstoned notification records", async () => {
+    const date = "2026-12-14";
+    const when = new Date(date + "T00:00:00");
+    when.setMinutes(600);
+    const events = scheduledNotificationReminderEvents([
+      { id: "active", title: "Active", date, t: 600 },
+      { id: "deleted", title: "Deleted", date, t: 660, deleted: true },
+    ], when.getTime() - 1, when.getTime() + 1);
+
+    await syncNativeReminders(toNativeEvents(events), when.getTime() - 1);
+
+    expect(LocalNotifications.schedule.mock.calls[0][0].notifications).toHaveLength(1);
   });
 
   it("schedules no more than 60 upcoming events", async () => {

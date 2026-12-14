@@ -18,6 +18,7 @@ export const formatQty = (qty, unit) => {
 
 export const sortShoppingItems = (items) =>
   items
+    .filter((item) => item && item.deleted !== true)
     .map((item, index) => ({ item, index }))
     .sort((a, b) => {
       const aBought = typeof a.item.bought === "boolean" ? a.item.bought : !!a.item.done;
@@ -33,7 +34,7 @@ export const sortShoppingItems = (items) =>
     .map(({ item }) => item);
 
 export const ledgerTotals = (rows) => {
-  const financialRows = rows.filter((row) => row && typeof row === "object" && row.kind !== "shopping");
+  const financialRows = rows.filter((row) => row && typeof row === "object" && row.deleted !== true && row.kind !== "shopping");
   const amountOf = (row) => {
     const amount = Number(row.amount ?? row.amt);
     return Number.isFinite(amount) ? amount : 0;
@@ -46,14 +47,15 @@ export const ledgerTotals = (rows) => {
   return { income, expenses, creditUsed, net: income - expenses };
 };
 
-export const createLinkedExpense = (rows, shoppingId, amount, date, expenseId) => {
+export const createLinkedExpense = (rows, shoppingId, amount, date, expenseId, clock = Date.now) => {
   const price = Number(amount);
-  const shoppingItem = rows.find((row) => row.id === shoppingId && row.kind === "shopping");
+  const shoppingItem = rows.find((row) => row.id === shoppingId && row.kind === "shopping" && row.deleted !== true);
   if (!shoppingItem || !Number.isFinite(price) || price <= 0) return rows;
-  if (rows.some((row) => row.sourceId === shoppingId)) return rows;
+  if (rows.some((row) => row.deleted !== true && row.sourceId === shoppingId)) return rows;
+  const updatedAt = clock();
 
   return [
-    ...rows.map((row) => row.id === shoppingId ? { ...row, amount: price } : row),
+    ...rows.map((row) => row.id === shoppingId ? { ...row, amount: price, updatedAt, deleted: false } : row),
     {
       id: expenseId,
       name: shoppingItem.name,
@@ -62,16 +64,26 @@ export const createLinkedExpense = (rows, shoppingId, amount, date, expenseId) =
       credit: false,
       date,
       sourceId: shoppingId,
+      updatedAt,
+      deleted: false,
     },
   ];
 };
 
-export const removeLinkedExpense = (rows, shoppingId) =>
-  rows
+export const removeLinkedExpense = (rows, shoppingId, clock = Date.now) => {
+  const hasShoppingItem = rows.some((row) => row.id === shoppingId);
+  const hasLinkedExpense = rows.some((row) => row.sourceId === shoppingId);
+  if (!hasShoppingItem && !hasLinkedExpense) return rows;
+  const updatedAt = clock();
+  return rows
     .filter((row) => row.sourceId !== shoppingId)
     .map((row) => row.id === shoppingId
-      ? { ...row, bought: false, boughtAt: null, amount: null }
+      ? { ...row, bought: false, boughtAt: null, amount: null, updatedAt, deleted: false }
       : row);
+};
+
+export const deleteShoppingItem = (rows, shoppingId) =>
+  rows.filter((row) => row.id !== shoppingId && row.sourceId !== shoppingId);
 
 export const migrateShoppingItems = (items) => items.map((item) => {
   if (!item || typeof item !== "object" || Array.isArray(item) || item.list !== "Groceries") return item;

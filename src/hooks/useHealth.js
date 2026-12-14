@@ -2,16 +2,43 @@ import { useMemo, useState } from "react";
 import { addDays } from "../lib/dates";
 import { createDeviceScopedId } from "../lib/deviceIds";
 import { medicationRefillNeeded, migrateMedications } from "../lib/medications";
+import { useTombstoned } from "./useTombstoned";
+
+export const stampMedicationUpdatedAt = (medications, id, updatedAt) =>
+  medications.map((medication) => medication.id === id ? { ...medication, updatedAt } : medication);
+
+export const prepareMedicationScheduleUpdate = (medications, freq, id, update, updatedAt) => {
+  const medication = medications.find((item) => item.id === id);
+  if (!medication) return null;
+  const current = freq[id] || medication.days;
+  const next = typeof update === "function" ? update([...current]) : update;
+  if (!Array.isArray(next) || (current.length === next.length && current.every((value, index) => value === next[index]))) {
+    return null;
+  }
+  return {
+    frequency: next,
+    medications: stampMedicationUpdatedAt(medications, id, updatedAt),
+  };
+};
 
 export const useHealth = ({ saved, selectedDate, today, meals, days, flash, startSnack }) => {
   const [shift, setShift] = useState(saved.shift || 0);
-  const [medications, setMedications] = useState(() => migrateMedications(saved.medications, []));
+  const [initialMedications] = useState(() => migrateMedications(saved.medications, []));
+  const medicationCollection = useTombstoned(initialMedications);
+  const {
+    items: medications,
+    rawItems: rawMedications,
+    set: setMedications,
+    replace: replaceMedications,
+  } = medicationCollection;
   const [freq, setFreq] = useState(() => saved.freq || {});
   const [consult, setConsult] = useState(null);
   const [consultState, setConsultState] = useState(saved.consultState || {});
   const [cForm, setCForm] = useState({ follow: null, note: "" });
   const [emg, setEmg] = useState(saved.emg || {});
-  const [vitals, setVitals] = useState(saved.vitals || []);
+  const [initialVitals] = useState(() => saved.vitals || []);
+  const vitalsCollection = useTombstoned(initialVitals);
+  const { items: vitals, rawItems: rawVitals, set: setVitals, replace: replaceVitals } = vitalsCollection;
   const [vf, setVf] = useState({ type: "Blood pressure", val: "" });
   const [emgO, setEmgO] = useState(false);
   const [vitO, setVitO] = useState(false);
@@ -50,6 +77,23 @@ export const useHealth = ({ saved, selectedDate, today, meals, days, flash, star
       refill: medicationRefillNeeded(medication),
     };
   });
+
+  const touchMedication = (id, updatedAt = Date.now()) => {
+    setMedications((items) => stampMedicationUpdatedAt(items, id, updatedAt));
+  };
+  const setMedicationFrequency = (id, update) => {
+    const updatedAt = Date.now();
+    const change = prepareMedicationScheduleUpdate(medications, freq, id, update, updatedAt);
+    if (!change) return;
+    setFreq((schedule) => ({ ...schedule, [id]: change.frequency }));
+    setMedications(change.medications);
+  };
+  const saveConsultation = (id, value) => {
+    const medication = medications.find((item) => item.id === id);
+    if (!medication) return;
+    setConsultState((state) => ({ ...state, [id]: value }));
+    touchMedication(id);
+  };
 
   const emptyMedForm = () => ({ name: "", dose: "", meal: "Breakfast", off: "0", days: [...days], total: "30", day: "0", fasting: false });
   const openMedForm = (medicine = null) => {
@@ -91,22 +135,16 @@ export const useHealth = ({ saved, selectedDate, today, meals, days, flash, star
   };
   const deleteMedication = (medicine) => {
     setMedications((items) => items.filter((item) => item.id !== medicine.id));
-    setFreq((schedule) => { const next = { ...schedule }; delete next[medicine.id]; return next; });
-    setTaken((records) => {
-      const next = { ...records };
-      Object.keys(next).forEach((key) => { if (key.startsWith(medicine.id + "|")) delete next[key]; });
-      return next;
-    });
     startSnack("Deleted " + medicine.name, () => {
       setMedications((items) => [...items, medicine]);
-      setFreq((schedule) => ({ ...schedule, [medicine.id]: medicine.days }));
     });
   };
 
   return {
     adherence, anchors, cForm, consult, consultState, deleteMedication, doses, emg, emgO, emptyMedForm,
-    freq, mealCards, medEdit, medForm, medications, medSheet, openMedForm, saveMedication, setCForm,
-    setConsult, setConsultState, setEmg, setEmgO, setFreq, setMedEdit, setMedForm, setMedications, setMedSheet, setShift,
-    setTaken, setVf, setVitO, setVitals, shift, taken, todayDoses, vf, vitals, vitO,
+    freq, mealCards, medEdit, medForm, medications, rawMedications, medSheet, openMedForm, saveMedication, saveConsultation,
+    setCForm, setConsult, setConsultState, setEmg, setEmgO, setFreq, setMedicationFrequency, setMedEdit, setMedForm,
+    setMedications, replaceMedications, setMedSheet, setShift,
+    setTaken, setVf, setVitO, setVitals, replaceVitals, shift, taken, todayDoses, vf, rawVitals, vitals, vitO,
   };
 };

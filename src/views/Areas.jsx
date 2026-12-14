@@ -13,7 +13,7 @@ import { SegmentedControl } from "../components/SegmentedControl";
 import { Delete } from "../components/icons";
 import { ArrowDownLeft, ArrowUpRight, Check, CreditCard, ShoppingCart, X } from "lucide-react";
 import { taskStatus } from "../lib/taskStatus";
-import { createLinkedExpense, formatQty, isValidShoppingQty, removeLinkedExpense, SHOPPING_UNITS, sortShoppingItems } from "../lib/shopping";
+import { createLinkedExpense, deleteShoppingItem, formatQty, isValidShoppingQty, removeLinkedExpense, SHOPPING_UNITS, sortShoppingItems } from "../lib/shopping";
 import { createDeviceScopedId } from "../lib/deviceIds";
 
 export const AreaControls = ({ data, actions }) => {
@@ -157,7 +157,7 @@ export const Areas = ({ data, actions }) => {
 
   const deleteShopping = (item) => {
     const removed = data.ledger.filter((row) => row.id === item.id || row.sourceId === item.id);
-    setLedger((rows) => rows.filter((row) => row.id !== item.id && row.sourceId !== item.id));
+    setLedger((rows) => deleteShoppingItem(rows, item.id));
     setPendingPriceId(null);
     startSnack(`Deleted ${item.name}`, () => {
       setLedger((rows) => [...rows, ...removed.filter((removedRow) => !rows.some((row) => row.id === removedRow.id))]);

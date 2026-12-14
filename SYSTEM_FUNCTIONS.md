@@ -178,6 +178,18 @@ Function signatures below retain the source parameters and defaults. JSX event c
 | `export const moveBetween = (extras, backlog, id, destination, changes = {}, clock = Date.now) =>` | Moves an item between scheduled and backlog arrays without creating a delete/create pair. |
 | `export const moveTombstonedBetween = (rawExtras, rawBacklog, id, destination, sourceItem, clock = Date.now) =>` | Moves a row between raw task collections, preserves unrelated tombstones, and avoids tombstoning the moved row. |
 
+### `src/lib/purge.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const purgeState = (rawState, { now, lastSyncedAt } = {}) =>` | Purely plans removal of task, medication, and notification-log tombstones older than 90 days, only when Drive last synced within 90 days; returns orphaned map keys and image IDs for the caller to clean up after persistence. |
+
+### `src/lib/purgePersistence.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const persistPurgeResult = async (result, { persist, deleteImage }) =>` | Persists a purge result before deleting its now-orphaned IndexedDB images. |
+
 ### `src/lib/backupData.js`
 
 | Source signature | Purpose |
@@ -288,7 +300,7 @@ The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/
 |---|---|
 | `src/hooks/useClock.js` — `export const useClock = (interval = 5000) =>` | Returns current time state and refreshes it at the supplied interval. |
 | `src/hooks/useTombstoned.js` — `export const useTombstoned = (initialItems = [], { clock = Date.now } = {}) =>` | Exposes active `items`, full `rawItems`, tombstone-aware `set`, and metadata-preserving `replace` (including functional hydration merges) for a collection. |
-| `src/hooks/useDriveSync.js` — `export const useDriveSync = ({ saved, applyData, collectBackup, flash, clock, rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals }) =>` | Owns Google Drive preferences, authentication, synchronization, encryption prompts, and auto-sync scheduling; tombstoned collections are persisted through raw arrays while local-data checks count active rows. |
+| `src/hooks/useDriveSync.js` — `export const useDriveSync = ({ saved, applyData, collectBackup, flash, clock, rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals }) =>` | Owns Google Drive preferences, authentication, synchronization, encryption prompts, and auto-sync scheduling; tombstoned collections are persisted through raw arrays while local-data checks count active rows. `getLastSyncedAt` reads the local-only Drive preference timestamp, and `runWhenSyncIdle` serializes maintenance against Drive sync. |
 | `src/hooks/useFinance.js` — `export const useFinance = (saved) =>` | Owns budget, credit, and savings state; habits, goals, and ledger expose active rows plus raw rows through tombstone-aware setters and metadata-preserving replacements. Retained default-ID tombstones prevent default re-creation, and startup goal-overflow recovery considers active goals only. |
 | `src/hooks/useHealth.js` — `export const useHealth = ({ saved, selectedDate, today, meals, days, flash, startSnack }) =>` | Owns medication rows and vitals through `useTombstoned`, exposing active rows to health calculations/views and raw rows for persistence; frequency and consultation edits update the owning medication timestamp, while delete/undo preserves orphaned taken/frequency/consultation state. Also owns adherence, emergency, and related actions. |
 | `src/hooks/useLocalState.js` — `export const useLocalState = (key, initialValue, migrate = (value) => value) =>` | Initializes state from local-storage JSON, applies the migration callback, and persists state changes. |
@@ -552,6 +564,7 @@ These are configuration/data values, not callable functions.
 - **Drive auto-sync:** Optional Google Drive appdata synchronization can restore a newer backup or upload local state; optional passphrase encryption is off by default and stores the passphrase in memory only.
 - **Record-sync foundations:** `src/lib/syncEngine.js` provides validated per-record conversion and deterministic last-write-wins merging; it is not yet wired into the Drive backup flow or app readers.
 - **Task tombstones:** Scheduled tasks (`extras`) and backlog items use `useTombstoned`; app readers receive active `items`, while persistence, backup, and Drive snapshots include `rawItems`. Moving between the two lists preserves the logical task record, and deleting a task retains its completion/status keys and receipt images.
+- **Tombstone purge:** At most once per 24 hours after startup hydration, `purgeState` purges task, medication, and notification-log tombstones older than 90 days only when the device synced to Drive within the same 90-day window. Otherwise it reports that a full resync is required and purges nothing. Orphaned task/medication state is removed with its parent; task images are deleted only after the purged snapshot persists. Active notification-log retention remains capped at 100 entries.
 - **PIN lockout:** Five incorrect PIN attempts trigger a 30-second lockout; failure count and expiry are stored in `zs_lock`.
 - **Service worker:** `vite-plugin-pwa` generates the Workbox service worker and manifest from `vite.config.js`; registration code is emitted by the plugin.
 
@@ -559,7 +572,7 @@ These are configuration/data values, not callable functions.
 
 - Browser support for Notification Triggers is limited. Service-worker and page notification APIs provide best-effort delivery only; a PWA cannot promise reliable background notifications while closed.
 - Medication records are now persisted and migrated by `src/lib/medications.js`; no separate hard-coded medication array is used by the health hook.
-- Schema 9 adds `updatedAt` and `deleted` metadata to persisted record arrays. Only `extras` and `backlog` currently use the tombstone-aware interface; the other record collections and purge policy remain unchanged.
+- Schema 9 adds `updatedAt` and `deleted` metadata to persisted record arrays. `extras`, `backlog`, medications, and `notifLog` use tombstone-aware storage; purge cleanup covers only task, medication, and `notifLog` tombstones.
 - Voice parsing in `src/lib/voice.js` is English-only.
 - The New task form and some remaining dialog and orchestration logic are still in `src/App.jsx`; the App-size refactor is ongoing.
 

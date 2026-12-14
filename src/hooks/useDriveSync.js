@@ -1,10 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { loadGoogleIdentity } from "../lib/drive";
 import { prepareDriveBackupSync } from "../lib/driveBackupSync";
 import { decideSync } from "../lib/driveSync";
 import { clearDriveBackupPassphrase, getDriveBackupPassphrase, setDriveBackupPassphrase } from "../lib/drivePassphrase";
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+const DRIVE_PREFERENCES_KEY = "zs_drive";
+
+export const getLastSyncedAt = () => {
+  try {
+    const preferences = JSON.parse(localStorage.getItem(DRIVE_PREFERENCES_KEY) || "null");
+    return Number.isFinite(preferences?.last) && preferences.last > 0 ? preferences.last : null;
+  } catch {
+    return null;
+  }
+};
 
 export const useDriveSync = ({
   saved, applyData, collectBackup, flash, clock,
@@ -12,11 +22,23 @@ export const useDriveSync = ({
   snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit,
   rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals,
 }) => {
-  const [dv, setDv] = useState(() => { try { return JSON.parse(localStorage.getItem("zs_drive")) || {}; } catch (e) { return {}; } });
+  const [dv, setDv] = useState(() => { try { return JSON.parse(localStorage.getItem(DRIVE_PREFERENCES_KEY)) || {}; } catch (e) { return {}; } });
   const [dOpen, setDOpen] = useState(false), [dBusy, setDBusy] = useState(false), [dErr, setDErr] = useState("");
   const [drivePassphrasePrompt, setDrivePassphrasePrompt] = useState(false), [drivePassphraseError, setDrivePassphraseError] = useState(""), [driveModeChange, setDriveModeChange] = useState(null);
   const tok = useRef(null);
-  const patchDv = (p) => setDv((v) => { const n = { ...v, ...p }; try { localStorage.setItem("zs_drive", JSON.stringify(n)); } catch (e) {} return n; });
+  const syncRunning = useRef(false);
+  const maintenanceRunning = useRef(false);
+  const runWhenSyncIdle = useCallback(async (operation) => {
+    if (syncRunning.current || maintenanceRunning.current) return false;
+    maintenanceRunning.current = true;
+    try {
+      await operation();
+      return true;
+    } finally {
+      maintenanceRunning.current = false;
+    }
+  }, []);
+  const patchDv = (p) => setDv((v) => { const n = { ...v, ...p }; try { localStorage.setItem(DRIVE_PREFERENCES_KEY, JSON.stringify(n)); } catch (e) {} return n; });
   const loadGsi = (cb, er) => loadGoogleIdentity().then(cb).catch(er);
   useEffect(() => { if (dOpen) loadGsi(); }, [dOpen]);
   const getToken = () => new Promise((res, rej) => {
@@ -28,6 +50,11 @@ export const useDriveSync = ({
   const sync = async (options = {}) => {
     const { passphrase: passphraseOverride, confirmedModeChange = null } = options && typeof options === "object" ? options : {};
     let backupOverLimit = false;
+    if (syncRunning.current || maintenanceRunning.current) {
+      setDErr("A Drive sync or local cleanup is already in progress.");
+      return false;
+    }
+    syncRunning.current = true;
     setDBusy(true);
     setDErr("");
     try {
@@ -122,6 +149,7 @@ export const useDriveSync = ({
       setDErr(e.message || "Sync failed");
       if (backupOverLimit) flash("Backup is larger than 8 MB; the Drive operation may fail \u00b7 Google Drive");
     } finally {
+      syncRunning.current = false;
       setDBusy(false);
     }
   };
@@ -170,5 +198,6 @@ export const useDriveSync = ({
     confirmModeChange: confirmDriveModeChange,
     cancelModeChange: () => setDriveModeChange(null),
     close: () => setDOpen(false),
+    runWhenSyncIdle,
   };
 };

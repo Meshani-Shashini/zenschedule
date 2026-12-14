@@ -154,7 +154,10 @@ describe("tombstoned collections", () => {
       version: 9,
       savedAt: 100,
       extras: [{ id: "scheduled", updatedAt: 20, deleted: true, title: "Removed" }],
-      backlog: [{ id: "backlog", updatedAt: 30, deleted: false, title: "Keep" }],
+      backlog: [
+        { id: "backlog", updatedAt: 30, deleted: false, title: "Keep" },
+        { id: "removed-backlog", updatedAt: 40, deleted: true, title: "Removed backlog" },
+      ],
     };
     const restored = migrate(backup, { extras: [], backlog: [] });
     const extras = makeHarness([], vi.fn());
@@ -166,7 +169,29 @@ describe("tombstoned collections", () => {
     expect(extras.current.rawItems).toEqual(restored.extras);
     expect(extras.current.items).toEqual([]);
     expect(backlog.current.rawItems).toEqual(restored.backlog);
-    expect(backlog.current.items).toEqual(restored.backlog);
+    expect(backlog.current.items).toEqual([restored.backlog[0]]);
+  });
+
+  it("deletes and restores a series spanning scheduled and backlog rows", () => {
+    const scheduled = { id: "scheduled", seriesId: "series", updatedAt: 10, deleted: false };
+    const unassigned = { id: "backlog", seriesId: "series", updatedAt: 11, deleted: false };
+    const targets = taskSeriesTargets([scheduled, unassigned], scheduled, "all");
+    const clock = vi.fn().mockReturnValue(20);
+    const extras = makeHarness([scheduled], clock);
+    const backlog = makeHarness([unassigned], clock);
+
+    extras.current.set((items) => removeTaskTargets(items, targets));
+    backlog.current.set((items) => removeTaskTargets(items, targets));
+    expect(extras.current.items).toEqual([]);
+    expect(backlog.current.items).toEqual([]);
+    expect(extras.current.rawItems[0]).toMatchObject({ deleted: true, updatedAt: 20 });
+    expect(backlog.current.rawItems[0]).toMatchObject({ deleted: true, updatedAt: 20 });
+
+    clock.mockReturnValue(30);
+    extras.current.set((items) => [...items, scheduled]);
+    backlog.current.set((items) => [...items, unassigned]);
+    expect(extras.current.items[0]).toMatchObject({ id: "scheduled", deleted: false, updatedAt: 30 });
+    expect(backlog.current.items[0]).toMatchObject({ id: "backlog", deleted: false, updatedAt: 30 });
   });
 
   it("tombstones a deleted series and reactivates its rows with fresh timestamps on undo", () => {

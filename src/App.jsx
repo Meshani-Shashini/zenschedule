@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { Agenda as AgendaView } from "./views/Agenda";
 import { AreaControls, Areas as AreasView } from "./views/Areas";
 import { Cli as CliView } from "./views/Cli";
@@ -31,6 +31,8 @@ import { reminderNotificationContent } from "./lib/reminderContent";
 import { clearImages, deleteImage, getImage, putImage } from "./lib/imageStore";
 import { migrateImages } from "./lib/imageMigration";
 import { collectBackup } from "./lib/backupData";
+import { purgeState } from "./lib/purge";
+import { persistPurgeResult } from "./lib/purgePersistence";
 import { inWH, whSpan, whStats } from "./lib/workingHours";
 import { parseVoice } from "./lib/voice";
 import { PinPad } from "./components/PinPad";
@@ -59,7 +61,7 @@ import { useTasks } from "./hooks/useTasks";
 import { useAppUpdate } from "./hooks/useAppUpdate";
 import { useStoredImage } from "./hooks/useStoredImage";
 import { usePdfExport } from "./hooks/usePdfExport";
-import { useDriveSync } from "./hooks/useDriveSync";
+import { getLastSyncedAt, useDriveSync } from "./hooks/useDriveSync";
 import { useTaskForm } from "./hooks/useTaskForm";
 import { Card } from "./components/Card";
 import { useVault } from "./components/VaultProvider";
@@ -155,6 +157,25 @@ const all7 = [1, 1, 1, 1, 1, 1, 1];
 let pageMissedReminders = null;
 const choreRe = /\b(clean|water|plant|laundry|trash|garbage|vacuum|mop|dish|sweep|dust|garden|bed)\b/i;
 const CREDIT_LIMIT = 150000;
+const PURGE_LAST_RUN_KEY = "zs_purge_last_run";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const getPurgedRowIds = (before, after) => {
+  const retainedIds = new Set((Array.isArray(after) ? after : []).map((row) => String(row?.id)));
+  return new Set((Array.isArray(before) ? before : [])
+    .filter((row) => row?.deleted === true && !retainedIds.has(String(row.id)))
+    .map((row) => String(row.id)));
+};
+const removeObjectKeys = (value, ids) => {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !ids.size) return value;
+  let next;
+  for (const id of ids) {
+    if (Object.prototype.hasOwnProperty.call(value, id)) {
+      next ||= { ...value };
+      delete next[id];
+    }
+  }
+  return next || value;
+};
 const REM_DEF = { Personal: 30, Official: 30, Health: 30, Finance: 2880, Maintenance: 4320 };
 const REM_OPTS = [[15, "15 min before"], [30, "30 min before"], [60, "1 hour before"], [1440, "1 day before"], [2880, "2 days before"], [4320, "3 days before"], [10080, "1 week before"], [20160, "2 weeks before"]];
 const CURS = ["LKR", "INR", "USD", "EUR", "GBP", "AUD", "CAD", "SGD", "AED", "JPY"];
@@ -321,6 +342,7 @@ useEffect(() => { const q = new URLSearchParams(location.search); if (q.get("add
 const [repO, setRepO] = useState(false), [hgO, setHgO] = useState(false), [rcView, setRcView] = useState(null), [mRc, setMRc] = useState("");
 const [mRcId, setMRcId] = useState("");
 const [imagesMigrated, setImagesMigrated] = useState(!!SAVED.imagesMigrated);
+const [imageMigrationComplete, setImageMigrationComplete] = useState(!!SAVED.imagesMigrated);
 const mRcImage = useStoredImage(mRcId, mRc);
 const rcViewImage = useStoredImage(rcView?.receiptId, rcView?.inlineFallback);
 const [micHelp, setMicHelp] = useState(false), [restS, setRestS] = useState(SAVED.restS ?? 22), [restE, setRestE] = useState(SAVED.restE ?? 6);
@@ -360,7 +382,7 @@ const taskCollectionsRef = useRef({ extras, backlog, rawExtras, rawBacklog });
 useEffect(() => {
   taskCollectionsRef.current = { extras, backlog, rawExtras, rawBacklog };
 }, [extras, backlog, rawExtras, rawBacklog]);
-const flash = (m) => { setToast(m); setTimeout(() => setToast(""), m.endsWith(" · Google Drive") ? 2500 : 2600); };
+const flash = useCallback((m) => { setToast(m); setTimeout(() => setToast(""), m.endsWith(" · Google Drive") ? 2500 : 2600); }, []);
 const startSnack = (text, fn) => setSnack({ text, fn, k: Date.now() });
 const {
   adherence: adh, anchors, cForm, consult, consultState, deleteMedication, doses, emg, emgO,
@@ -404,8 +426,15 @@ useEffect(() => {
     replaceExtras((items) => merge(items, SAVED.extras, migrated.extras));
     replaceBacklog((items) => merge(items, SAVED.backlog, migrated.backlog));
     setImagesMigrated(migrated.imagesMigrated === true);
+  }).catch((error) => {
+    console.error("Could not migrate saved task images:", error);
+  }).finally(() => {
+    if (active) setImageMigrationComplete(true);
   });
-  return () => { active = false; };
+  return () => {
+    active = false;
+    if (imageMigrationToken.current === token) imageMigrationStarted.current = false;
+  };
 }, []);
 const applyData = async (raw) => {
 imageMigrationToken.current++;
@@ -440,6 +469,7 @@ setSnz(d.snz); setDis(d.dis); setRemDef(d.remDef); setBaseCur(d.baseCur); setAut
 setRestS(d.restS); setRestE(d.restE); replaceLedger(d.ledger); setBudget(d.budget); setCreditOpen(d.creditOpen); setMCredit(d.mCredit); setSkipped(d.skipped || {});
 replaceHabits(d.habits); replaceGoals(d.goals); setSurplus(d.surplus); setNotifOn(d.notifOn); replaceNotifLog(d.notifLog); setHideDetailsOnLockScreen(d.hideDetailsOnLockScreen); replaceChecks(d.checks);
 replaceNotifs(d.notifs); setTouched(d.touched); setCreditPaid(d.creditPaid); setSmallText(d.smallText); setEmg(d.emg); replaceVitals(d.vitals);
+setImageMigrationComplete(true);
 return d;
 };
 const {
@@ -448,13 +478,111 @@ const {
   setPassphrase, clearPassphrase, passphrasePrompt: drivePassphrasePrompt,
   passphraseError: drivePassphraseError, submitPassphrase: submitDrivePassphrase,
   cancelPassphrase: cancelDrivePassphrase, modeChangePrompt: driveModeChange,
-  confirmModeChange: confirmDriveModeChange, cancelModeChange, close: closeDriveSheet,
+  confirmModeChange: confirmDriveModeChange, cancelModeChange, close: closeDriveSheet, runWhenSyncIdle,
 } = useDriveSync({
   saved: snap, applyData, collectBackup, flash, clock,
   rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift, consultState, off, compact,
   snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit,
   rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals,
 });
+const purgeStarted = useRef(false);
+useEffect(() => {
+  if (purgeStarted.current || dBusy || !imageMigrationComplete) return undefined;
+  let lastRunAt = 0;
+  try {
+    lastRunAt = Number(localStorage.getItem(PURGE_LAST_RUN_KEY)) || 0;
+  } catch {}
+  const startedAt = Date.now();
+  if (lastRunAt > 0 && startedAt < lastRunAt + DAY_MS) {
+    purgeStarted.current = true;
+    return undefined;
+  }
+
+  let active = true;
+  let retryTimer;
+  const attemptPurge = async () => {
+    if (!active) return;
+    try {
+      const acquired = await runWhenSyncIdle(async () => {
+        const now = Date.now();
+        const current = snap.current;
+        const result = purgeState(current, { now, lastSyncedAt: getLastSyncedAt() });
+        const purgedTotal = Object.values(result.purgedCounts).reduce((total, count) => total + count, 0);
+        if (purgedTotal) {
+          const imageResults = await persistPurgeResult(result, {
+            persist: (state) => vault.writeValue(LS_KEY, state),
+            deleteImage,
+          });
+          snap.current = result.state;
+
+          const taskIds = getPurgedRowIds(
+            [...(current.extras || []), ...(current.backlog || [])],
+            [...(result.state.extras || []), ...(result.state.backlog || [])],
+          );
+          const medicationIds = getPurgedRowIds(current.medications, result.state.medications);
+          const notifLogIds = getPurgedRowIds(current.notifLog, result.state.notifLog);
+          const removePurgedRows = (rows, ids) =>
+            rows.filter((row) => row?.deleted !== true || !ids.has(String(row.id)));
+          if (taskIds.size) {
+            replaceExtras((rows) => removePurgedRows(rows, taskIds));
+            replaceBacklog((rows) => removePurgedRows(rows, taskIds));
+            setDone((value) => removeObjectKeys(value, taskIds));
+            setSkipped((value) => removeObjectKeys(value, taskIds));
+            setTouched((value) => Array.isArray(value) ? value.filter((id) => !taskIds.has(String(id))) : value);
+          }
+          if (medicationIds.size) {
+            replaceMedications((rows) => removePurgedRows(rows, medicationIds));
+            setTaken((value) => {
+              const prefixes = [...medicationIds].map((id) => id + "|");
+              const entries = Object.entries(value || {}).filter(([key]) =>
+                !prefixes.some((prefix) => key.startsWith(prefix)),
+              );
+              return entries.length === Object.keys(value || {}).length ? value : Object.fromEntries(entries);
+            });
+            setFreq((value) => removeObjectKeys(value, medicationIds));
+            setConsultState((value) => removeObjectKeys(value, medicationIds));
+          }
+          if (notifLogIds.size) {
+            replaceNotifLog((rows) => removePurgedRows(rows, notifLogIds));
+          }
+
+          const failedImages = imageResults.filter((item) => !item.deleted).map((item) => item.id);
+          if (failedImages.length) {
+            console.warn("Could not remove purged task images:", failedImages);
+            flash("Some orphaned task images could not be deleted");
+          }
+        }
+        if (result.fullResyncRequired) {
+          flash("Full Drive resync required before old records can be purged");
+        }
+        try {
+          localStorage.setItem(PURGE_LAST_RUN_KEY, String(now));
+        } catch (error) {
+          console.warn("Could not save the purge run timestamp:", error);
+        }
+      });
+      if (acquired) {
+        purgeStarted.current = true;
+        return;
+      }
+      retryTimer = setTimeout(attemptPurge, 1000);
+    } catch (error) {
+      purgeStarted.current = true;
+      console.error("Could not purge expired records:", error);
+      flash("Expired records could not be purged");
+    }
+  };
+  const timer = setTimeout(attemptPurge, 500);
+  return () => {
+    active = false;
+    clearTimeout(timer);
+    if (retryTimer) clearTimeout(retryTimer);
+  };
+}, [
+  dBusy, imageMigrationComplete, runWhenSyncIdle, vault.writeValue,
+  replaceExtras, replaceBacklog, replaceMedications, replaceNotifLog,
+  setDone, setSkipped, setTouched, setTaken, setFreq, setConsultState, flash,
+]);
 const startVoice = () => { const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) { flash("Voice input isn't supported in this browser. Try Chrome or Safari."); return; } if (listen) { recRef.current && recRef.current.stop(); return; } const r = new SR(); r.lang = navigator.language || "en-US"; r.interimResults = true; r.continuous = false; r.onstart = () => setListen(true); r.onresult = (e) => { const t = Array.from(e.results).map((x) => x[0].transcript).join(" ").trim(); setMTitle((t.charAt(0).toUpperCase() + t.slice(1)).slice(0, LIM.title)); if (e.results[e.results.length - 1].isFinal) { const pv = parseVoice(t, { baseCur, today: todayNow, weekday: clock.getDay() }); setMTitle(pv.title.slice(0, LIM.title)); setMNotes(pv.notes.slice(0, LIM.notes)); setMCode(pv.code); if (pv.amt != null) { setMAmt(String(pv.amt)); setMCur(pv.cur); if (pv.cur === baseCur) setMRate(""); } if (pv.date) setMDate(pv.date); if (pv.time != null) { setMSched(true); setMHH(p2(Math.floor(pv.time / 60))); setMMM(p2(pv.time % 60)); } setVp({ heard: t, ...pv }); } }; r.onerror = (e) => { setListen(false); if (e.error === "not-allowed" || e.error === "service-not-allowed") setMicHelp(true); else flash(e.error === "no-speech" ? "I didn't hear anything. Tap Voice Add and try again." : "Didn't catch that. Please try again."); }; r.onend = () => setListen(false); recRef.current = r; try { r.start(); } catch (e) { setListen(false); } };
 useEffect(() => { if (!undo) return; const i = setTimeout(() => setUndo(null), 5000); return () => clearTimeout(i); }, [undo]);
 useEffect(() => { const i = setInterval(() => setClock(new Date()), 5000); return () => clearInterval(i); }, []);

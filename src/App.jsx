@@ -258,10 +258,11 @@ const makeMigrationDefaults = (today, existing = false) => ({
   notifs: [], touched: [], skipped: {}, creditPaid: 0, smallText: false, emg: {}, vitals: [], savedAt: 0,
   imagesMigrated: false,
 });
-const SAVED_RAW = (() => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || null; } catch (e) { return null; } })();
-const SAVED = migrate(SAVED_RAW, makeMigrationDefaults(isoOf(new Date()), !!SAVED_RAW));
-
-function App() {
+function App({ savedRaw }) {
+const SAVED = useMemo(
+  () => migrate(savedRaw, makeMigrationDefaults(isoOf(new Date()), !!savedRaw)),
+  [savedRaw],
+);
 const [clock, setClock] = useState(new Date());
 const todayNow = isoOf(clock);
 const cliRef = useRef(null);

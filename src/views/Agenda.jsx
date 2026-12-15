@@ -5,6 +5,7 @@ import { NowLine } from "../components/NowLine";
 import { Empty } from "../components/Empty";
 import { TaskRow } from "../components/TaskRow";
 import { useStoredImage } from "../hooks/useStoredImage";
+import { CalendarPlus, ChevronDown, Trash2 } from "lucide-react";
 
 const BacklogImage = ({ item }) => {
   const image = useStoredImage(item.receiptId, item.img);
@@ -45,8 +46,6 @@ export const Agenda = ({ data, actions }) => {
     setDrawer,
     setOpenB,
     toggleDone,
-    ChevronDown,
-    ChevronUp,
     Check,
     fm,
   } = actions;
@@ -86,26 +85,69 @@ export const Agenda = ({ data, actions }) => {
         </div>
       )) : <Empty>Nothing scheduled for {selDate === todayNow ? "today" : selDate}.</Empty>}
       {vBacklog.length > 0 && (
-        <Card className="border" style={{ background: C.card, borderColor: C.line }}>
-          <button onClick={() => setDrawer(!drawer)} className="w-full flex justify-between items-center text-sm font-semibold">
-            Unassigned backlog ({vBacklog.length}){drawer ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+        <Card
+          className="zs-agenda-backlog-card"
+          style={{
+            background: "var(--card)",
+            border: "1px solid var(--line)",
+            borderRadius: "var(--radius-lg)",
+            boxShadow: "var(--shadow-md)",
+            padding: "8px 12px",
+          }}
+        >
+          <button
+            type="button"
+            className="zs-agenda-backlog-header"
+            aria-expanded={drawer}
+            aria-controls="agenda-unassigned-backlog"
+            onClick={() => setDrawer(!drawer)}
+          >
+            <span className="zs-agenda-backlog-heading">Unassigned backlog</span>
+            <span className="zs-agenda-backlog-count">{vBacklog.length}</span>
+            <ChevronDown aria-hidden="true" size={18} className="zs-agenda-backlog-chevron" />
           </button>
-          {drawer && vBacklog.map((item) => (
-            <div key={item.id} className="flex items-center gap-2 pt-3">
-              <BacklogImage item={item} />
-              <div className="flex-1 min-w-0" onClick={() => item.text && setOpenB(openB === item.id ? null : item.id)}>
-                <span className="text-[10px] font-semibold" style={{ color: C.am }}>{item.id}</span>
-                <p className="text-sm truncate">{item.title}</p>
-                {item.notes && <p className="text-xs" style={{ color: C.t2, display: "-webkit-box", WebkitLineClamp: openB === item.id ? 99 : 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{item.notes}</p>}
-                {openB === item.id && item.text && <pre className="text-[11px] whitespace-pre-wrap mt-1 p-2 rounded-lg" style={{ background: C.bg, color: C.t2 }}>{item.text}</pre>}
-                {item.text && openB !== item.id && <span className="text-[10px]" style={{ color: C.blue }}>Tap to view full text</span>}
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button onClick={() => schedule(item)} aria-label={"Schedule " + item.title} className="h-11 px-3 text-xs font-semibold rounded-lg" style={{ background: "#0084FF22", color: C.blue }}>+ Schedule</button>
-                <button onClick={() => openDeleteChoice(item)} aria-label={"Delete " + item.title} className="w-11 h-11 text-sm rounded-lg" style={{ background: C.line, color: C.red }}>{"\u2715"}</button>
-              </div>
+          <div
+            id="agenda-unassigned-backlog"
+            className="zs-agenda-backlog-collapse"
+            data-open={drawer}
+            aria-hidden={!drawer}
+          >
+            <div className="zs-agenda-backlog-collapse__inner">
+              {vBacklog.map((item) => (
+                <div key={item.id} className="zs-agenda-backlog-row" data-category={item.cat}>
+                  <BacklogImage item={item} />
+                  <div className="zs-agenda-backlog-copy" onClick={() => item.text && setOpenB(openB === item.id ? null : item.id)}>
+                    <div className="zs-agenda-backlog-row-meta">
+                      <span className="zs-agenda-backlog-id">{item.id}</span>
+                      <span className="zs-agenda-backlog-category">{item.cat}</span>
+                    </div>
+                    <p className="zs-agenda-backlog-title">{item.title}</p>
+                    {item.notes && <p className="zs-agenda-backlog-notes">{item.notes}</p>}
+                    {openB === item.id && item.text && <pre className="zs-agenda-backlog-full-text">{item.text}</pre>}
+                    {item.text && openB !== item.id && <span className="zs-agenda-backlog-hint">Tap to view full text</span>}
+                  </div>
+                  <div className="zs-agenda-backlog-actions">
+                    <button
+                      type="button"
+                      onClick={() => schedule(item)}
+                      aria-label={"Schedule " + item.title}
+                      className="zs-agenda-backlog-schedule"
+                    >
+                      <span><CalendarPlus aria-hidden="true" size={16} />Schedule</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openDeleteChoice(item)}
+                      aria-label={"Delete " + item.title}
+                      className="zs-agenda-backlog-delete"
+                    >
+                      <span><Trash2 aria-hidden="true" size={17} /></span>
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
+          </div>
         </Card>
       )}
     </div>

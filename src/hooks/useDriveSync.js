@@ -436,17 +436,39 @@ export const useDriveSync = ({
     setRecoveryPrompt(false);
     sync({ recovery: action });
   };
-  const driveOff = () => {
-    try {
-      window.google.accounts.oauth2.revoke(tok.current.t);
-    } catch {}
-    tok.current = null;
-    patchDv({
-      linked: false,
-      last: null,
-      lastSuccessful: dv.lastSuccessful ?? dv.last ?? null,
-    });
+  const driveOff = async () => {
+    if (syncRunning.current || maintenanceRunning.current) {
+      setDErr("Wait for the current Drive operation to finish before disconnecting.");
+      return false;
+    }
+
+    maintenanceRunning.current = true;
+    setDBusy(true);
     setDErr("");
+    let revokeError = null;
+    try {
+      const accessToken = tok.current?.t;
+      const oauth = typeof window === "undefined" ? null : window.google?.accounts?.oauth2;
+      if (accessToken && typeof oauth?.revoke === "function") {
+        try {
+          oauth.revoke(accessToken);
+        } catch (error) {
+          revokeError = error;
+        }
+      }
+
+      tok.current = null;
+      clearDriveBackupPassphrase();
+      patchDv({ linked: false, auto: false });
+      if (revokeError) {
+        setDErr(`Disconnected locally, but Google token revocation failed: ${revokeError.message || "unknown error"}`);
+      }
+      return !revokeError;
+    } finally {
+      maintenanceRunning.current = false;
+      setDBusy(false);
+      notifyIdle();
+    }
   };
   const closeDriveSheet = () => {
     if (safetyPromptResolver.current) resolveSafetyPrompt(false);

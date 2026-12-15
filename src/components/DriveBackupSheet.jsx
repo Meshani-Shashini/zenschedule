@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { CloudOff, Lock, LogOut, RefreshCw, ShieldCheck } from "lucide-react";
-import { AlertTriangle, Check, Cloud, Eye, EyeOff, Info, X } from "./icons";
+import { CloudOff, Download, Lock, LogOut, RefreshCw, Settings } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Cloud, Eye, EyeOff, Info, X } from "./icons";
+import { Accordion } from "./Accordion";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -11,6 +12,87 @@ import { Toggle } from "./Toggle";
 import { deriveDriveSyncStatus } from "../lib/driveSyncStatus";
 
 const DESCRIPTION = "Sign in with your Google account to keep a private backup of your schedule. It is stored in a hidden app folder in your Google Drive and is used only by ZenSchedule.";
+
+const friendlySyncError = (error) => {
+  const message = typeof error === "string" ? error : error?.message || "";
+  if (/revok/i.test(message)) return "Your account was disconnected, but Google did not confirm token revocation.";
+  if (/passphrase|decrypt|encrypt/i.test(message)) return "The backup could not be unlocked. Check your passphrase and try again.";
+  if (/vault|locked|hydrating/i.test(message)) return "Unlock ZenSchedule before syncing your backup.";
+  if (/network|offline|fetch|internet|connection|timed?\s*out/i.test(message)) {
+    return "Check your internet connection and try syncing again.";
+  }
+  if (/google identity|sign.?in|token|popup|client id|oauth/i.test(message)) {
+    return "Google sign-in needs attention. Reconnect your account and try again.";
+  }
+  if (/storage|quota|safety backup|local backup/i.test(message)) {
+    return "ZenSchedule could not access or save a local safety copy.";
+  }
+  return "The backup could not be synced. Try again.";
+};
+
+const relativeSyncTime = (timestamp, now) => {
+  const minutes = Math.floor(Math.max(0, now - timestamp) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hr ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+};
+
+export const deriveDriveStatusPresentation = ({
+  busy = false,
+  connected = false,
+  error = "",
+  lastSyncedAt = null,
+  now = Date.now(),
+  status = "",
+} = {}) => {
+  if (busy) {
+    return {
+      state: "syncing",
+      label: "Syncing…",
+      color: "var(--blue)",
+      message: "Your Google Drive backup is being updated.",
+    };
+  }
+
+  if (error) {
+    return {
+      state: "error",
+      label: "Sync failed",
+      color: "var(--red)",
+      message: friendlySyncError(error),
+    };
+  }
+
+  if (connected && Number.isFinite(lastSyncedAt) && lastSyncedAt > 0) {
+    return {
+      state: "synced",
+      label: `Synced • ${relativeSyncTime(lastSyncedAt, now)}`,
+      color: "var(--em)",
+      message: "Your Drive backup is up to date.",
+    };
+  }
+
+  if (connected) {
+    return {
+      state: "connected",
+      label: "Connected",
+      color: "var(--em)",
+      message: "Your Google account is ready for its first sync.",
+    };
+  }
+
+  return {
+    state: "disconnected",
+    label: "Not connected",
+    color: "var(--t2)",
+    message: typeof status === "string" && status.startsWith("Linked to Google Drive")
+      ? "Sign in again to reconnect your Google account."
+      : "Connect Google Drive to create a private backup.",
+  };
+};
 
 export const DriveBackupSheet = ({
   open,
@@ -47,8 +129,6 @@ export const DriveBackupSheet = ({
   onDownloadForceResyncBackup = async () => false,
   onForceFullResyncFromDrive = () => {},
 }) => {
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [encryptSetupOpen, setEncryptSetupOpen] = useState(false);
   const [newPassphrase, setNewPassphrase] = useState("");
   const [confirmPassphrase, setConfirmPassphrase] = useState("");
@@ -60,6 +140,7 @@ export const DriveBackupSheet = ({
   const [forceBackupReady, setForceBackupReady] = useState(false);
   const [forceBackupBusy, setForceBackupBusy] = useState(false);
   const [forceBackupError, setForceBackupError] = useState("");
+  const [disconnectPromptOpen, setDisconnectPromptOpen] = useState(false);
 
   if (!open) return null;
 
@@ -109,16 +190,27 @@ export const DriveBackupSheet = ({
   const linkedAccount = typeof linked === "string"
     ? linked
     : linked && typeof linked === "object"
-      ? linked.email || linked.account || ""
+      ? linked.email || linked.account || linked.name || linked.displayName || ""
       : "";
-  const statusIcon = error ? AlertTriangle : connected ? Cloud : CloudOff;
-  const statusTitle = error ? "Sync failed" : connected ? "Connected" : "Not connected";
-  const statusSubtitle = error || (connected ? status : "Back up your schedule privately");
-  const statusColor = error ? "var(--red)" : connected ? "var(--em)" : "var(--t2)";
-  const StatusIcon = statusIcon;
-  const showDescription = connected && detailsOpen;
-  const ActionIcon = connected ? RefreshCw : Cloud;
   const syncDetails = deriveDriveSyncStatus({ lastSyncedAt, lastResult });
+  const rawSyncError = error || (lastResult?.status === "error" ? lastResult.message : "");
+  const statusPresentation = deriveDriveStatusPresentation({
+    busy,
+    connected,
+    error: rawSyncError,
+    lastSyncedAt: syncDetails.lastSuccessfulSyncAt,
+    status,
+  });
+  const StatusIcon = statusPresentation.state === "syncing"
+    ? RefreshCw
+    : statusPresentation.state === "error"
+      ? AlertTriangle
+      : statusPresentation.state === "synced"
+        ? CheckCircle2
+        : statusPresentation.state === "connected"
+          ? Cloud
+          : CloudOff;
+  const ActionIcon = busy ? RefreshCw : connected ? RefreshCw : Cloud;
   const formatSyncTime = (timestamp) => timestamp == null
     ? "Never"
     : new Date(timestamp).toLocaleString();
@@ -145,78 +237,81 @@ export const DriveBackupSheet = ({
   return (
     <div className="zs-sheet-backdrop absolute inset-0 z-30 flex items-end" style={{ background: "#000A" }}>
       <div
-        className="zs-sheet-panel flex w-full max-h-[85%] flex-col overflow-hidden rounded-t-3xl"
+        className="zs-sheet-panel zs-drive-backup-sheet flex w-full max-h-[85%] flex-col overflow-hidden rounded-t-3xl"
         style={{ background: "var(--bg)", border: "1px solid var(--line)" }}
       >
-        <div className="glass sticky top-0 z-10 flex shrink-0 items-center gap-2 px-4 py-2">
-          <h3 className="min-w-0 flex-1 truncate font-semibold">Google Drive Backup</h3>
+        <div className="zs-drive-backup-header glass sticky top-0 z-10 flex shrink-0 items-center gap-2 px-4 py-2">
+          <span className="zs-drive-header-icon" aria-hidden="true">
+            <Cloud size={20} strokeWidth={1.75} />
+          </span>
+          <h3 className="min-w-0 flex-1 truncate font-semibold">Google Drive backup</h3>
+          <Badge
+            tone={connected ? "success" : "neutral"}
+            className={`zs-drive-connection-badge${connected ? " is-connected" : ""}`}
+            title={linkedAccount || undefined}
+            style={{
+              background: connected
+                ? "color-mix(in srgb, var(--em) 14%, var(--card))"
+                : "var(--line)",
+              borderColor: connected
+                ? "color-mix(in srgb, var(--em) 30%, var(--line))"
+                : "var(--line)",
+            }}
+          >
+            <span className="truncate">
+              {connected ? `Connected${linkedAccount ? ` · ${linkedAccount}` : ""}` : "Not connected"}
+            </span>
+          </Badge>
           <div className="flex shrink-0 items-center">
-            {connected && (
-              <IconButton
-                icon={Info}
-                label={detailsOpen ? "Hide backup details" : "Show backup details"}
-                aria-expanded={detailsOpen}
-                onClick={() => setDetailsOpen((value) => !value)}
-              />
-            )}
             <IconButton icon={X} label="Close" onClick={onClose} />
           </div>
         </div>
 
         <div
-          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3"
+          className="zs-drive-backup-content flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3"
           style={{ paddingBottom: "calc(16px + env(safe-area-inset-bottom))" }}
         >
-          <Card className="flex items-start gap-3" style={{ padding: 12, borderRadius: 16 }}>
-            <StatusIcon aria-hidden="true" size={24} strokeWidth={1.75} style={{ color: statusColor }} />
-            <div className="min-w-0 flex-1">
-              <p style={{ color: "var(--t1)", fontSize: "var(--fs-md)", fontWeight: 600 }}>{statusTitle}</p>
-              <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>{statusSubtitle}</p>
-              {connected && linkedAccount && (
-                <Badge style={{ padding: 0, border: 0, borderRadius: 0, background: "transparent", color: "var(--t3)", fontSize: "var(--fs-xs)", fontWeight: 400 }}>
-                  {linkedAccount}
-                </Badge>
+          {syncDetails.showOfflineWarning && (
+            <div className="zs-drive-offline-warning" role="alert">
+              <AlertTriangle aria-hidden="true" size={18} />
+              <span>This device has been offline for over 60 days. Sync before editing.</span>
+            </div>
+          )}
+
+          <Card className="zs-drive-status-card flex items-start gap-3" style={{ padding: 16, borderRadius: 16 }}>
+            <span className="zs-drive-status-icon" style={{ color: statusPresentation.color }}>
+              <StatusIcon
+                aria-hidden="true"
+                size={24}
+                strokeWidth={1.75}
+                className={statusPresentation.state === "syncing" ? "animate-spin motion-reduce:animate-none" : ""}
+              />
+            </span>
+            <div key={statusPresentation.state} className="zs-drive-status-copy min-w-0 flex-1">
+              <div className="flex min-w-0 items-center gap-2">
+                <p className="zs-drive-status-title flex-1" style={{ color: statusPresentation.color }}>
+                  {statusPresentation.label}
+                </p>
+                {statusPresentation.state === "error" && (
+                  <Button variant="ghost" size="sm" className="zs-drive-retry shrink-0" onClick={onSync}>
+                    Retry
+                  </Button>
+                )}
+              </div>
+              <p className="zs-drive-status-message">{statusPresentation.message}</p>
+              {rawSyncError && (
+                <details className="zs-drive-error-details">
+                  <summary>Details</summary>
+                  <p>{rawSyncError}</p>
+                </details>
               )}
             </div>
-            {error && (
-              <Button variant="ghost" size="sm" className="shrink-0" onClick={onSync}>
-                Retry
-              </Button>
-            )}
           </Card>
-
-          {!connected && (
-            <>
-              <Card className="flex items-start gap-3" style={{ padding: 12, borderRadius: 16 }}>
-                <ShieldCheck aria-hidden="true" size={20} strokeWidth={1.75} style={{ color: "var(--em)" }} />
-                <div className="min-w-0 flex-1">
-                  <p style={{ color: "var(--t1)", fontSize: "var(--fs-md)", fontWeight: 600 }}>Private backup only</p>
-                  <ul className="mt-2 space-y-2" style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
-                    {[
-                      "Uses a hidden app folder only ZenSchedule can see.",
-                      "Cannot read or change your other Drive files.",
-                      "Google may describe this as 'configuration data'. That is normal.",
-                    ].map((line) => (
-                      <li key={line} className="flex items-start gap-2">
-                        <Check aria-hidden="true" size={16} strokeWidth={1.75} className="mt-0.5 shrink-0" style={{ color: "var(--em)" }} />
-                        <span>{line}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </Card>
-              <p style={{ color: "var(--t3)", fontSize: "var(--fs-xs)" }}>
-                By connecting you agree to the{" "}
-                <a href="/terms.html" rel="noopener" style={{ color: "inherit", textDecoration: "underline" }}>Terms</a>
-                {" and "}
-                <a href="/privacy.html" rel="noopener" style={{ color: "inherit", textDecoration: "underline" }}>Privacy Policy</a>
-              </p>
-            </>
-          )}
 
           <Button
             variant="primary"
-            className="w-full"
+            className="zs-drive-primary-action w-full"
+            style={{ "--zs-button-height": "48px" }}
             disabled={busy}
             onClick={onSync}
           >
@@ -231,112 +326,162 @@ export const DriveBackupSheet = ({
             </span>
           </Button>
 
-          <Card className="space-y-1" style={{ padding: 12, borderRadius: 16 }}>
-            <p style={{ color: "var(--t1)", fontSize: "var(--fs-xs)" }}>
-              Last successful sync: {formatSyncTime(syncDetails.lastSuccessfulSyncAt)}
-            </p>
-            <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
-              Last result: {syncDetails.lastResultMessage}
-            </p>
-            <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
-              Pulled {syncDetails.pulled} · Pushed {syncDetails.pushed} · Rejected remote records {syncDetails.rejected}
-            </p>
-            <p style={{ color: "var(--t3)", fontSize: "var(--fs-xs)" }}>
-              Receipt/scan images are not synced yet.
-            </p>
-          </Card>
-          {syncDetails.showOfflineWarning && (
-            <Card role="alert" className="flex items-start gap-2" style={{ padding: 12, borderRadius: 16, color: "var(--red)" }}>
-              <AlertTriangle aria-hidden="true" size={18} />
-              <p style={{ fontSize: "var(--fs-xs)" }}>
-                This device has been offline for a long time; sync before editing.
-              </p>
-            </Card>
-          )}
-          <Button
-            variant="ghost"
-            className="w-full"
-            disabled={busy}
-            onClick={() => {
-              setForceBackupReady(false);
-              setForceBackupError("");
-              setForceResyncPrompt(true);
-            }}
-          >
-            Force full resync from Drive
-          </Button>
+          <div className="zs-drive-sync-stats" aria-label="Last sync statistics">
+            {[
+              ["Pulled", syncDetails.pulled],
+              ["Pushed", syncDetails.pushed],
+              ["Rejected", syncDetails.rejected],
+            ].map(([label, count]) => (
+              <div className="zs-drive-stat" key={label}>
+                <span className="zs-drive-stat__value">{count}</span>
+                <span className="zs-drive-stat__label">{label}</span>
+              </div>
+            ))}
+          </div>
+          <div className="zs-drive-sync-meta">
+            <p>Last successful sync: {formatSyncTime(syncDetails.lastSuccessfulSyncAt)}</p>
+            <div className="zs-drive-image-note">
+              <Info aria-hidden="true" size={15} />
+              <span>Receipt/scan images are not synced yet.</span>
+            </div>
+          </div>
 
-          {connected && (
+          <div className="zs-drive-settings-group">
+            {connected && (
+              <ListRow
+                className="zs-drive-settings-row"
+                leading={<span className="zs-drive-leading-icon"><RefreshCw aria-hidden="true" size={18} /></span>}
+                title="Auto-sync"
+                subtitle="Back up changes automatically"
+                right={
+                  <Toggle
+                    checked={autoSync}
+                    onChange={onToggleAuto}
+                    label={<span className="sr-only">Auto-sync</span>}
+                  />
+                }
+              />
+            )}
             <ListRow
-              title="Auto-sync"
-              subtitle="Back up changes automatically"
+              className="zs-drive-settings-row"
+              leading={<span className="zs-drive-leading-icon"><Lock aria-hidden="true" size={18} /></span>}
+              title="Encrypt backup"
+              subtitle="Protect your Drive backup with a passphrase"
               right={
                 <Toggle
-                  checked={autoSync}
-                  onChange={onToggleAuto}
-                  label={<span className="sr-only">Auto-sync</span>}
+                  checked={driveEncrypt}
+                  onChange={handleToggleEncrypt}
+                  label={<span className="sr-only">Encrypt backup</span>}
                 />
               }
             />
-          )}
-
-          <ListRow
-            icon={Lock}
-            title="Encrypt backup"
-            subtitle="Protect your Drive backup with a passphrase"
-            right={
-              <Toggle
-                checked={driveEncrypt}
-                onChange={handleToggleEncrypt}
-                label={<span className="sr-only">Encrypt backup</span>}
-              />
-            }
-          />
+          </div>
           {driveEncrypt && (
             <p style={{ color: "var(--t3)", fontSize: "var(--fs-xs)" }}>
               Encrypted with your passphrase. Required to restore on a new device.
             </p>
           )}
 
-          {showDescription && (
-            <div>
-              <p
-                id="drive-backup-description"
-                style={{
-                  color: "var(--t2)",
-                  fontSize: "var(--fs-xs)",
-                  display: detailsExpanded ? "block" : "-webkit-box",
-                  WebkitBoxOrient: "vertical",
-                  WebkitLineClamp: detailsExpanded ? "unset" : 2,
-                  overflow: detailsExpanded ? "visible" : "hidden",
-                }}
-              >
-                {DESCRIPTION}
-              </p>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-controls="drive-backup-description"
-                aria-expanded={detailsExpanded}
-                onClick={() => setDetailsExpanded((value) => !value)}
-              >
-                <span style={{ color: "var(--t2)" }}>{detailsExpanded ? "Less" : "More"}</span>
-              </Button>
+          <Accordion title="Advanced" icon={Settings}>
+            <div className="zs-drive-advanced-content">
+              <div className="zs-drive-advanced-block">
+                <p className="zs-drive-advanced-title">Force full resync from Drive</p>
+                <p className="zs-drive-advanced-copy">
+                  Replace this device's synced data with the current Drive backup after downloading a safety copy.
+                </p>
+                <Button
+                  variant="secondary"
+                  className="zs-drive-danger-outline w-full"
+                  disabled={!connected || busy}
+                  onClick={() => {
+                    setForceBackupReady(false);
+                    setForceBackupError("");
+                    setForceResyncPrompt(true);
+                  }}
+                >
+                  Force full resync from Drive
+                </Button>
+              </div>
+              <div className="zs-drive-advanced-block">
+                <p className="zs-drive-advanced-title">Safety copy</p>
+                <p className="zs-drive-advanced-copy">
+                  A local safety copy is kept before potentially destructive sync changes.
+                </p>
+                <Button variant="ghost" size="sm" onClick={onDownloadPreSyncBackup}>
+                  <span className="inline-flex items-center gap-2">
+                    <Download aria-hidden="true" size={16} />
+                    Download safety copy
+                  </span>
+                </Button>
+              </div>
+              <div className="zs-drive-advanced-block">
+                <p className="zs-drive-advanced-title">Recovery options</p>
+                <p className="zs-drive-advanced-copy">
+                  If versions conflict, you can restore from Drive or replace Drive with this device when prompted.
+                </p>
+              </div>
             </div>
+          </Accordion>
+
+          <p className="zs-drive-footer-copy">{DESCRIPTION}</p>
+          {!connected && (
+            <p className="zs-drive-legal-copy">
+              By connecting you agree to the{" "}
+              <a href="/terms.html" rel="noopener" style={{ color: "inherit", textDecoration: "underline" }}>Terms</a>
+              {" and "}
+              <a href="/privacy.html" rel="noopener" style={{ color: "inherit", textDecoration: "underline" }}>Privacy Policy</a>
+            </p>
+          )}
+          {connected && (
+            <Button
+              variant="secondary"
+              className="zs-drive-danger-outline zs-drive-disconnect w-full"
+              disabled={busy}
+              onClick={() => setDisconnectPromptOpen(true)}
+            >
+              <span className="inline-flex items-center justify-center gap-2">
+                <LogOut aria-hidden="true" size={18} strokeWidth={1.75} />
+                Disconnect Google account
+              </span>
+            </Button>
           )}
 
-          {linked && (
-            <div className="mt-auto pt-3">
-              <Button variant="ghost" className="w-full" onClick={onDisconnect}>
-                <span className="inline-flex items-center justify-center gap-2" style={{ color: "var(--red)" }}>
-                  <LogOut aria-hidden="true" size={20} strokeWidth={1.75} />
-                  Disconnect
-                </span>
+        </div>
+      </div>
+
+      {disconnectPromptOpen && (
+        <Sheet
+          title="Disconnect Google Drive?"
+          onClose={() => setDisconnectPromptOpen(false)}
+          footer={(
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                className="flex-1"
+                disabled={busy}
+                onClick={() => setDisconnectPromptOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                className="flex-1"
+                disabled={busy}
+                onClick={async () => {
+                  await onDisconnect();
+                  setDisconnectPromptOpen(false);
+                }}
+              >
+                Disconnect
               </Button>
             </div>
           )}
-        </div>
-      </div>
+        >
+          <p style={{ color: "var(--t1)", fontSize: "var(--fs-sm)" }}>
+            Disconnect Google Drive? Your local data stays on this device. Drive backup data is not deleted. Auto-sync will stop.
+          </p>
+        </Sheet>
+      )}
 
       {encryptSetupOpen && (
         <Sheet

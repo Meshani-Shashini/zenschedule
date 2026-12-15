@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { Agenda as AgendaView } from "./views/Agenda";
 import { AreaControls, Areas as AreasView } from "./views/Areas";
 import { Cli as CliView } from "./views/Cli";
@@ -7,6 +7,13 @@ import { SettingsView as SettingsViewComponent } from "./views/SettingsView";
 import { fmt, maskDate, p2, parseTimeS, say12 } from "./lib/time";
 import { addDays, addMon, isoOf, parseDateS, streakOf } from "./lib/dates";
 import { parse, parseNotifArgs } from "./lib/parse";
+import { applySmallTextMode } from "./lib/smallTextMode";
+import {
+  getSectionVisibility,
+  hideAllSections as hideAllSectionCategories,
+  showAllSections as showAllSectionCategories,
+  toggleSection,
+} from "./lib/sectionVisibility";
 import { moveTombstonedBetween } from "./lib/tombstones";
 import { createDeviceScopedId } from "./lib/deviceIds";
 import { useTombstoned } from "./hooks/useTombstoned";
@@ -237,7 +244,6 @@ const PCSS = `
 .android .zs-card{border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.6),0 2px 6px 2px rgba(0,0,0,.3)}
 .android .zs-chip{border-radius:8px}
 .android .rounded-xl{border-radius:10px}
-html.compact-mode{font-size:87%}
 html.compact-mode svg{zoom:.88}
 html.compact-mode .p-4{padding:.75rem}html.compact-mode .p-3{padding:.5rem}html.compact-mode .px-4{padding-left:.75rem;padding-right:.75rem}html.compact-mode .px-3{padding-left:.5rem;padding-right:.5rem}
 html.compact-mode .py-3{padding-top:.5rem;padding-bottom:.5rem}html.compact-mode .py-2\\.5{padding-top:.375rem;padding-bottom:.375rem}html.compact-mode .py-2{padding-top:.25rem;padding-bottom:.25rem}
@@ -258,11 +264,11 @@ const StatusBar = ({ plat, time }) => {
 const ios = plat === "ios";
 return (
 <div className="relative flex items-center justify-between" style={{ height: "var(--sb)", padding: ios ? "8px 28px 0 32px" : "0 18px", color: C.t1 }}>
-<span className="font-semibold tabular-nums leading-none" style={{ fontSize: ios ? 15 : 13 }}>{time}</span>
+<span className="font-semibold tabular-nums leading-none" style={{ fontSize: `calc(${ios ? 15 : 13}px * var(--fs-scale))` }}>{time}</span>
 <span className="absolute left-1/2 rounded-full" style={{ transform: "translateX(-50%)", top: ios ? 11 : 9, width: ios ? 112 : 12, height: ios ? 32 : 12, background: "#000" }} />
 <div className="flex items-center shrink-0" style={{ gap: 6 }}>
 <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor" aria-label="Signal"><rect x="0" y="7" width="3" height="4" rx=".8" /><rect x="4.7" y="5" width="3" height="6" rx=".8" /><rect x="9.4" y="2.5" width="3" height="8.5" rx=".8" /><rect x="14" y="0" width="3" height="11" rx=".8" /></svg>
-<span className="font-semibold leading-none" style={{ fontSize: ios ? 12 : 11 }}>5G</span>
+<span className="font-semibold leading-none" style={{ fontSize: `calc(${ios ? 12 : 11}px * var(--fs-scale))` }}>5G</span>
 <svg width="26" height="12" viewBox="0 0 26 12" fill="none" aria-label="Battery"><rect x=".5" y=".5" width="22" height="11" rx="3.2" stroke="currentColor" opacity=".45" /><rect x="2" y="2" width="19" height="8" rx="2" fill="currentColor" /><path d="M24 4v4c.8-.3 1.5-1.1 1.5-2S24.8 4.3 24 4z" fill="currentColor" opacity=".5" /></svg>
 </div>
 </div>
@@ -364,7 +370,7 @@ useEffect(() => { if (!snack) return; setSnackSec(5); const i = setInterval(() =
 const [smallText, setSmallText] = useState(!!SAVED.smallText);
 const [unl, setUnl] = useState(""), [pinIn, setPinIn] = useState("");
 const { needRefresh, update, dismiss } = useAppUpdate();
-useEffect(() => { document.documentElement.classList.toggle("compact-mode", smallText); }, [smallText]);
+useLayoutEffect(() => { applySmallTextMode(smallText); }, [smallText]);
 useEffect(() => { const q = new URLSearchParams(location.search); if (q.get("add")) setManual(true); }, []);
 const [repO, setRepO] = useState(false), [hgO, setHgO] = useState(false), [rcView, setRcView] = useState(null), [mRc, setMRc] = useState("");
 const [mRcId, setMRcId] = useState("");
@@ -645,6 +651,13 @@ const startVoice = () => { const SR = window.SpeechRecognition || window.webkitS
 useEffect(() => { if (!undo) return; const i = setTimeout(() => setUndo(null), 5000); return () => clearTimeout(i); }, [undo]);
 useEffect(() => { const i = setInterval(() => setClock(new Date()), 5000); return () => clearInterval(i); }, []);
 const secCats = CATS.map((c) => [c, allItems.filter((t) => t.cat === c).length + (c === "Health" ? medications.length : 0)]).filter((x) => x[1]);
+const sectionCategories = secCats.map(([category]) => category);
+const sectionVisibility = getSectionVisibility(off, sectionCategories);
+const updateSectionVisibility = (updater) => {
+  setOff((currentOff) => updater(currentOff, sectionCategories));
+};
+const showAllSections = () => updateSectionVisibility(showAllSectionCategories);
+const hideAllSections = () => updateSectionVisibility(hideAllSectionCategories);
 const toMin = (s) => { const m = s && s.match(/^(\d{1,2}):(\d{2})$/); if (!m) return null; const h = +m[1], n = +m[2]; return h < 24 && n < 60 ? h * 60 + n : null; };
 const create = ({ code, title, notes = "", date, time, pri, extra = {}, completed = false }) => {
 const cat = CODES[code];
@@ -1473,7 +1486,14 @@ return (
 {tab === "agenda" && <div className="px-4">{agendaChips}</div>}
 {tab === "areas" && <div className="px-4 pt-1">{areaControls}</div>}
 </div>
-<main className="flex-1 min-h-0 overflow-y-auto px-4 pt-3" style={{ paddingBottom: "calc(88px + env(safe-area-inset-bottom))" }}>
+<main
+  className="flex-1 min-h-0 overflow-y-auto px-4 pt-3"
+  style={{
+    paddingBottom: tab === "agenda"
+      ? "calc(88px + 56px + env(safe-area-inset-bottom) + 24px)"
+      : "calc(88px + env(safe-area-inset-bottom))",
+  }}
+>
 {alarm && (
   <div
     className="zs-alarm-banner flex flex-col gap-2"
@@ -1529,7 +1549,7 @@ return (
 </main>
 <nav className="glass absolute bottom-0 left-0 right-0 flex items-start px-2" style={navBar}>
 {navs.map(([k, l, I]) => { const on = tab === k; return (
-<button key={k} onClick={() => setTab(k)} className="flex-1 flex flex-col items-center gap-0.5 pt-2 font-medium" style={{ color: on ? C.blue : C.t3, fontSize: ios ? 10 : 12 }}>
+<button key={k} onClick={() => setTab(k)} className="flex-1 flex flex-col items-center gap-0.5 pt-2 font-medium" style={{ color: on ? C.blue : C.t3, fontSize: `calc(${ios ? 10 : 12}px * var(--fs-scale))` }}>
 <span className="flex items-center justify-center" style={ios ? {} : { width: 56, height: 28, borderRadius: 14, background: on ? "#0084FF33" : "transparent", color: on ? C.t1 : C.t3 }}><I size={ios ? 24 : 22} /></span>{l}
 </button>
 ); })}
@@ -1556,15 +1576,33 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 </div>);
 })()}
 {secs && (
-<Sheet title="Show / hide sections" onClose={() => setSecs(false)}>
-<p className="text-xs" style={{ color: C.t2 }}>Untick a section to hide its tasks, cards and medication schedule everywhere. Tick it again to bring them back.</p>
+<Sheet title="Show / hide sections" className="zs-sections-sheet" compact onClose={() => setSecs(false)}>
+<p className="zs-sections-description">Choose which sections appear across the app.</p>
+<div className="zs-sections-bulk-actions" role="group" aria-label="Section visibility actions">
+  <button type="button" className="zs-sections-bulk-button" disabled={sectionVisibility.showAllDisabled} onClick={showAllSections}>Show all</button>
+  <button type="button" className="zs-sections-bulk-button" disabled={sectionVisibility.hideAllDisabled} onClick={hideAllSections}>Hide all</button>
+</div>
+<div className="zs-sections-grid" role="group" aria-label="Task sections">
 {secCats.map(([c, n]) => (
-<button key={c} onClick={() => setOff({ ...off, [c]: !off[c] })} className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5" style={{ background: C.card }}>
-<span className="w-5 h-5 rounded-md border flex items-center justify-center" style={{ borderColor: off[c] ? C.t3 : C.blue, background: off[c] ? "transparent" : C.blue }}>{!off[c] && <Check size={14} color="#fff" />}</span>
-<span className="flex-1 text-left text-sm" style={{ color: off[c] ? C.t3 : C.t1 }}>{c}</span>
-<span className="text-xs" style={{ color: C.t2 }}>{n}</span>
+<button
+  key={c}
+  type="button"
+  role="checkbox"
+  aria-checked={!off[c]}
+  aria-label={`${c} section, ${n} ${n === 1 ? "item" : "items"}`}
+  onClick={() => updateSectionVisibility((currentOff) => toggleSection(currentOff, c))}
+  className="zs-section-tile"
+>
+  <span className="zs-section-tile__surface">
+    <span className={`zs-section-checkbox${off[c] ? "" : " is-checked"}`}>
+      {!off[c] && <Check aria-hidden="true" size={12} strokeWidth={2.5} />}
+    </span>
+    <span className="zs-section-tile__name">{c}</span>
+    <span className="zs-section-tile__count" aria-hidden="true">{n}</span>
+  </span>
 </button>
 ))}
+</div>
 </Sheet>
 )}
 <EditTaskSheet data={{ C, CATS, TASK_CATEGORIES, CODES, ed, edErrs, fmt, LIM, theme, todayNow }} actions={{ openDeleteChoice, saveEdit, setEd }} />

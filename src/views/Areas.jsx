@@ -11,10 +11,21 @@ import { ListRow } from "../components/ListRow";
 import { OverflowMenu } from "../components/OverflowMenu";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { Delete } from "../components/icons";
-import { ArrowDownLeft, ArrowUpRight, Check, CreditCard, ShoppingCart, X } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, CalendarDays, Check, Clock, CreditCard, ShoppingCart, X } from "lucide-react";
 import { taskStatus } from "../lib/taskStatus";
 import { createLinkedExpense, deleteShoppingItem, formatQty, isValidShoppingQty, removeLinkedExpense, SHOPPING_UNITS, sortShoppingItems } from "../lib/shopping";
 import { createDeviceScopedId } from "../lib/deviceIds";
+
+const AREA_CATEGORY_ACCENTS = {
+  Personal: "var(--blue)",
+  Official: "#8B5CF6",
+  Health: "var(--em)",
+  Fitness: "#14B8A6",
+  Home: "var(--am)",
+  Finance: "#EC4899",
+  Maintenance: "var(--red)",
+  Entertainment: "#8B5CF6",
+};
 
 export const AreaControls = ({ data, actions }) => {
   const { C, areaTiles, compact, q, selArea, sortBy } = data;
@@ -40,7 +51,7 @@ export const AreaControls = ({ data, actions }) => {
           <option value="category">Sort: Category</option>
         </select>
         <div className="flex rounded-xl overflow-hidden" style={{ background: C.card }}>
-          {[[false, LayoutGrid], [true, List]].map(([isCompact, Icon]) => <button key={String(isCompact)} onClick={() => setCompact(isCompact)} className="px-3 py-2" style={{ background: compact === isCompact ? C.blue : "transparent", color: compact === isCompact ? "#fff" : C.t2 }} aria-label={isCompact ? "Compact view" : "Card view"}><Icon size={16} /></button>)}
+          {[[false, LayoutGrid], [true, List]].map(([isCompact, Icon]) => <button key={String(isCompact)} onClick={() => setCompact(isCompact)} className="px-3 py-2" style={{ background: compact === isCompact ? C.blue : "transparent", color: compact === isCompact ? "#fff" : C.t2 }} aria-label={isCompact ? "Compact view" : "Card view"} aria-pressed={compact === isCompact}><Icon size={16} /></button>)}
         </div>
         <button onClick={() => setSecs(true)} className="rounded-xl px-3 py-2" style={{ background: C.card, color: C.blue }} aria-label="Show or hide sections"><Eye size={16} /></button>
       </div>
@@ -208,8 +219,11 @@ export const Areas = ({ data, actions }) => {
 
   const renderTask = (task) => {
     const isDone = !!done[task.id];
+    const taskIsLocked = isLocked(task.id);
     const dateLabel = !task.date ? "No date" : task.date === todayNow ? "Today" : task.date;
-    const when = task.t != null ? dateLabel + " " + data.fmt(task.t) : dateLabel + " \u00b7 Unscheduled";
+    const timeLabel = task.t != null ? data.fmt(task.t) : "Unscheduled";
+    const shortDate = task.date && task.date !== todayNow ? task.date.slice(5) : "";
+    const compactSchedule = [shortDate, task.t != null ? timeLabel : ""].filter(Boolean).join(" ") || dateLabel;
     const status = taskStatus(task, done, skipped, { today: todayNow, nowMin });
     const tick = (
       <IconButton
@@ -223,6 +237,9 @@ export const Areas = ({ data, actions }) => {
     );
     const priority = priBadge(task);
     const menuItems = [
+      ...(compact && !isDone && !taskIsLocked
+        ? [{ label: "Complete", icon: Check, onClick: () => completeTask(task) }]
+        : []),
       { label: "Edit", icon: Pencil, onClick: () => openEd(task, "edit") },
       { label: "Reschedule", icon: CalendarClock, onClick: () => openEd(task, "resched") },
       { label: "Carry over", onClick: () => carryTaskToToday(task) },
@@ -230,20 +247,52 @@ export const Areas = ({ data, actions }) => {
       { label: "Delete", icon: Delete, danger: true, onClick: () => openDeleteChoice(task) },
     ];
 
+    if (compact) {
+      return (
+        <div
+          key={task.id}
+          className="zs-area-task-compact-row"
+          data-layout="compact"
+        >
+          {tick}
+          <div className="zs-area-task-compact-main">
+            <span className="zs-area-task-compact-title">{task.title}</span>
+            <span className="zs-area-task-compact-priority">{priority}</span>
+          </div>
+          <div className="zs-area-task-compact-meta">
+            {taskIsLocked && <span className="zs-area-task-status zs-area-task-status--locked">Locked</span>}
+            {status === "Overdue" && <span className="zs-area-task-status zs-area-task-status--overdue">Overdue</span>}
+            <span className="zs-area-task-compact-time">
+              <CalendarClock aria-hidden="true" size={14} strokeWidth={1.75} />
+              {compactSchedule}
+            </span>
+          </div>
+          <OverflowMenu label={`Actions for ${task.title}`} items={menuItems} />
+        </div>
+      );
+    }
+
     return (
       <Card
         key={task.id}
-        className="flex flex-col gap-2"
-        style={{ padding: "var(--space-3)", borderRadius: "var(--radius-lg)" }}
+        className={`zs-area-task-card flex flex-col${isDone ? " zs-area-task-card--done" : ""}`}
+        style={{
+          "--zs-area-accent": AREA_CATEGORY_ACCENTS[task.cat] || "var(--blue)",
+          padding: isDone ? "8px 12px" : 12,
+          border: "1px solid var(--hair)",
+          borderRadius: "var(--radius-lg)",
+          boxShadow: "var(--shadow-md)",
+          opacity: isDone ? 0.7 : 1,
+        }}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="zs-area-task-header flex items-center gap-2 min-w-0">
           {tick}
           <p
-            className="flex-1 min-w-0"
+            className="zs-area-task-title flex-1 min-w-0"
             style={{
-              color: isDone ? C.t3 : C.t1,
+              color: C.t1,
               textDecoration: isDone ? "line-through" : "none",
-              fontSize: "var(--fs-md)",
+              fontSize: "calc(16px * var(--fs-scale))",
               fontWeight: 600,
               display: "-webkit-box",
               WebkitLineClamp: 2,
@@ -255,21 +304,58 @@ export const Areas = ({ data, actions }) => {
           </p>
           <OverflowMenu label={`Actions for ${task.title}`} items={menuItems} />
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0" style={{ fontSize: "var(--fs-xs)" }}>
-          <span className="font-mono shrink-0" style={{ color: C.blue }}>{task.id}</span>
+        <div className="zs-area-task-meta">
+          <span className="zs-area-task-id font-mono shrink-0" style={{ color: isDone ? C.t1 : C.t2 }}>{task.id}</span>
           {priority}
-          <span className="tabular-nums" style={{ color: C.t2 }}>{task.cat} {"\u00b7"} {when}</span>
-          {isLocked(task.id) && <Badge tone="neutral">{"\ud83d\udd12"} Locked</Badge>}
-          {status === "Overdue" && <Badge tone="danger">Overdue</Badge>}
+          {taskIsLocked && <span className="zs-area-task-status zs-area-task-status--locked">Locked</span>}
+          {status === "Overdue" && <span className="zs-area-task-status zs-area-task-status--overdue">Overdue</span>}
+          {isDone && (
+            <span className="zs-area-task-status zs-area-task-status--done">
+              <Check aria-hidden="true" size={13} strokeWidth={2.25} />
+              Done
+            </span>
+          )}
           {status === "Skipped" && <Badge tone="neutral">Skipped</Badge>}
         </div>
+        <div className="zs-area-task-schedule-row" style={{ color: isDone ? C.t1 : C.t2 }}>
+          <span className="zs-area-task-category">
+            <span aria-hidden="true" className="zs-area-task-category-dot" style={{ background: "var(--zs-area-accent)" }} />
+            <span className="truncate">{task.cat}</span>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="zs-area-task-date">
+            <CalendarDays aria-hidden="true" size={13} strokeWidth={1.75} />
+            <span className="truncate">{dateLabel}</span>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="zs-area-task-time">
+            <Clock aria-hidden="true" size={13} strokeWidth={1.75} />
+            <span className="shrink-0 tabular-nums">{timeLabel}</span>
+          </span>
+        </div>
         {task.notes && (
-          <p className="truncate" style={{ color: C.t2, fontSize: "var(--fs-xs)" }}>{task.notes}</p>
+          <p className="zs-area-task-notes" style={{ color: isDone ? C.t1 : C.t2 }}>{task.notes}</p>
         )}
-        {!isDone && (
-          <div className="flex items-center gap-1.5">
-            <Button variant="primary" size="sm" onClick={() => completeTask(task)}>Complete</Button>
-            <Button variant="secondary" size="sm" onClick={() => openEd(task, "resched")}>Reschedule</Button>
+        {!isDone && !taskIsLocked && (
+          <div className="zs-area-task-actions flex items-center gap-2">
+            <Button
+              variant="primary"
+              size="sm"
+              className="flex-1"
+              style={{ "--zs-button-height": "32px" }}
+              onClick={() => completeTask(task)}
+            >
+              Complete
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="zs-area-task-reschedule flex-1"
+              style={{ "--zs-button-height": "32px" }}
+              onClick={() => openEd(task, "resched")}
+            >
+              Reschedule
+            </Button>
           </div>
         )}
       </Card>
@@ -278,7 +364,10 @@ export const Areas = ({ data, actions }) => {
 
   return (
     <div className="space-y-3">
-      <div className={compact ? "space-y-1" : "space-y-2"}>
+      <div
+        className={compact ? "zs-area-task-compact-list" : "space-y-3 zs-area-task-list"}
+        data-layout={compact ? "compact" : "card"}
+      >
         <p className="text-xs" style={{ color: C.t2 }}>{selArea || "All areas"} {"\u00b7"} {areaList.length} item{areaList.length === 1 ? "" : "s"}</p>
         {areaList.length ? areaList.map(renderTask) : <Empty>{q ? "No tasks match your search." : "Nothing here yet."}</Empty>}
       </div>

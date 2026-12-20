@@ -16,6 +16,26 @@ export const appendNotificationLogRows = (activeRows, incomingRows, knownRows = 
   return [...activeRows, ...appended].slice(-limit);
 };
 
+export const setBrowserNotificationEnabled = async ({
+  enabled,
+  permission,
+  requestPermission,
+  clearTriggers,
+}) => {
+  if (!enabled) {
+    await clearTriggers();
+    return { enabled: false, permission };
+  }
+  if (permission === "denied") return { enabled: false, permission };
+  const nextPermission = permission === "default"
+    ? await requestPermission()
+    : permission;
+  return {
+    enabled: nextPermission === "granted",
+    permission: nextPermission,
+  };
+};
+
 export const useNotifications = (saved) => {
   const notificationsCollection = useTombstoned(saved.notifs || []);
   const { items: notifs, rawItems: rawNotifs, set: setNotifs, replace: replaceNotifs } = notificationsCollection;
@@ -24,6 +44,7 @@ export const useNotifications = (saved) => {
   const [missedList, setMissedList] = useState([]);
   const [missedOpen, setMissedOpen] = useState(false);
   const [triggerStatus, setTriggerStatus] = useState("checking");
+  const [triggerSupported, setTriggerSupported] = useState(false);
   const [nfTitle, setNfTitle] = useState("");
   const [nfDate, setNfDate] = useState("");
   const [nfTime, setNfTime] = useState("");
@@ -46,6 +67,7 @@ export const useNotifications = (saved) => {
     cmdIn, cmdLog, logSeen, missedApplied, missedList, missedOpen, nfDate, nfTime, nfTitle, nfTried,
     notifLog, rawNotifLog, notifO, notifOn, notifSeen, notifs, rawNotifs, perm, setCmdIn, setCmdLog, setMissedList,
     setMissedOpen, setNfDate, setNfTime, setNfTitle, setNfTried, setNotifLog, setNotifO,
-    replaceNotifLog, replaceNotifs, setNotifOn, setNotifs, setPerm, setTestRes, setTriggerStatus, testRes, triggerStatus,
+    replaceNotifLog, replaceNotifs, setNotifOn, setNotifs, setPerm, setTestRes,
+    setTriggerStatus, setTriggerSupported, testRes, triggerStatus, triggerSupported,
   };
 };

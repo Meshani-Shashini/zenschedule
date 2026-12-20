@@ -1,5 +1,6 @@
 :root {
-  --fs-scale: 1;
+  --zs-font-scale: 1;
+  --fs-scale: var(--zs-font-scale);
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -51,6 +52,7 @@
 
 :root,
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --color-bg: #0D0F12;
   --color-card: #181D24;
   --color-line: #22272E;
@@ -69,13 +71,19 @@
   --color-glass: rgba(13, 15, 18, .72);
   --color-hair: rgba(255, 255, 255, .1);
   --color-frame: #1a1d22;
+  --color-blue-tint: rgba(0, 132, 255, .2);
+  --color-track: #22272E;
+  --color-card-border: rgba(255, 255, 255, .1);
+  --color-card-shadow: 0 1px 2px rgba(0, 0, 0, .06);
 }
 
 :root[data-theme="light"] {
-  --color-bg: #F4F6F9;
+  color-scheme: light;
+  --dur-fast: 150ms;
+  --color-bg: #F5F7FB;
   --color-card: #FFFFFF;
-  --color-line: #D3DAE5;
-  --color-blue: #0072E0;
+  --color-line: rgba(15, 23, 42, .08);
+  --color-blue: #2563EB;
   --color-on-blue: #FFFFFF;
   --color-em: #047857;
   --color-am: #B45309;
@@ -83,16 +91,21 @@
   --color-on-danger: #FFFFFF;
   --color-on-success: #FFFFFF;
   --color-on-warn: #FFFFFF;
-  --color-t1: #111827;
-  --color-t2: #4B5563;
-  --color-t3: #6B7280;
-  --color-deep: #E4E8EF;
-  --color-glass: rgba(244, 246, 249, .82);
-  --color-hair: rgba(0, 0, 0, .12);
-  --color-frame: #C5CBD6;
+  --color-t1: #0F172A;
+  --color-t2: #475569;
+  --color-t3: #94A3B8;
+  --color-deep: #EEF2F7;
+  --color-glass: rgba(255, 255, 255, .82);
+  --color-hair: rgba(15, 23, 42, .08);
+  --color-frame: #D9E0EA;
+  --color-blue-tint: rgba(37, 99, 235, .11);
+  --color-track: #E2E8F0;
+  --color-card-border: rgba(15, 23, 42, .06);
+  --color-card-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 8px 24px rgba(15, 23, 42, .06);
 }
 
 :root[data-theme="oled"] {
+  color-scheme: dark;
   --color-bg: #000;
   --color-card: #0E0E10;
   --color-line: #1C1C20;
@@ -111,6 +124,10 @@
   --color-glass: rgba(0, 0, 0, .82);
   --color-hair: rgba(255, 255, 255, .1);
   --color-frame: #111;
+  --color-blue-tint: rgba(0, 132, 255, .2);
+  --color-track: #1C1C20;
+  --color-card-border: rgba(255, 255, 255, .1);
+  --color-card-shadow: 0 1px 2px rgba(0, 0, 0, .06);
 }
 
 :root {
@@ -128,4 +145,8 @@
   --glass: var(--color-glass);
   --hair: var(--color-hair);
   --frame: var(--color-frame);
+  --blue-tint: var(--color-blue-tint);
+  --track: var(--color-track);
+  --card-border: var(--color-card-border);
+  --card-shadow: var(--color-card-shadow);
 }

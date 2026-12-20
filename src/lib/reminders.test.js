@@ -248,7 +248,7 @@ describe("syncNotificationTriggers", () => {
       { key: "past", kind: "task", when: 90 },
     ];
 
-    await expect(syncNotificationTriggers(registration, events, FakeTimestampTrigger, now))
+    await expect(syncNotificationTriggers(registration, events, FakeTimestampTrigger, now, true, false))
       .resolves.toEqual({ supported: true, scheduled: 2 });
     expect(registration.showNotification).toHaveBeenCalledTimes(1);
     expect(registration.showNotification).toHaveBeenCalledWith("ZenSchedule", {

@@ -1,11 +1,11 @@
 import { useId } from "react";
 import "./controls.css";
 
-export const Toggle = ({ checked, onChange, label }) => {
+export const Toggle = ({ checked, onChange, label, description, className = "" }) => {
   const labelId = useId();
 
   return (
-    <label className="zs-toggle">
+    <label className={`zs-toggle${className ? ` ${className}` : ""}`}>
       <button
         type="button"
         role="switch"
@@ -18,7 +18,10 @@ export const Toggle = ({ checked, onChange, label }) => {
           <span className="zs-toggle__knob" />
         </span>
       </button>
-      <span id={labelId} className="zs-toggle__label">{label}</span>
+      <span className="zs-toggle__text">
+        <span id={labelId} className="zs-toggle__label">{label}</span>
+        {description && <span className="zs-toggle__description">{description}</span>}
+      </span>
     </label>
   );
 };

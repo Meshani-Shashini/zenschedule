@@ -6,6 +6,7 @@ import { Err } from "./Err";
 import { IconButton } from "./IconButton";
 import { SegmentedControl } from "./SegmentedControl";
 import { Sheet } from "./Sheet";
+import { TimeField } from "./TimeField";
 import { CalendarDays, Trash2 } from "./icons";
 
 export const EditTaskSheet = ({ data, actions }) => {
@@ -17,7 +18,8 @@ export const EditTaskSheet = ({ data, actions }) => {
 const EditTaskSheetContent = ({ data, actions }) => {
   const { C, TASK_CATEGORIES, CODES, ed, edErrs, fmt, LIM, theme, todayNow } = data;
   const { openDeleteChoice, saveEdit, setEd } = actions;
-  const presetDurations = [15, 30, 60];
+  const presetDurations = [15, 30, 45, 60, 90, 120];
+  const [timeValid, setTimeValid] = useState(true);
   const [customDuration, setCustomDuration] = useState(
     () => ed.dur !== "" && !presetDurations.includes(+ed.dur),
   );
@@ -35,7 +37,7 @@ const EditTaskSheetContent = ({ data, actions }) => {
         />
         <Button
           variant="primary"
-          disabled={Object.keys(edErrs).length > 0}
+          disabled={Object.keys(edErrs).length > 0 || !timeValid}
           onClick={saveEdit}
           className="min-w-0 flex-1 disabled:opacity-40 [&>.zs-button__surface]:w-full"
         >
@@ -126,33 +128,25 @@ const EditTaskSheetContent = ({ data, actions }) => {
               style={{ minHeight: 36, background: C.card, color: C.t1, colorScheme: theme === "light" ? "light" : "dark", fontSize: "var(--fs-sm)" }}
             />
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <select
-              value={ed.hh}
-              onChange={(event) => setEd({ ...ed, hh: event.target.value })}
-              aria-label="Hour"
-              className="h-9 w-14 min-w-0 rounded-xl px-1.5 outline-none"
-              style={{ minHeight: 36, background: C.card, color: C.t1, fontSize: "var(--fs-sm)" }}
-            >
-              {Array.from({ length: 24 }, (_, index) => String(index).padStart(2, "0")).map((value) => <option key={value}>{value}</option>)}
-            </select>
-            <span style={{ color: C.t2 }}>:</span>
-            <select
-              value={ed.mm}
-              onChange={(event) => setEd({ ...ed, mm: event.target.value })}
-              aria-label="Minute"
-              className="h-9 w-14 min-w-0 rounded-xl px-1.5 outline-none"
-              style={{ minHeight: 36, background: C.card, color: C.t1, fontSize: "var(--fs-sm)" }}
-            >
-              {Array.from({ length: 12 }, (_, index) => String(index * 5).padStart(2, "0")).map((value) => <option key={value}>{value}</option>)}
-            </select>
-          </div>
+          <TimeField
+            id="edit-task-time"
+            label="Time"
+            value={+ed.hh * 60 + +ed.mm}
+            onChange={(minutes) => setEd({
+              ...ed,
+              hh: String(Math.floor(minutes / 60)).padStart(2, "0"),
+              mm: String(minutes % 60).padStart(2, "0"),
+            })}
+            onValidityChange={setTimeValid}
+          />
         </div>
 
-        <div className="flex min-w-0 w-full items-center gap-2">
-          <div className="zs-edit-task-segmented min-w-0 flex-1">
+        <p className="text-xs font-semibold" style={{ color: C.t2 }}>Duration</p>
+        <div className="flex min-w-0 w-full flex-wrap items-center gap-2">
+          <div className="zs-edit-task-segmented min-w-0 flex-[1_1_300px]">
             <SegmentedControl
               height={36}
+              wrap
               value={customDuration ? "custom" : String(duration)}
               onChange={(value) => {
                 if (value === "custom") {
@@ -166,7 +160,10 @@ const EditTaskSheetContent = ({ data, actions }) => {
               options={[
                 { value: "15", label: "15m" },
                 { value: "30", label: "30m" },
+                { value: "45", label: "45m" },
                 { value: "60", label: "1h" },
+                { value: "90", label: "1h 30m" },
+                { value: "120", label: "2h" },
                 { value: "custom", label: "Custom" },
               ]}
             />
@@ -179,7 +176,7 @@ const EditTaskSheetContent = ({ data, actions }) => {
           <input
             type="number"
             min="1"
-            max="720"
+            max="1440"
             inputMode="numeric"
             value={ed.dur}
             onChange={(event) => setEd({ ...ed, dur: event.target.value })}

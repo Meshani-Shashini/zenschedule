@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LS_KEY } from "../lib/storage";
 import { createVault, isSealed, sealJson } from "../lib/vault";
-import { isVaultRecord, lockVaultSession, readVaultValue, writeVaultValue } from "./VaultProvider";
+import {
+  canAccessVaultSession,
+  clearVaultSession,
+  isVaultRecord,
+  lockVaultSession,
+  readVaultValue,
+  writeVaultValue,
+} from "./VaultProvider";
 import { unlockVaultRecord } from "../lib/vaultStorage";
 
 let storage;
@@ -80,5 +87,22 @@ describe("VaultProvider storage helpers", () => {
       readRecord: () => null,
     })).rejects.toThrow("storage unavailable");
     expect(sessionRef.current.dek).toBe(dek);
+  });
+
+  it("clears the vault session when encryption is disabled", () => {
+    const sessionRef = {
+      current: { dek: { type: "key" }, meta: { v: 1 }, enabled: true },
+    };
+
+    clearVaultSession(sessionRef);
+
+    expect(sessionRef.current).toEqual({ dek: null, meta: null, enabled: false });
+  });
+
+  it("allows Drive sync access after the vault session is disabled", () => {
+    const statusRef = { current: "ready" };
+    const sessionRef = { current: { dek: null, meta: null, enabled: false } };
+
+    expect(canAccessVaultSession(statusRef, sessionRef)).toBe(true);
   });
 });

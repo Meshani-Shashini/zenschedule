@@ -16,7 +16,7 @@ export const scheduledTaskReminderCandidates = (tasks, done = {}, skipped = {}, 
       task,
       lead: task.rem != null
         ? task.rem
-        : remDef[task.cat === "Fitness" ? "Health" : task.cat] || 30,
+        : remDef[task.cat === "Fitness" ? "Health" : task.cat] ?? 30,
     }));
 
 export const scheduledMedicationReminderCandidates = (doses, freq = {}, taken = {}, weekday, date) =>
@@ -64,6 +64,7 @@ export const syncNotificationTriggers = async (
   TimestampTrigger,
   now = Date.now(),
   hideDetailsOnLockScreen = true,
+  hideTaskNotesOnLockScreen = true,
 ) => {
   if (!supportsNotificationTriggers({ TimestampTrigger }, registration)) {
     return { supported: false, scheduled: 0 };
@@ -82,7 +83,7 @@ export const syncNotificationTriggers = async (
       kind: event.kind,
       title: `ZenSchedule · ${event.kind}`,
       body: event.body,
-    }, hideDetailsOnLockScreen);
+    }, hideDetailsOnLockScreen, hideTaskNotesOnLockScreen);
     if (
       event &&
       notification.data?.when === event.when &&
@@ -98,7 +99,7 @@ export const syncNotificationTriggers = async (
       kind: event.kind,
       title: `ZenSchedule · ${event.kind}`,
       body: event.body,
-    }, hideDetailsOnLockScreen);
+    }, hideDetailsOnLockScreen, hideTaskNotesOnLockScreen);
     await registration.showNotification(content.title, {
       body: content.body,
       icon: "icon-192.png",

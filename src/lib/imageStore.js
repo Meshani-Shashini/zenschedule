@@ -365,12 +365,11 @@ export const recoverImageVaultMigration = async (storage = globalThis.localStora
   return true;
 };
 
-export const prepareImageVaultMigration = async (key, storage = globalThis.localStorage) => {
-  if (!key) throw new Error("The vault key is unavailable for image encryption.");
+export const prepareImageVaultDecryption = async (key, storage = globalThis.localStorage) => {
+  if (!key) throw new Error("The vault key is unavailable for image decryption.");
   const releaseWriteGate = await acquireMigrationWriteGate();
   const entries = [];
   const journal = { entries };
-
   let released = false;
   const release = () => {
     if (released) return;
@@ -384,6 +383,75 @@ export const prepareImageVaultMigration = async (key, storage = globalThis.local
       release();
     }
   };
+  const finalize = () => recoverImageVaultMigration(storage, true);
+
+  try {
+    const database = await openDatabase();
+    if (!database) throw new Error("Image storage is unavailable; image decryption could not be verified.");
+    const storedIds = await readStoredImageIdsStrict();
+    if (!Array.isArray(storedIds)) throw new Error("The image database returned an invalid image list.");
+    const ids = storedIds.filter((id) => typeof id === "string" && !id.startsWith(MIGRATION_IMAGE_PREFIX));
+
+    for (const id of ids) {
+      const original = await readStoredImageRecordStrict(id);
+      if (!original || original.encrypted !== true) continue;
+      const dataUrl = await decodeImageRecord(original, key);
+      if (typeof dataUrl !== "string") {
+        throw new Error(`Encrypted image ${id} could not be decrypted.`);
+      }
+      const entry = {
+        id,
+        backupId: migrationId("backup"),
+        stageId: migrationId("stage"),
+      };
+      entries.push(entry);
+      storage.setItem(IMAGE_VAULT_MIGRATION_KEY, JSON.stringify(journal));
+      if (!(await writeStoredImageRecord({ ...original, id: entry.backupId }))) {
+        throw new Error(`Could not preserve encrypted image ${id} during decryption.`);
+      }
+      if (!(await writeStoredImageRecord({ id: entry.stageId, dataUrl }))) {
+        throw new Error(`Could not decrypt image ${id}.`);
+      }
+      const stagedRecord = await readStoredImageRecordStrict(entry.stageId);
+      if (stagedRecord?.dataUrl !== dataUrl) {
+        throw new Error(`Decrypted image ${id} failed read-back verification.`);
+      }
+      if (!(await writeStoredImageRecord({ ...stagedRecord, id }))) {
+        throw new Error(`Could not replace encrypted image ${id}.`);
+      }
+      const storedRecord = await readStoredImageRecordStrict(id);
+      if (storedRecord?.dataUrl !== dataUrl || storedRecord?.encrypted === true) {
+        throw new Error(`Stored decrypted image ${id} failed read-back verification.`);
+      }
+    }
+    return { finalize, rollback, release };
+  } catch (error) {
+    await rollback();
+    throw error;
+  }
+};
+
+export const prepareImageVaultMigration = async (key, storage = globalThis.localStorage) => {
+  if (!key) throw new Error("The vault key is unavailable for image encryption.");
+  const releaseWriteGate = await acquireMigrationWriteGate();
+  const entries = [];
+  const journal = { entries };
+
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    releaseWriteGate();
+  };
+
+  const rollback = async () => {
+    try {
+      return await recoverImageVaultMigration(storage, false);
+    } finally {
+      release();
+    }
+  };
+
   const finalize = () => recoverImageVaultMigration(storage, true);
 
   try {

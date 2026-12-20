@@ -1,11 +1,12 @@
 import "./controls.css";
 
-export const SegmentedControl = ({ options, value, onChange, height = 40 }) => (
+export const SegmentedControl = ({ options, value, onChange, height = 40, wrap = false, sliding = false }) => (
   <div
-    className={`zs-segmented${height < 40 ? " zs-segmented--compact" : ""}`}
+    className={`zs-segmented${height < 40 ? " zs-segmented--compact" : ""}${wrap ? " zs-segmented--wrap" : ""}${sliding ? " zs-segmented--sliding" : ""}`}
     role="radiogroup"
-    style={{ "--zs-segment-height": `${height}px` }}
+    style={{ "--zs-segment-height": `${height}px`, "--zs-segment-count": options.length, "--zs-segment-index": options.findIndex((option) => option.value === value) }}
   >
+    {sliding && <span aria-hidden="true" className="zs-segmented__indicator" />}
     {options.map((option, index) => {
       const selected = option.value === value;
       const Icon = option.icon;
@@ -36,6 +37,7 @@ export const SegmentedControl = ({ options, value, onChange, height = 40 }) => (
             style={selected && option.color ? {
               background: `color-mix(in srgb, ${option.color} 16%, var(--card))`,
               color: option.color,
+              border: `1px solid ${option.color}`,
             } : undefined}
           >
             {option.color && <span className="zs-segmented__dot" style={{ background: option.color }} aria-hidden="true" />}

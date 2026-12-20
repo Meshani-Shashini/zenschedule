@@ -15,6 +15,7 @@
   min-width: var(--hit);
   height: var(--hit);
   min-height: var(--hit);
+  flex: 0 0 var(--hit);
   padding: 0;
   border: 0;
   background: transparent;
@@ -56,6 +57,19 @@
   line-height: var(--lh);
 }
 
+.zs-toggle__text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.zs-toggle__description {
+  color: var(--t2);
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+}
+
 .zs-toggle__button:focus-visible,
 .zs-segmented__option:focus-visible,
 .zs-list-row--interactive:focus-visible,
@@ -65,6 +79,7 @@
 }
 
 .zs-segmented {
+  position: relative;
   display: flex;
   width: 100%;
   align-items: center;
@@ -75,11 +90,58 @@
   background: var(--card);
 }
 
+.zs-segmented__indicator {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 5px;
+  width: calc((100% - 10px - (var(--zs-segment-count) - 1) * 4px) / var(--zs-segment-count));
+  border-radius: var(--radius-md);
+  background: var(--blue);
+  box-shadow: 0 4px 14px rgba(0,132,255,.24);
+  transform: translateX(calc(var(--zs-segment-index) * (100% + 4px)));
+  transition: transform 150ms ease;
+  pointer-events: none;
+}
+
+.zs-segmented--sliding .zs-segmented__option {
+  position: relative;
+  z-index: 1;
+}
+
+.zs-segmented--sliding .zs-segmented__option--selected .zs-segmented__surface {
+  background: transparent;
+  color: var(--on-blue);
+}
+
+.zs-duration-row {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.zs-duration-row::-webkit-scrollbar {
+  display: none;
+}
+
 .zs-segmented--compact {
   gap: var(--space-1);
   padding: 0;
   border: 0;
   background: transparent;
+}
+
+.zs-segmented--wrap {
+  flex-wrap: wrap;
+}
+
+.zs-segmented--wrap .zs-segmented__option {
+  flex: 0 0 auto;
+  min-width: max-content;
+}
+
+.zs-segmented--wrap .zs-segmented__surface {
+  width: auto;
+  min-width: max-content;
 }
 
 .zs-segmented--compact .zs-segmented__option {

@@ -13,6 +13,11 @@ export const toMin = (value) => {
   return hours < 24 && minutes < 60 ? hours * 60 + minutes : null;
 };
 
+export const maskTime = (value) => {
+  const digits = String(value || "").replace(/\D/g, "").slice(0, 4);
+  return digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
+};
+
 export const say12 = (minutes) => {
   minutes = ((minutes % 1440) + 1440) % 1440;
   const h = Math.floor(minutes / 60);

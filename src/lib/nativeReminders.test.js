@@ -136,7 +136,7 @@ describe("native reminders", () => {
   it("adapts the existing reminder event shape without changing reminder logic", () => {
     expect(toNativeEvents([
       { key: "task-1", kind: "task", when: 123, body: "Submit report" },
-    ])).toEqual([
+    ], true, false)).toEqual([
       { key: "task-1", title: "ZenSchedule · task", at: 123, body: "Submit report" },
     ]);
     expect(toNativeEvents([

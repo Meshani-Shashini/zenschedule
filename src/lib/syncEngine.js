@@ -26,6 +26,9 @@ const SETTINGS_TYPES = {
   surplus: "number",
   mCredit: "boolean",
   hideDetailsOnLockScreen: "boolean",
+  hideTaskNotesOnLockScreen: "boolean",
+  fontSize: "string",
+  profile: "object",
   emg: "object",
 };
 const RESERVED_FIELDS = new Set(["snz", "dis", "version", "savedAt", "imagesMigrated"]);

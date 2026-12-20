@@ -43,13 +43,10 @@ export const useTasks = ({ saved, selectedDate, categories, formatTime, parseCom
   const [secs, setSecs] = useState(false);
   const [touched, setTouched] = useState(saved.touched || []);
   const [skipped, setSkipped] = useState(saved.skipped || {});
-  const [mEndS, setMEndS] = useState("");
   const [mDateS, setMDateS] = useState(() => isoToDateInput(isoOf(new Date())));
-  const [durCustom, setDurCustom] = useState(false);
   const [badge, setBadge] = useState(false);
   const [deleteChoice, setDeleteChoice] = useState(null);
   const [mPay, setMPay] = useState("Pending");
-  const [mDur, setMDur] = useState("");
   const [mHeavy, setMHeavy] = useState(true);
   const [mRep, setMRep] = useState("once");
   const [mRem, setMRem] = useState("default");
@@ -66,8 +63,6 @@ export const useTasks = ({ saved, selectedDate, categories, formatTime, parseCom
   useEffect(() => {
     try { localStorage.setItem("zs_sortpri", sortPri ? "1" : "0"); } catch (e) {}
   }, [sortPri]);
-  useEffect(() => { setMEndS(""); }, [mCode]);
-
   const tasks = useMemo(() => [...extras].sort((a, b) => a.t - b.t), [extras]);
   const allItems = [...tasks, ...backlog];
   const nextTaskId = (code, pending = []) => nextId(code, [...rawExtras, ...rawBacklog, ...pending]);
@@ -114,12 +109,12 @@ export const useTasks = ({ saved, selectedDate, categories, formatTime, parseCom
 
   return {
     aCat, agendaCats, agendaDates, allItems, area, areaList, areaTiles, backlog, rawBacklog, badge, compact, deleteChoice,
-    done, drawer, durCustom, ed, extras, rawExtras, mAlreadyDid, mAmt, mCode, mCur, mDate, mDateS, mDur, mEndS, mHeavy,
+    done, drawer, ed, extras, rawExtras, mAlreadyDid, mAmt, mCode, mCur, mDate, mDateS, mHeavy,
     mHH, mKeys, mMM, mMode, mNotes, mNum, mPri, mRate, mRem, mRemC, mRep, mRepM, mSched, mTitle, mTried,
     manual, mPay, off, openB, preview, priSheet, q, secs, selArea, selCat, shown, skipped, sortBy, sortPri,
     tasks, todayTasks, touched, vBacklog, vp, cli, nextTaskId,
-    setACat, setArea, setBacklog, replaceBacklog, setBadge, setCompact, setDeleteChoice, setDone, setDrawer, setDurCustom,
-    setEd, setExtras, replaceExtras, setMAlreadyDid, setMAmt, setMCode, setMCur, setMDate, setMDateS, setMDur, setMEndS,
+    setACat, setArea, setBacklog, replaceBacklog, setBadge, setCompact, setDeleteChoice, setDone, setDrawer,
+    setEd, setExtras, replaceExtras, setMAlreadyDid, setMAmt, setMCode, setMCur, setMDate, setMDateS,
     setMHeavy, setMHH, setMKeys, setMMM, setMMode, setMNotes, setMNum, setMPay, setMPri, setMRate, setMRem,
     setMRemC, setMRep, setMRepM, setMSched, setMTitle, setMTried, setManual, setOff, setOpenB, setPriSheet,
     setQ, setSecs, setSkipped, setSortBy, setSortPri, setTouched, setVP: setVp, setCli, setVp,

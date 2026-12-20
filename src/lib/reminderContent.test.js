@@ -24,7 +24,19 @@ describe("reminderNotificationContent", () => {
 
     expect(reminderNotificationContent(content, false))
       .toEqual({ title: content.title, body: content.body });
-    expect(reminderNotificationContent({ ...content, kind: "Task" }))
+    expect(reminderNotificationContent({ ...content, kind: "Task" }, true, false))
+      .toEqual({ title: content.title, body: content.body });
+  });
+
+  it("can hide task notes independently", () => {
+    const content = {
+      kind: "Task",
+      title: "ZenSchedule · Task",
+      body: "Call the dentist",
+    };
+    expect(reminderNotificationContent(content, false, true))
+      .toEqual({ title: "ZenSchedule", body: "You have a reminder" });
+    expect(reminderNotificationContent(content, false, false))
       .toEqual({ title: content.title, body: content.body });
   });
 });

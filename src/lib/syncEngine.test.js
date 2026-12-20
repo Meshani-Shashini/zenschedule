@@ -51,6 +51,7 @@ describe("sync record conversion", () => {
       notifOn: true,
       hideDetailsOnLockScreen: true,
       smallText: false,
+      fontSize: "large",
       emg: { name: "Contact" },
       snz: { alarm: 1 },
       dis: { alert: 1 },
@@ -68,12 +69,13 @@ describe("sync record conversion", () => {
     ]);
     expect(byCollection("taken")[0]).toMatchObject({ id: "med-a|2026-12-14", value: 1 });
     expect(byCollection("touched")[0]).toMatchObject({ id: "task-a", value: true });
-    expect(byCollection("settings")).toHaveLength(11);
+    expect(byCollection("settings")).toHaveLength(12);
     for (const key of ["notifOn", "autoRead", "compact", "smallText"]) {
       expect(byCollection("settings").some((record) => record.id === key)).toBe(false);
     }
     expect(records.some((record) => ["snz", "dis", "version", "savedAt", "imagesMigrated"].includes(record.collection))).toBe(false);
-    expect(records).toHaveLength(10 + 8 + 11);
+    expect(records).toHaveLength(10 + 8 + 12);
+    expect(byCollection("settings").some((record) => record.id === "fontSize")).toBe(true);
 
     const base = {
       snz: state.snz,
@@ -85,6 +87,7 @@ describe("sync record conversion", () => {
       autoRead: state.autoRead,
       compact: state.compact,
       smallText: state.smallText,
+      fontSize: state.fontSize,
     };
     const restored = fromRecords(records, base);
 
@@ -99,6 +102,7 @@ describe("sync record conversion", () => {
     for (const key of [
       "snz", "dis", "version", "savedAt", "imagesMigrated",
       "notifOn", "autoRead", "compact", "smallText",
+      "fontSize",
     ]) {
       expect(restored[key]).toBe(base[key]);
     }

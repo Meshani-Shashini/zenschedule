@@ -15,14 +15,30 @@ const notificationId = (key) => {
 
 export const isNative = () => Capacitor.isNativePlatform();
 
-export const toNativeEvents = (events, hideDetailsOnLockScreen = true) =>
+export const getNativeNotificationPermission = async () => {
+  if (!isNative()) return "unsupported";
+  const permission = await LocalNotifications.checkPermissions();
+  return permission.display || "prompt";
+};
+
+export const openNativeNotificationSettings = async () => {
+  if (!isNative()) return "unsupported";
+  const permission = await LocalNotifications.requestPermissions();
+  return permission.display || "prompt";
+};
+
+export const toNativeEvents = (
+  events,
+  hideDetailsOnLockScreen = true,
+  hideTaskNotesOnLockScreen = true,
+) =>
   events.map((event) => ({
     key: event.key,
     ...reminderNotificationContent({
       kind: event.kind,
       title: `ZenSchedule · ${event.kind}`,
       body: event.body,
-    }, hideDetailsOnLockScreen),
+    }, hideDetailsOnLockScreen, hideTaskNotesOnLockScreen),
     at: event.when,
   }));
 

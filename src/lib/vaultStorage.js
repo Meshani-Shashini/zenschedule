@@ -64,12 +64,24 @@ export const recoverInterruptedVaultMigration = async (storage = globalThis.loca
   }
   const marker = JSON.parse(rawMarker);
   if (!marker || typeof marker !== "object"
-    || !(marker.raw === null || typeof marker.raw === "string")
-    || !(marker.missedRaw === null || typeof marker.missedRaw === "string")) {
+    || !(marker.raw === null || typeof marker.raw === "string")) {
+    throw new Error("The interrupted vault migration backup is invalid.");
+  }
+  if (marker.direction !== "disable"
+    && !(marker.missedRaw === null || typeof marker.missedRaw === "string")) {
     throw new Error("The interrupted vault migration backup is invalid.");
   }
   if (marker.phase === "committed") {
     await recoverImageVaultMigration(storage, true);
+    storage.removeItem(VAULT_MIGRATION_BACKUP_KEY);
+    return true;
+  }
+  if (marker.direction === "disable") {
+    await recoverImageVaultMigration(storage, false);
+    if (typeof marker.raw !== "string") {
+      throw new Error("The interrupted vault disable backup is invalid.");
+    }
+    storage.setItem(LS_KEY, marker.raw);
     storage.removeItem(VAULT_MIGRATION_BACKUP_KEY);
     return true;
   }
@@ -275,6 +287,92 @@ export const createVaultStorage = ({
     return flushPendingSave().then(() => enqueue(migration));
   };
 
+    const migrateFromVault = (passphrase, onVerified, beforeCommit) => {
+      const migration = async () => {
+        const originalRaw = storage.getItem(LS_KEY);
+        if (originalRaw == null) throw new Error("The encrypted saved data is missing.");
+        let original;
+        try {
+          original = JSON.parse(originalRaw);
+        } catch {
+          throw new Error("The encrypted saved data is invalid.");
+        }
+        if (!isSealedRecord(original)) {
+          throw new Error("Saved data is not encrypted.");
+        }
+
+        const { dek, state } = await unlockVaultRecord(original, passphrase);
+        const candidateRaw = stringifyState(state);
+        if (storage.getItem(LS_KEY) !== originalRaw) {
+          throw new Error("Saved data changed during decryption. Try again.");
+        }
+
+        const marker = {
+          raw: originalRaw,
+          direction: "disable",
+          phase: "preparing",
+        };
+        let imageMigration = null;
+        let committed = false;
+        try {
+          storage.setItem(VAULT_MIGRATION_BACKUP_KEY, JSON.stringify(marker));
+          if (typeof beforeCommit === "function") {
+            imageMigration = await beforeCommit({ dek, meta: original.meta, storage });
+          }
+          storage.setItem(LS_KEY, candidateRaw);
+          const storedRaw = storage.getItem(LS_KEY);
+          if (storedRaw !== candidateRaw) {
+            throw new Error("Plaintext data could not be verified after saving.");
+          }
+          const restored = JSON.parse(storedRaw);
+          if (!sameJsonValue(restored, state)) {
+            throw new Error("Saved plaintext data did not match the decrypted state.");
+          }
+          marker.phase = "committed";
+          storage.setItem(VAULT_MIGRATION_BACKUP_KEY, JSON.stringify(marker));
+          committed = true;
+        } catch (error) {
+          let markerIsCommitted = committed;
+          try {
+            const currentMarker = JSON.parse(storage.getItem(VAULT_MIGRATION_BACKUP_KEY));
+            markerIsCommitted = markerIsCommitted || currentMarker?.phase === "committed";
+          } catch {
+            markerIsCommitted = false;
+          }
+          if (!markerIsCommitted) {
+            try {
+              await recoverInterruptedVaultMigration(storage);
+            } finally {
+              imageMigration?.release?.();
+            }
+            throw error;
+          }
+        }
+
+        let cleanupWarning = null;
+        try {
+          if (imageMigration) await imageMigration.finalize();
+        } catch (error) {
+          cleanupWarning = error.message || "Image decryption cleanup is pending.";
+        }
+        try {
+          storage.removeItem(VAULT_MIGRATION_BACKUP_KEY);
+        } catch (error) {
+          cleanupWarning = cleanupWarning || error.message || "Vault disable cleanup is pending.";
+        }
+        migratedVaultActive = false;
+        const result = { state, cleanupWarning };
+        try {
+          if (typeof onVerified === "function") onVerified(result);
+        } finally {
+          imageMigration?.release?.();
+        }
+        return result;
+      };
+
+      return flushPendingSave().then(() => enqueue(migration));
+    };
+
   return {
     flush: async () => {
       for (;;) {
@@ -310,6 +408,7 @@ export const createVaultStorage = ({
       return promise;
     },
     migrateToVault,
+    migrateFromVault,
     writeKey: (key, value) => enqueue(() => {
       const currentVault = resolveVault();
       const storedValue = key === MISSED_PENDING_KEY && (migratedVaultActive || currentVault?.active === true)

@@ -189,11 +189,15 @@ describe("migrate", () => {
   });
 
   it("defaults the lock-screen privacy setting to true and preserves valid booleans", () => {
-    const privacyDefaults = { hideDetailsOnLockScreen: true };
+    const privacyDefaults = {
+      hideDetailsOnLockScreen: true,
+      hideTaskNotesOnLockScreen: true,
+    };
 
     expect(migrate({}, privacyDefaults).hideDetailsOnLockScreen).toBe(true);
     expect(migrate({ hideDetailsOnLockScreen: false }, privacyDefaults).hideDetailsOnLockScreen).toBe(false);
     expect(migrate({ hideDetailsOnLockScreen: "false" }, privacyDefaults).hideDetailsOnLockScreen).toBe(true);
+    expect(migrate({}, privacyDefaults).hideTaskNotesOnLockScreen).toBe(true);
   });
 
   it("is idempotent and does not mutate the input", () => {

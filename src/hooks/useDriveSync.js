@@ -58,7 +58,7 @@ export const useDriveSync = ({
   storePreSyncBackup, loadPreSyncBackup, flash, clock,
   rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift, consultState, off, compact,
   snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit,
-  rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals, syncRecords,
+  rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, fontSize, profile, emg, rawVitals, syncRecords,
 }) => {
   const [dv, setDv] = useState(readDrivePreferences);
   const [dOpen, setDOpen] = useState(false), [dBusy, setDBusy] = useState(false), [dErr, setDErr] = useState("");
@@ -489,7 +489,7 @@ export const useDriveSync = ({
     rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift,
     consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE,
     rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn,
-    rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals,
+    rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, fontSize, profile, emg, rawVitals,
   ]);
 
   return {

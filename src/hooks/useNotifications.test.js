@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { HistorySheet } from "../components/HistorySheet";
 import { createTombstonedCollection } from "../lib/tombstones";
-import { appendNotificationLogRows } from "./useNotifications";
+import { appendNotificationLogRows, setBrowserNotificationEnabled } from "./useNotifications";
 
 const makeHarness = (initialItems, clock) => {
   let rawItems = initialItems;
@@ -37,6 +37,41 @@ describe("notification tombstones", () => {
     expect(state.current.items).toEqual([
       { id: "notification-1", title: "Call", updatedAt: 200, deleted: false },
     ]);
+  });
+
+  describe("browser notification toggle", () => {
+    it("enables when permission is already granted", async () => {
+      const requestPermission = vi.fn();
+      await expect(setBrowserNotificationEnabled({
+        enabled: true,
+        permission: "granted",
+        requestPermission,
+        clearTriggers: vi.fn(),
+      })).resolves.toEqual({ enabled: true, permission: "granted" });
+      expect(requestPermission).not.toHaveBeenCalled();
+    });
+
+    it("clears browser triggers when turned off", async () => {
+      const clearTriggers = vi.fn().mockResolvedValue();
+      await expect(setBrowserNotificationEnabled({
+        enabled: false,
+        permission: "granted",
+        requestPermission: vi.fn(),
+        clearTriggers,
+      })).resolves.toEqual({ enabled: false, permission: "granted" });
+      expect(clearTriggers).toHaveBeenCalledOnce();
+    });
+
+    it("does not request or enable a denied permission", async () => {
+      const requestPermission = vi.fn();
+      await expect(setBrowserNotificationEnabled({
+        enabled: true,
+        permission: "denied",
+        requestPermission,
+        clearTriggers: vi.fn(),
+      })).resolves.toEqual({ enabled: false, permission: "denied" });
+      expect(requestPermission).not.toHaveBeenCalled();
+    });
   });
 
   it("does not recreate a missed log with a key already present in a tombstone", () => {

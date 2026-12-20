@@ -108,6 +108,21 @@ In `AppContent`, the reminder effect runs on mount and when its event-builder, n
 
 `baseAmount` is an export alias of this same function, not a second implementation.
 
+### `src/lib/sectionVisibility.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const showAllSections = (off, categories) =>` | Clears category visibility overrides so every category is shown. |
+| `export const hideAllSections = (off, categories) =>` | Adds visibility overrides for every category so every section is hidden. |
+| `export const toggleSection = (off, category) =>` | Toggles one category's visibility override. |
+| `export const getSectionVisibility = (off, categories) =>` | Returns a category-to-visible map for the supplied category list. |
+
+### `src/lib/smallTextMode.js`
+
+| Source signature | Purpose |
+|---|---|
+| `export const applySmallTextMode = (enabled, root = document.documentElement) =>` | Adds or removes the `compact-mode` CSS class on the supplied root element. |
+
 ### `src/lib/shopping.js`
 
 | Source signature | Purpose |
@@ -166,11 +181,13 @@ In `AppContent`, the reminder effect runs on mount and when its event-builder, n
 
 | Source signature | Purpose |
 |---|---|
-| `export const createVaultStorage = (options) =>` | Creates an async adapter for loading, 500 ms debounced/serialized saves, auxiliary key writes, and removals; without an active vault it stores the same plaintext JSON at `LS_KEY`. |
+| `export const createVaultStorage = ({ storage = globalThis.localStorage, vault, getVault, debounceMs = 500 } = {}) =>` | Creates an async adapter for loading, debounced/serialized saves, auxiliary key writes, and removals; without an active vault it stores the same plaintext JSON at `LS_KEY`. |
 | `export const isSealedRecord = (value) =>` | Detects a sealed vault record so it is not mistaken for plaintext state. |
 | `export const unlockVaultRecord = async (record, passphrase) =>` | Opens and validates a sealed record without modifying stored data. |
-| `export const recoverInterruptedVaultMigration = (storage) =>` | Restores the plaintext main state and reminder queue if an encryption migration was interrupted. |
+| `export const recoverInterruptedVaultMigration = async (storage = globalThis.localStorage) =>` | Restores the plaintext main state and reminder queue if an encryption migration was interrupted. |
 | `createVaultStorage(...).migrateToVault(state, passphrase, onVerified)` | Creates, seals, and verifies a candidate record before switching the main key; retains a recovery copy until read-back verification completes. |
+
+`VAULT_MIGRATION_BACKUP_KEY` is the recovery key used by interrupted vault migrations.
 
 When the vault is active, `LAST_ACTIVE_KEY` remains a plaintext timestamp, while `MISSED_PENDING_KEY` is stored without reminder titles or bodies.
 
@@ -178,6 +195,9 @@ When the vault is active, `LAST_ACTIVE_KEY` remains a plaintext timestamp, while
 
 | Source signature | Purpose |
 |---|---|
+| `export const VAULT_AUTO_LOCK_KEY = "zs_vault_auto_lock_minutes"` | Local-storage key for the selected vault auto-lock timeout. |
+| `export const DEFAULT_VAULT_AUTO_LOCK_MINUTES = 5` | Default vault auto-lock timeout. |
+| `export const VAULT_AUTO_LOCK_OPTIONS = [1, 5, 10, 15, 30, 60]` | Supported vault auto-lock timeout choices. |
 | `export const normalizeVaultAutoLockMinutes = (value) =>` | Restricts the timeout to the supported options (1, 5, 10, 15, 30, or 60 minutes), defaulting to five minutes. |
 | `export const readVaultAutoLockMinutes = (storage = globalThis.localStorage) =>` | Loads and normalizes the saved vault auto-lock timeout. |
 | `export const createVisibilityAutoLockController = (options) =>` | Tracks how long the document stays hidden and invokes the lock callback when the configured timeout expires. |
@@ -223,11 +243,16 @@ When the vault is active, `LAST_ACTIVE_KEY` remains a plaintext timestamp, while
 | Source signature | Purpose |
 |---|---|
 | `export const hasIndexedDb = () =>` | Reports whether IndexedDB is available. |
+| `export const setImageKeyProvider = (provider) =>` | Sets the vault-derived image-encryption key provider used by subsequent image operations. |
 | `export const putImage = (id, dataUrl) =>` | Stores an image and resolves true only after its write transaction completes. |
 | `export const getImage = async (id) =>` | Reads an image data URL, or returns `null`. |
 | `export const deleteImage = (id) =>` | Deletes a stored image. |
-| `export const listImageIds = () =>` | Lists stored image IDs. |
+| `export const listImageIds = async () =>` | Lists stored image IDs. |
 | `export const clearImages = () =>` | Deletes all stored images. |
+| `export const recoverImageVaultMigration = async (storage = globalThis.localStorage, committed = false) =>` | Recovers or finalizes an interrupted encrypted-image migration. |
+| `export const prepareImageVaultMigration = async (key, storage = globalThis.localStorage) =>` | Prepares encrypted image records for a vault migration and records the migration journal. |
+
+`IMAGE_VAULT_MIGRATION_KEY` is the IndexedDB migration journal key.
 
 ### `src/lib/imageMigration.js`
 
@@ -282,29 +307,32 @@ When the vault is active, `LAST_ACTIVE_KEY` remains a plaintext timestamp, while
 
 | Source signature | Purpose |
 |---|---|
-| `export const prepareDriveBackupSync = async (options) =>` | Chooses whether Drive sync should restore, request a passphrase or mode-change confirmation, upload, or report an error. |
+| `export const prepareDriveBackupSync = async ({ localBackup, remoteBackup = null, driveEncrypt = false, passphrase = null, confirmedModeChange = null, timestampAction }) =>` | Chooses whether Drive sync should restore, request a passphrase or mode-change confirmation, upload, or report an error. |
 
 ### `src/lib/driveRecordTransport.js`
 
 | Source signature | Purpose |
 |---|---|
-| `export const createDriveRecordTransport = ({ getToken, fetchImpl }) =>` | Reads the record snapshot with Drive version metadata; re-reads and compares version, modified time, and checksum before each write, tries `If-Match` when an ETag is available, and leaves post-write verification to `recordSync`. |
-| `export const uploadDriveSafetyCopy = (options) =>` | Creates a separate, non-overwriting Drive safety-copy file. |
-| `export const prepareSafetyCopyData = (backup, limit) =>` | Excludes image data when a safety-copy JSON exceeds the 4 MiB threshold. |
+| `export const createDriveRecordTransport = ({ getToken, fetchImpl = globalThis.fetch } = {}) =>` | Reads the record snapshot with Drive version metadata; re-reads and compares version, modified time, and checksum before each write, tries `If-Match` when an ETag is available, and leaves post-write verification to `recordSync`. |
+| `export const uploadDriveSafetyCopy = async ({ getToken, fetchImpl = globalThis.fetch, data, deviceId, now = Date.now() } = {}) =>` | Creates a separate, non-overwriting Drive safety-copy file. |
+| `export const prepareSafetyCopyData = (backup, limit = DRIVE_SAFETY_IMAGE_LIMIT) =>` | Excludes image data when a safety-copy JSON exceeds the 4 MiB threshold. |
 | `export const withoutImageData = (state) =>` | Removes image payloads/references from the local pre-sync backup. |
 | `export const createSafetyGatedTransport = (transport, beforeFirstWrite) =>` | Ensures first-write protection completes before delegating transport writes. |
+| `export const driveVersionsMatch = sameVersion` | Alias for the internal Drive-version comparison helper. |
+
+`PRESYNC_BACKUP_KEY`, `PRESYNC_SAFETY_DEVICE_KEY`, `PRESYNC_PROMPT_DEVICE_KEY`, and `PRESYNC_IMAGES_OMITTED_KEY` are the pre-sync storage keys. `DRIVE_SAFETY_IMAGE_LIMIT` is the 4 MiB safety-copy threshold.
 
 ### `src/lib/driveSyncStatus.js`
 
 | Source signature | Purpose |
 |---|---|
-| `export const deriveDriveSyncStatus = (options) =>` | Derives the visible last-sync/result counts and the warning state for devices offline over 60 days. |
+| `export const deriveDriveSyncStatus = ({ lastSyncedAt, lastResult, now = Date.now() } = {}) =>` | Derives the visible last-sync/result counts and the warning state for devices offline over 60 days. |
 
 ### `src/lib/syncLock.js`
 
 | Source signature | Purpose |
 |---|---|
-| `export const requestSyncLock = (operation, lockManager) =>` | Uses the shared `zs-sync` Web Lock when available and otherwise invokes the operation, whose hook-level guard prevents same-instance overlap. |
+| `export const requestSyncLock = (operation, lockManager = globalThis.navigator?.locks) =>` | Uses the shared `zs-sync` Web Lock when available and otherwise invokes the operation, whose hook-level guard prevents same-instance overlap. |
 
 ### `src/lib/syncEngine.js`
 
@@ -316,7 +344,7 @@ When the vault is active, `LAST_ACTIVE_KEY` remains a plaintext timestamp, while
 | `export const fromRecords = (input, baseState = {}, { onReject } = {}) =>` | Rebuilds collection arrays, splits task states, applies map/settings records, retains extension records in `__syncRecords`, and drops orphaned `done`, `skipped`, and `touched` records. |
 | `SYNC_EXTENSION_KEY`, `MAX_REMOTE_RECORD_BYTES`, `MAX_REMOTE_TOTAL_BYTES`, `MAX_REMOTE_RECORD_COUNT` | Extension sidecar key and input limits: 1 MiB per record, 8 MiB total, and 100,000 records. |
 
-The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/`"backlog"`); each of `medications`, `ledger`, `habits`, `goals`, `checks`, `notifs`, `vitals`, and `notifLog` remains its own collection. `done`, `skipped`, `touched`, `taken`, `freq`, `consultState`, `off`, and `remDef` are keyed records; scalar preferences are keyed records in `settings`. `notifOn`, `autoRead`, `compact`, and `smallText` are device-local; `snz`, `dis`, `version`, `savedAt`, and `imagesMigrated` are also excluded from records and remain from `baseState` during restore. Task and ledger image fields are excluded from records and restored from matching local rows. Unknown collections, map/settings record metadata, and extension fields are retained in `__syncRecords` or mapped rows. The app's fixed `LS_KEY` payload stores raw tombstone arrays and `__syncRecords`; backups and Drive snapshots spread that saved payload, and restore/migration preserve the sidecar. These records are internal persistence/sync data, not user-visible CSV/PDF export data.
+The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/`"backlog"`); each of `medications`, `ledger`, `habits`, `goals`, `checks`, `notifs`, `vitals`, and `notifLog` remains its own collection. `done`, `skipped`, `touched`, `taken`, `freq`, `consultState`, `off`, and `remDef` are keyed records; scalar preferences and object settings such as `profile` and `emg` are keyed records in `settings`. `notifOn`, `autoRead`, `compact`, and `smallText` are device-local; `snz`, `dis`, `version`, `savedAt`, and `imagesMigrated` are also excluded from records and remain from `baseState` during restore. Task and ledger image fields are excluded from records and restored from matching local rows. Unknown collections, map/settings record metadata, and extension fields are retained in `__syncRecords` or mapped rows. The app's fixed `LS_KEY` payload stores raw tombstone arrays and `__syncRecords`; backups and Drive snapshots spread that saved payload, and restore/migration preserve the sidecar. These records are internal persistence/sync data, not user-visible CSV/PDF export data.
 
 ### `src/lib/recordSync.js`
 
@@ -352,19 +380,24 @@ The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/
 | `src/hooks/useClock.js` — `export const useClock = (interval = 5000) =>` | Returns current time state and refreshes it at the supplied interval. |
 | `src/hooks/useTombstoned.js` — `export const useTombstoned = (initialItems = [], { clock = Date.now } = {}) =>` | Exposes active `items`, full `rawItems`, tombstone-aware `set`, and metadata-preserving `replace` (including functional hydration merges) for a collection. |
 | `src/hooks/useDriveSync.js` — `export const useDriveSync = (options) =>` | Owns Drive authentication and record-sync orchestration, uses `navigator.locks` when available, gates the first record write on Drive/local safety copies, retains passphrase and encryption-mode prompts, persists the last run and successful sync time, and advances `lastSyncedAt` only after a successful record-sync round trip. Provides a fresh local backup download before force resync. The image-free local pre-sync copy is stored under `zs_presync_backup` through the vault. |
+| `src/hooks/useDriveSync.js` — `export const getLastSyncedAt = () =>` | Reads the last successful Drive sync timestamp from `zs_drive`, or returns `null`. |
 | `src/hooks/useFinance.js` — `export const useFinance = (saved) =>` | Owns budget, credit, and savings state; habits, goals, and ledger expose active rows plus raw rows through tombstone-aware setters and metadata-preserving replacements. Retained default-ID tombstones prevent default re-creation, and startup goal-overflow recovery considers active goals only. |
+| `src/hooks/useFinance.js` — `export const toggleHabitDate = (habits, id, date) =>` | Adds or removes one date from a habit log while preserving the other habit rows. |
 | `src/hooks/useHealth.js` — `export const useHealth = ({ saved, selectedDate, today, meals, days, flash, startSnack }) =>` | Owns medication rows and vitals through `useTombstoned`, exposing active rows to health calculations/views and raw rows for persistence; frequency and consultation edits update the owning medication timestamp, while delete/undo preserves orphaned taken/frequency/consultation state. Also owns adherence, emergency, and related actions. |
+| `src/hooks/useHealth.js` — `export const stampMedicationUpdatedAt = (medications, id, updatedAt) =>` | Returns medication rows with one row's `updatedAt` stamp updated. |
+| `src/hooks/useHealth.js` — `export const prepareMedicationScheduleUpdate = (medications, freq, id, update, updatedAt) =>` | Builds a changed medication frequency and the matching updated medication timestamp, or returns `null` when no change is needed. |
 | `src/hooks/useLocalState.js` — `export const useLocalState = (key, initialValue, migrate = (value) => value) =>` | Initializes state from local-storage JSON, applies the migration callback, and persists state changes. |
 | `src/hooks/useNotifications.js` — `export const useNotifications = (saved) =>` | Owns notification and notification-log rows through tombstone-aware `{ items, rawItems, set, replace }` collections, alongside command-line, trigger-status, and missed-reminder state. `appendNotificationLogRows` deduplicates against active and tombstoned IDs/keys while retaining at most 100 active rows. |
+| `src/hooks/useNotifications.js` — `export const appendNotificationLogRows = (activeRows, incomingRows, knownRows = [], limit = 100) =>` | Deduplicates notification-log rows by ID and key, preserves known tombstones, and caps active rows at the supplied limit. |
 | `src/hooks/useSecurity.js` — `export const useSecurity = ({ savedPin, tab, flash }) =>` | Owns PIN, biometric, lock, and protected-screen access state and actions. |
 | `src/hooks/useTasks.js` — `export const useTasks = ({ saved, selectedDate, categories, formatTime, parseCommand, defaultCurrency }) =>` | Owns task/form state, initializes scheduled and backlog rows with `useTombstoned`, and derives active-only task lists, counts, search results, and CLI previews. Exposes raw rows only for persistence/sync and ID allocation. |
-| `src/hooks/useTaskForm.js` — `export const useTaskForm = ({ tasks, recentTasks, allItems, nextTaskId, moveTaskBetween, startSnack, categories, shortcuts, cliTemplate, noteLimit, fmt, flash, today, dateFormat, timeStep, mCode, mDate, mDateS, mHH, mMM, mSched, mHeavy, mDur, mEndS, restS, restE, setMTitle, setMCode, setMDur, setMEndS, setMHeavy, setMPri, setMNotes, setMDate, setMDateS, setMHH, setMMM, setMNum, setCli, setBadge, preview, cli, selectedDate, toMin, mTitle, mNotes, mNum, mTried, mAlreadyDid, mPri, mAmt, mCur, mRate, mRem, mRemC, mRep, mRepM, mPay, mCredit, mRc, mRcId, baseCurrency, choreRe, isLocked, done, ed, extras, backlog, touched, create, setManual, setMTried, setMRem, setMRemC, setMPay, setMCredit, setMRepM, setMRc, setMRcId, setMRep, setDurCustom, setMAmt, setMRate, setMSched, setMAlreadyDid, setMKeys, setExtras, setBacklog, setDone, setTouched, setEd }) =>` | Owns manual-form helpers, validation/errors, CLI and manual saves, edit/reschedule actions, repeat scheduling, and draft persistence; scheduled/backlog mutations use the tombstone-aware setters and cross-list moves use `moveTaskBetween`. |
+| `src/hooks/useTaskForm.js` — `export const useTaskForm = ({ tasks, recentTasks, allItems, nextTaskId, moveTaskBetween, startSnack, categories, shortcuts, cliTemplate, noteLimit, fmt, flash, today, dateFormat, mCode, mDate, mDateS, mHH, mMM, mSched, mHeavy, restS, restE, setMTitle, setMCode, setMHeavy, setMPri, setMNotes, setMDate, setMHH, setMMM, setMNum, setCli, setBadge, preview, cli, selectedDate, toMin, mTitle, mNotes, mNum, mTried, mAlreadyDid, mPri, mAmt, mCur, mRate, mRem, mRemC, mRep, mRepM, mPay, mCredit, mRc, mRcId, baseCurrency, choreRe, isLocked, done, ed, extras, backlog, touched, create, setManual, setMTried, setMRem, setMRemC, setMPay, setMCredit, setMRepM, setMRc, setMRcId, setMRep, setMAmt, setMRate, setMSched, setMAlreadyDid, setMKeys, setExtras, setBacklog, setDone, setTouched, setEd }) =>` | Owns manual-form helpers, validation/errors, CLI and manual saves, edit/reschedule actions, repeat scheduling, and draft persistence; scheduled/backlog mutations use the tombstone-aware setters and cross-list moves use `moveTaskBetween`. New scheduled tasks silently receive the existing 30-minute default duration. |
 | `src/hooks/useAppUpdate.js` — `export const useAppUpdate = () =>` | Registers PWA update handling and checks the service worker on load, visibility changes, and every 30 minutes. |
 | `src/hooks/useNow.js` — `export const useNow = () =>` | Publishes a second-resolution timestamp through a shared external-store subscription while the document is visible. |
 | `src/hooks/usePdfExport.js` — `export const usePdfExport = ({ tasks, backlog, done, skipped, todayNow, nowMin, fmt, baseCur, isPaid, fRows, totInc, totExp, monthKey, net, budget, doses, DAYS, freq, taken, consultState, taskStatus, flash, setExp }) =>` | Returns `buildRows`, `exportCsv`, and `exportPdf` for schedule, finance, and medication reports. |
 | `src/hooks/useStoredImage.js` — `export const useStoredImage = (receiptId, inlineFallback) =>` | Loads an IndexedDB image asynchronously and falls back to an existing inline image. |
 
-`src/hooks/useSecurity.js` also defines module-level PIN and WebAuthn helpers: `loadSec`, `saveSec`, `readStoredValue`, `b64`, `unb64`, `b64u`, `credObj`, `derToRaw`, `bioCheck`, `bioEnroll`, `bioAuth`, and `bioErrMsg`. `derToRaw` includes a nested 32-byte `fix` helper.
+`src/hooks/useSecurity.js` also defines module-level PIN and WebAuthn helpers: `loadSec`, `saveSec`, `readStoredValue`, `b64u`, `credObj`, `derToRaw`, `bioCheck`, `bioEnroll`, `bioAuth`, and `bioErrMsg`. `b64` and `unb64` are imported from `src/lib/security.js`. `derToRaw` includes a nested 32-byte `fix` helper.
 
 ## `src/components/*`
 
@@ -384,15 +417,33 @@ The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/
 | `src/components/ListRow.jsx` — `export const ListRow = ({ icon, leading, title, subtitle, right, onClick, ariaPressed, danger = false, className = "", style }) =>` | Renders an interactive or static settings-style row. |
 | `src/components/NowLine.jsx` — `export const NowLine = ({ startMin, endMin }) =>` | Displays the live current-time marker within an agenda time range. |
 | `src/components/OverflowMenu.jsx` — `export const OverflowMenu = ({ items = [], label = "More options", icon = MoreHorizontal }) =>` | Renders a keyboard-accessible overflow menu. |
-| `src/components/SegmentedControl.jsx` — `export const SegmentedControl = ({ options, value, onChange, height = 40 }) =>` | Renders an accessible segmented selector with arrow-key navigation. |
+| `src/components/SegmentedControl.jsx` — `export const SegmentedControl = ({ options, value, onChange, height = 40, wrap = false, sliding = false }) =>` | Renders an accessible segmented selector with arrow-key navigation, optional wrapping, and a smoothly sliding selected indicator. |
 | `src/components/Toggle.jsx` — `export const Toggle = ({ checked, onChange, label }) =>` | Renders a labeled switch-style checkbox. |
 | `src/components/ChecklistSheet.jsx` — `export const ChecklistSheet = ({ open, checks, list, setList, input, setInput, onAdd, onToggle, onDelete, onEdit, onClearCompleted, onClose }) =>` | Renders the active daily tasks and grocery checklist rows, including shopping quantity and expense controls. |
 | `src/components/DeleteSeriesSheet.jsx` — `export const DeleteSeriesSheet = ({ item, onClose, onDelete }) =>` | Confirms whether one or all future occurrences of a repeating task should be deleted. |
 | `src/components/DriveBackupSheet.jsx` — `export const DriveBackupSheet = (props) =>` | Renders Google Drive controls, sync time/result counts, the 60-day offline warning, encryption prompts, safety-copy/download and recovery choices, and confirmed force resync after a local backup download. |
+| `src/components/DriveBackupSheet.jsx` — `export const deriveDriveStatusPresentation = ({ lastSyncedAt, lastResult, now = Date.now() } = {}) =>` | Builds the visible Drive status label, warning, and result counts. |
 | `src/components/VaultProvider.jsx` — `export const VaultProvider = ({ children }) =>` | Loads plaintext or sealed application data, recovers interrupted encryption migration, and gates App mounting on successful unlock; keeps the data key in memory only. |
-| `src/components/EmergencySheet.jsx` — `export const EmergencySheet = ({ emergency, onChange, onClose }) =>` | Edits emergency profile details and contact phone numbers. |
+| `src/components/VaultProvider.jsx` — `export const isVaultRecord = isSealedRecord` | Alias for the sealed-record detector. |
+| `src/components/VaultProvider.jsx` — `export const readVaultValue = async (key, fallback, session) =>` | Reads a plaintext or sealed local-storage value for a vault session. |
+| `src/components/VaultProvider.jsx` — `export const lockVaultSession = async ({ sessionRef, flush, readRecord }) =>` | Flushes pending writes, verifies the sealed main record, and removes the data key from the active session. |
+| `src/components/VaultProvider.jsx` — `export const writeVaultValue = async (key, value, session) =>` | Seals and writes a vault-backed value, or writes plaintext when no data key is active. |
+| `src/components/VaultProvider.jsx` — `export const useVault = () =>` | Reads the vault context. |
+| `src/components/PickerSheet.jsx` — `export const PickerSheet = ({ open, title, onClose, children, footer }) =>` | Portals a centered app-width bottom sheet with a blurred backdrop, fixed header/footer, scrollable content, safe-area padding, backdrop/Escape closing, and a 70vh maximum height. |
+| `src/components/PickerSheet.jsx` — `export const OptionPicker = ({ label, ariaLabel, value, options, onChange, disabled = false, className = "" }) =>` | Renders a pill trigger and scrollable option sheet; the selected row is highlighted, checked, and brought into view. |
+| `src/components/PickerSheet.jsx` — `export const TimePicker = ({ label = "Time", value, onChange, disabled = false, className = "" }) =>` | Renders a pill trigger and portal sheet with snap-scrolling hour/minute columns, five-minute minute steps, and OK/Cancel actions. |
+| `src/components/SettingsDesignSystem.jsx` — `export const SettingsSection = ({ title, caption, defaultOpen = false, children }) =>` | Renders a collapsible Settings section header and a 16px-gap content stack. |
+| `src/components/SettingsDesignSystem.jsx` — `export const SettingsGroup = ({ children, indicator, className = "" }) =>` | Renders a rounded Settings group card with optional danger indicator. |
+| `src/components/SettingsDesignSystem.jsx` — `export const SettingsRow = ({ icon, leading, title, subtitle, right, onClick, danger = false, tone = "accent", variant = "info", responsive = false, control, children, className = "", style }) =>` | Renders navigation, toggle, value, info, or action row variants with shared 56px row geometry and inset dividers. |
+| `src/components/SettingsDesignSystem.jsx` — `export const SettingsValuePill = ({ className = "", ...props }) =>` | Wraps `OptionPicker` with the shared 36px visual/44px-touch value-pill styling. |
+| `src/components/SettingsDesignSystem.jsx` — `export const SettingsTimePill = ({ className = "", ...props }) =>` | Wraps `TimePicker` with the shared value-pill styling. |
+| `src/components/SettingsDesignSystem.jsx` — `export const SettingsInput = ({ label, type = "text", value, onChange, placeholder, autoComplete, required, ariaLabel, autoCapitalize, className = "", children }) =>` | Renders a shared 48px Settings input with optional label and trailing eye/control content. |
+| `src/components/SettingsDesignSystem.jsx` — `export const SettingsCheckbox = ({ checked, onChange, label, required = false }) =>` | Renders a whole-row tappable custom checkbox with a 22px check box. |
+| `src/components/SettingsDesignSystem.jsx` — `export const SettingsCaption = ({ children, className = "" }) =>` / `SettingsHelpText` | Renders shared 12px caption or 13px muted helper text. |
+| `src/components/SettingsDesignSystem.jsx` — `export const NoteBox = ({ tone = "info", icon, title, right, subtitle, children }) =>` | Renders a full-width tinted information, warning, or success note with optional title/badge/subtitle layout. |
+| `src/components/EmergencySheet.jsx` — `export const EmergencySheet = ({ emergency, onChange, onClose }) =>` | Edits blood group, allergies, medical conditions, medications, and named primary/secondary emergency contacts; renders tap-to-call links for available phone numbers. |
 | `src/components/EditTaskSheet.jsx` — `export const EditTaskSheet = ({ data, actions }) =>` | Renders task edit and reschedule controls. |
-| `src/components/TaskFormSheet.jsx` — `export const TaskFormSheet = ({ data, actions }) =>` | Renders new-task entry, quick-command input, validation feedback, and the sticky save action. |
+| `src/components/TaskFormSheet.jsx` — `export const TaskFormSheet = ({ data, actions }) =>` | Renders new-task entry, quick-command input, PickerSheet-based reminder/time/currency choices, native date-picker-backed date display, validation feedback, priority controls, and the sticky save action. Duration editing is intentionally omitted; scheduled saves use the existing default duration. |
 | `src/components/HabitsGoalsSheet.jsx` — `export const HabitsGoalsSheet = ({ data, actions }) =>` | Renders habit streaks and savings-goal controls. |
 | `src/components/HistorySheet.jsx` — `export const HistorySheet = ({ open, tasks, done, notifications, today, formatTime, formatDate, filter, setFilter, onDelete, onClose }) =>` | Displays prior active tasks and notification-log rows with delete/undo callbacks. |
 | `src/components/MedicationSheet.jsx` — `export const MedicationSheet = ({ open, editing, form, setForm, meals, days, onSave, onClose }) =>` | Edits medication details and schedules. |
@@ -401,12 +452,12 @@ The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/
 | `src/components/NotificationsSheet.jsx` — `export const NotificationsSheet = ({ data, actions }) =>` | Renders notification permission, scheduling, and command-line controls. |
 | `src/components/PinPad.jsx` — `export const PinPad = ({ len, padVal, padErr, lockRemain, padShake, padBusy, onDigit, onDelete, onBiometric }) =>` | Renders PIN indicators and the interactive keypad. |
 | `src/components/ScanSheet.jsx` — `export const ScanSheet = ({ scan, colors, codes, codeNames, onFile, onRetry, onSave, onClose }) =>` | Renders document scanning and result review states. |
-| `src/components/Sheet.jsx` — `export const Sheet = ({ title, onClose, children, footer }) =>` | Renders a bottom sheet with a close button and optional sticky footer. |
+| `src/components/Sheet.jsx` — `export const Sheet = ({ title, onClose, children, footer, className = "", compact = false }) =>` | Renders a bottom sheet with a close button and optional sticky footer. |
 | `src/components/StatusBar.jsx` — `export const StatusBar = ({ plat, time, C }) =>` | Renders a minimal platform-styled status bar. |
 | `src/components/TaskRow.jsx` — `export const TaskRow = ({ t, done, C, fmt, badges, BADGES, priorityBadge, priBadge, openEdit, openEd, toggleDone, Check }) =>` | Renders an agenda task row, status, badges, priority, and completion button. |
-| `src/components/TaskPrioritySheet.jsx` — `export const TaskPrioritySheet = ({ item, theme, priorityColors, priorityBackgrounds, onSelect, onClose }) =>` | Edits a task's priority. |
-| `src/components/VitalsSheet.jsx` — `export const VitalsSheet = ({ open, form, setForm, vitals, onAdd, onDelete, onClose }) =>` | Adds, lists, and deletes health readings. |
-| `src/components/VoiceTaskConfirmSheet.jsx` — `export const VoiceTaskConfirmSheet = ({ task, codeNames, fallbackDate, baseCurrency, exchangeRate, setExchangeRate, formatTime, onClose, onEdit, onSave }) =>` | Shows parsed voice-task details for confirmation before saving. |
+| `src/components/TaskPrioritySheet.jsx` — `export const TaskPrioritySheet = ({ item, theme, priorityColors, priorityBackgrounds, onSelect, onClose }) =>` | Renders priority choices for a task. |
+| `src/components/VitalsSheet.jsx` — `export const VitalsSheet = ({ open, form, setForm, vitals, onAdd, onDelete, onClose }) =>` | Renders vital-entry controls and saved vitals. |
+| `src/components/VoiceTaskConfirmSheet.jsx` — `export const VoiceTaskConfirmSheet = ({ task, codeNames, fallbackDate, baseCurrency, exchangeRate, setExchangeRate, formatTime, onClose, onEdit, onSave }) =>` | Reviews parsed voice task fields before saving. |
 
 ## `src/views/*`
 
@@ -422,7 +473,7 @@ These view components render their screen markup from explicitly supplied data a
 | `src/views/Dash.jsx` — `export const Dash = ({ data, actions }) =>` | Renders dashboard metrics, working-hours progress, and next tasks. |
 | `src/views/Health.jsx` — `export const Health = ({ data, actions }) =>` | Renders medication schedules and adherence actions. |
 | `src/views/ReportsView.jsx` — `export const ReportsView = ({ data, actions, lockedContent }) =>` | Renders filtered task, finance, and medication reports. |
-| `src/views/SettingsView.jsx` — `export const SettingsView = ({ data, actions, lockedContent }) =>` | Renders preferences, reminders, working hours, security, data management, opt-in on-device encryption with a separate passphrase and required warning confirmation, and the vault auto-lock timeout selector. |
+| `src/views/SettingsView.jsx` — `export const SettingsView = ({ data, actions, lockedContent }) =>` | Renders the full Settings screen through the shared Settings design system: profile, emergency, account, preferences, reminders, working hours, notifications, security, and data groups. Preserves the existing handlers and local-storage persistence. |
 
 ## `src/App.jsx`
 
@@ -438,15 +489,17 @@ These view components render their screen markup from explicitly supplied data a
 | `function analyze(text, mode)` | Heuristically classifies OCR text as a receipt, prescription, or document and extracts a summary. |
 | `const detectPlatform = () =>` | Detects iOS/Android native shells or mobile browsers. |
 | `const StatusBar = ({ plat, time }) =>` | App-local simulated status bar with time, signal, and battery glyphs. |
+| `const getPurgedRowIds = (before, after) =>` | Finds deleted rows removed by a purge so related keyed state can be cleaned. |
+| `const removeObjectKeys = (value, ids) =>` | Removes a set of IDs from an object without mutating the original. |
 | `const isoToFmt = (iso, f) =>` | Formats an ISO date for display as DMY or year-first. |
 | `const maskTime = (v) =>` | Adds a colon to numeric time input. |
 | `const getWH = (isOverridden, custom) =>` | Selects custom or default working hours. |
 | `const hm = (n) =>` | Formats minutes as hours and optional minutes. |
 | `const expandShortcut = (raw) =>` | Resolves a known shortcut only when its input ends in whitespace. |
-| `const lsGet = (k, d) =>` | App-local local-storage string reader with fallback. |
 | `const readLastActive = () =>` | Reads the last-active timestamp, or the current time as fallback. |
 | `const readPendingMissed = () =>` | Reads and validates queued missed-reminder records from local storage; missed-log updates flow through the tombstone-aware setter, and persisted payloads retain raw rows. |
-| `const makeMigrationDefaults = (today, existing = false) =>` | Builds typed default saved data for the supplied date and restore state. |
+| `const newImageId = () =>` | Creates a timestamp/random IndexedDB image ID. |
+| `const makeMigrationDefaults = (today, existing = false) =>` | Builds typed default saved data for the supplied date and restore state, including an empty `profile` object. |
 
 `const loadTess = loadTesseract` is an alias to the library function, not a separate implementation.
 
@@ -460,18 +513,24 @@ App icon components are exported by `src/components/icons.js` and reused across 
 | `function Bootstrap()` | Reads the loaded saved data from `VaultProvider` and mounts `AppContent` with `savedRaw`; displays the loading state until data is available. |
 | `function AppContent({ savedRaw })` | Initializes app state and feature hooks from bootstrapped saved data, then renders app screens. |
 | `const persistLastActive = (value) =>` | Persists the last-active timestamp through the asynchronous storage adapter. |
-| `const applyData = (raw) =>` | Migrates and applies restored data to all persisted React state. |
+| `const applyData = async (raw) =>` | Migrates and applies restored data to all persisted React state. |
 | `const startVoice = () =>` | Starts/stops browser speech recognition and opens the parsed-task confirmation state. |
-| `const tk = (t) =>` | Builds a sortable time key for an area item. |
 | `const flash = (m) =>` | Displays a temporary toast. |
 | `const toMin = (s) =>` | App-local time-string parser used by form validation. |
-| `const create = ({ code, title, notes = "", date, time, pri, extra = {} }) =>` | Creates a scheduled task or backlog item with a generated ID. |
+| `const create = ({ code, title, notes = "", date, time, pri, extra = {}, completed = false }) =>` | Creates a scheduled task or backlog item with a generated ID and optional completed state. |
 | `const categoryCode = (category) =>` | Maps a category name to its task ID code. |
 | `const addBacklog = (cat, title, notes = "") =>` | Adds an unscheduled item through `create`. |
+| `const updateSectionVisibility = (updater) =>` | Applies a category visibility update to persisted off-category state. |
+| `const showAllSections = () =>` | Shows every category through the visibility helper. |
+| `const hideAllSections = () =>` | Hides every category through the visibility helper. |
+| `const moveTaskBetween = (id, destination, sourceItem) =>` | Moves a task between scheduled and backlog collections with tombstone-aware metadata. |
 | `const schedule = (item) =>` | Moves a backlog item to the selected date at an available half-hour slot. |
 | `const isLocked = (id) =>` | Prevents edits to tasks completed on a previous date. |
 | `const toggleDone = (t) =>` | Marks a task done/undone, records manual touches, and enables undo. |
 | `const undoDone = () =>` | Removes the last completion mark. |
+| `const completeTask = (task) =>` | Marks a task complete and records the completion for undo. |
+| `const skipTask = (task) =>` | Marks a task skipped and offers undo. |
+| `const carryTaskToToday = (task) =>` | Moves a task to today's date and clears completion/skipped state. |
 | `const grpOf = (c) =>` | Maps a category to its reminder-default group. |
 | `const remOf = (t) =>` | Gets a task’s explicit reminder or its category default. |
 | `const remLabel = (m) =>` | Formats a reminder lead time in weeks, days, hours, or minutes. |
@@ -486,7 +545,6 @@ App icon components are exported by `src/components/icons.js` and reused across 
 | `const setPri = (id, p) =>` | Updates priority in tasks/backlog and closes the selector. |
 | `const f = (x) =>` | Priority-update mapper nested inside `setPri`. |
 | `const priBadge = (t) =>` | Renders a keyboard-accessible clickable priority badge. |
-| `const say12 = (m) =>` | App-local 12-hour formatter used for spoken reminder text. |
 | `const spokenTimes = (str) =>` | Converts embedded 24-hour times to spoken 12-hour forms. |
 | `const readText = (a) =>` | Builds speech text for an alarm/reminder. |
 | `const speak = (txt) =>` | Speaks text with the browser Speech Synthesis API. |
@@ -495,10 +553,13 @@ App icon components are exported by `src/components/icons.js` and reused across 
 | `const sumOf = (a) =>` | Sums task amounts converted to the configured base currency. |
 | `const addTx = () =>` | Adds a manual income or expense ledger row. |
 | `const startSnack = (text, fn) =>` | Opens an undo-capable snackbar. |
-| `const addCheck = () =>` | Adds a checklist item. |
+| `const addCheck = (item) =>` | Adds a checklist item from the selected list. |
 | `const toggleCheck = (it) =>` | Toggles a checklist item and offers undo on completion. |
 | `const delCheck = (it) =>` | Deletes a checklist item and offers undo. |
+| `const editCheck = (it, fields) =>` | Updates checklist fields by ID. |
 | `const delHist = (items) =>` | Deletes selected history rows and offers undo. |
+| `const deleteTaskItems = (item, scope = "one") =>` | Deletes one task occurrence or all future series occurrences. |
+| `const openDeleteChoice = (item) =>` | Opens the task deletion choice for a repeating task or deletes a single task immediately. |
 | `const payCredit = () =>` | Records a credit payment within the current balance. |
 | `const getRate = () =>` | Fetches the selected currency’s rate against the base currency. |
 | `const shareToday = () =>` | Opens WhatsApp with the selected day’s task list. |
@@ -506,38 +567,30 @@ App icon components are exported by `src/components/icons.js` and reused across 
 | `const downloadPlaintextBackup = () =>` | Downloads a plaintext backup including IndexedDB images before enabling on-device encryption. |
 | `const enableDeviceEncryption = (passphrase) =>` | Downloads the safety backup, then delegates verified migration to the vault storage adapter. |
 | `const restoreJson = (e) =>` | Parses an uploaded backup, migrates it, and applies it to state. |
-| `const clearAll = () =>` | Confirms and clears app data before reloading. |
+| `const clearAll = (confirmed = false) =>` | Clears app data before reloading; bypasses the browser confirmation only when the caller has already completed typed account-deletion confirmation. |
 | `const toggleHabit = (id) =>` | Adds/removes today’s date from a habit log. |
 | `const addHabit = () =>` | Creates a habit from the entered name. |
 | `const addGoal = () =>` | Creates a savings goal and allocates available surplus. |
 | `const allocGoal = (id) =>` | Distributes an entered amount across the selected goal and subsequent goals. |
 | `const compressImg = (file) =>` | Compresses an image to a JPEG data URL. |
+| `const discardDraftReceipt = () =>` | Deletes an uncommitted receipt image and clears draft receipt fields. |
 | `const pickRc = async (e) =>` | Loads/compresses a selected receipt image into the finance form. |
 | `const enableNotif = () =>` | Requests browser notification permission and updates notification state. |
 | `const fmtAmt = (t) =>` | Formats a finance task amount, currency conversion, and payment state. |
 | `const isTS = (t) =>` | Identifies health/medication-like reminder tasks. |
 | `const dueNow = (t) =>` | Tests whether a task is within its reminder window today. |
+| `const statusOf = (t) =>` | Resolves a task status through `taskStatus`. |
 | `const BADGES = (t) =>` | Renders lock, conflict, auto-complete, end-time, home-clash, finance, and health badges. |
 | `const onFile = async (e) =>` | Runs OCR on an uploaded image and stores extracted text/analysis. |
-| `const saveScan = () =>` | Saves the OCR result as a task/backlog item with scan text and image. |
-| `const resetPad = () =>` | Clears PIN-pad input and error text. |
-| `const failPad = (msg) =>` | Displays a PIN error and persists a 30-second lock after five incorrect attempts. |
-| `const verifyPin = async (code) =>` | Verifies a hashed PIN or legacy PIN value. |
-| `const setupPin = async (code, len) =>` | Generates a salt/hash and stores a PIN configuration. |
-| `const loginDone = async (code) =>` | Completes PIN sign-in, resets lockout on success, or records a failure. |
-| `const bioRun = async (onOk) =>` | Runs biometric authentication and invokes the success callback. |
-| `const padPress = (d, len, onDone) =>` | Adds a PIN digit and submits once the requested length is reached. |
+| `const saveScan = async () =>` | Saves the OCR result as a task/backlog item with scan text and image. |
+| `const quickAdd = () =>` | Opens the manual form with the current rounded time and date. |
 | `const pinPad = (len, onDone, bioHandler) =>` | Renders the interactive PIN keypad, lock countdown, and optional biometric action. |
-| `const setupDone = async (code) =>` | Advances PIN setup or confirms the new PIN. |
-| `const chooseMode = async (m) =>` | Selects PIN or biometric authentication. |
-| `const removePin = () =>` | Confirms and removes PIN/biometric settings. |
 | `const unlockPanel = (which) =>` | Renders the protected Settings or Reports unlock panel. |
-| `const areaRow = (t) =>` | Renders a task/backlog row in card or compact area mode. |
 | `const isoD = (d) =>` | Builds an ISO date for a day cell in the current calendar month. |
 | `const goM = (k) =>` | Moves the calendar by `k` months. |
 | `const goW = (k) =>` | Moves the calendar by `k` weeks. |
 | `const pick = (k) =>` | Selects a calendar date for the form or agenda. |
-| `const dots = (k, on) =>` | Renders up to three priority dots and an overflow count for a calendar date. |
+| `const dots = (date, selected, byDate = stripTasksByDate) =>` | Renders up to three priority dots and an overflow count for a calendar date. |
 
 ## Derived values and `useMemo`
 

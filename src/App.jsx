@@ -4,10 +4,10 @@ import { AreaControls, Areas as AreasView } from "./views/Areas";
 import { Cli as CliView } from "./views/Cli";
 import { Health as HealthView } from "./views/Health";
 import { SettingsView as SettingsViewComponent } from "./views/SettingsView";
-import { fmt, maskDate, p2, parseTimeS, say12 } from "./lib/time";
+import { fmt, maskDate, maskTime, p2, parseTimeS, say12 } from "./lib/time";
 import { addDays, addMon, isoOf, parseDateS, streakOf } from "./lib/dates";
 import { parse, parseNotifArgs } from "./lib/parse";
-import { applySmallTextMode } from "./lib/smallTextMode";
+import { applyFontSize } from "./lib/smallTextMode";
 import {
   getSectionVisibility,
   hideAllSections as hideAllSectionCategories,
@@ -34,9 +34,22 @@ import {
   showReminderNotification,
   syncNotificationTriggers,
 } from "./lib/reminders";
-import { isNative, syncNativeReminders, toNativeEvents } from "./lib/nativeReminders";
+import {
+  getNativeNotificationPermission,
+  isNative,
+  openNativeNotificationSettings,
+  syncNativeReminders,
+  toNativeEvents,
+} from "./lib/nativeReminders";
 import { reminderNotificationContent } from "./lib/reminderContent";
-import { clearImages, deleteImage, getImage, prepareImageVaultMigration, putImage } from "./lib/imageStore";
+import {
+  clearImages,
+  deleteImage,
+  getImage,
+  prepareImageVaultDecryption,
+  prepareImageVaultMigration,
+  putImage,
+} from "./lib/imageStore";
 import { migrateImages } from "./lib/imageMigration";
 import { collectBackup } from "./lib/backupData";
 import {
@@ -276,7 +289,6 @@ return (
 };
 const LIM = { title: 30, notes: 90 };
 const isoToFmt = (iso, f) => { const [y, m, d] = iso.split("-"); return f === "DMY" ? d + "/" + m + "/" + y : y + "/" + m + "/" + d; };
-const maskTime = (v) => { const d = String(v).replace(/\D/g, "").slice(0, 4); return d.length > 2 ? d.slice(0, 2) + ":" + d.slice(2) : d; };
 const DEFAULT_WH = { start: 540, end: 1020 };
 const getWH = (isOverridden, custom) => (isOverridden && custom ? custom : DEFAULT_WH);
 const hm = (n) => Math.floor(n / 60) + "h" + (n % 60 ? " " + (n % 60) + "m" : "");
@@ -301,8 +313,9 @@ const makeMigrationDefaults = (today, existing = false) => ({
   habits: [{ id: "h1", name: "Drink water", log: [] }, { id: "h2", name: "Workout", log: [] }, { id: "h3", name: "Read", log: [] }],
   goals: [{ id: "g1", name: "Buy Laptop", target: 150000, saved: 0 }],
   surplus: 0, notifOn: false, notifLog: [], hideDetailsOnLockScreen: true,
+  hideTaskNotesOnLockScreen: true,
   checks: [{ id: "c1", text: "Milk", list: "Groceries", qty: 1, unit: "pcs", done: false, doneAt: null }, { id: "c2", text: "Eggs", list: "Groceries", qty: 1, unit: "pcs", done: false, doneAt: null }, { id: "c3", text: "Take out the trash", list: "Tasks", done: false }],
-  notifs: [], touched: [], skipped: {}, creditPaid: 0, smallText: false, emg: {}, vitals: [], savedAt: 0,
+  notifs: [], touched: [], skipped: {}, creditPaid: 0, smallText: false, fontSize: "", profile: {}, emg: {}, vitals: [], savedAt: 0,
   imagesMigrated: false,
 });
 
@@ -367,10 +380,11 @@ const checksCollection = useTombstoned(initialChecks);
 const { items: checks, rawItems: rawChecks, set: setChecks, replace: replaceChecks } = checksCollection;
 const [histO, setHistO] = useState(false), [histF, setHistF] = useState("y"), [chkO, setChkO] = useState(false), [chkList, setChkList] = useState("Tasks"), [chkIn, setChkIn] = useState("");
 useEffect(() => { if (!snack) return; setSnackSec(5); const i = setInterval(() => setSnackSec((x) => Math.max(0, x - 1)), 1000), t = setTimeout(() => setSnack(null), 5000); return () => { clearInterval(i); clearTimeout(t); }; }, [snack]);
-const [smallText, setSmallText] = useState(!!SAVED.smallText);
+const [fontSize, setFontSize] = useState(() => SAVED.fontSize || (SAVED.smallText ? "small" : "medium"));
+const [profile, setProfile] = useState(() => SAVED.profile || {});
 const [unl, setUnl] = useState(""), [pinIn, setPinIn] = useState("");
 const { needRefresh, update, dismiss } = useAppUpdate();
-useLayoutEffect(() => { applySmallTextMode(smallText); }, [smallText]);
+useLayoutEffect(() => { applyFontSize(fontSize); }, [fontSize]);
 useEffect(() => { const q = new URLSearchParams(location.search); if (q.get("add")) setManual(true); }, []);
 const [repO, setRepO] = useState(false), [hgO, setHgO] = useState(false), [rcView, setRcView] = useState(null), [mRc, setMRc] = useState("");
 const [mRcId, setMRcId] = useState("");
@@ -389,9 +403,20 @@ const {
   cmdIn, cmdLog, logSeen, missedApplied, missedList, missedOpen, nfDate, nfTime, nfTitle, nfTried,
   notifLog, rawNotifLog, notifO, notifOn, notifSeen, notifs, rawNotifs, perm, setCmdIn, setCmdLog, setMissedList,
   setMissedOpen, setNfDate, setNfTime, setNfTitle, setNfTried, setNotifLog, setNotifO,
-  replaceNotifLog, replaceNotifs, setNotifOn, setNotifs, setPerm, setTestRes, setTriggerStatus, testRes, triggerStatus,
+  replaceNotifLog, replaceNotifs, setNotifOn, setNotifs, setPerm, setTestRes,
+  setTriggerStatus, setTriggerSupported, testRes, triggerStatus, triggerSupported,
 } = useNotifications(SAVED);
 const [hideDetailsOnLockScreen, setHideDetailsOnLockScreen] = useState(SAVED.hideDetailsOnLockScreen);
+const [hideTaskNotesOnLockScreen, setHideTaskNotesOnLockScreen] = useState(SAVED.hideTaskNotesOnLockScreen);
+const [nativePermission, setNativePermission] = useState("checking");
+useEffect(() => {
+  if (!isNative()) return undefined;
+  let active = true;
+  getNativeNotificationPermission()
+    .then((permission) => { if (active) setNativePermission(permission); })
+    .catch(() => { if (active) setNativePermission("denied"); });
+  return () => { active = false; };
+}, []);
 const finance = useFinance(SAVED);
 const {
   budEdit, budget, creditOpen, creditPaid, cpAmt, gAdd, gForm, goals, rawGoals, hName, habits, rawHabits, ledger, rawLedger,
@@ -400,12 +425,12 @@ const {
 } = finance;
 const {
   aCat, agendaCats, agendaDates, allItems, area, areaList, areaTiles, backlog, rawBacklog, badge, compact, deleteChoice,
-  done, drawer, durCustom, ed, extras, rawExtras, mAlreadyDid, mAmt, mCode, mCur, mDate, mDateS, mDur, mEndS, mHeavy,
+  done, drawer, ed, extras, rawExtras, mAlreadyDid, mAmt, mCode, mCur, mDate, mDateS, mHeavy,
   mHH, mKeys, mMM, mMode, mNotes, mNum, mPri, mRate, mRem, mRemC, mRep, mRepM, mSched, mTitle, mTried,
   manual, mPay, off, openB, preview, priSheet, q, secs, selArea, selCat, shown, skipped, sortBy, sortPri,
   tasks, todayTasks, touched, vBacklog, vp, nextTaskId,
-  setACat, setArea, setBacklog, replaceBacklog, setBadge, setCompact, setDeleteChoice, setDone, setDrawer, setDurCustom,
-  setEd, setExtras, replaceExtras, setMAlreadyDid, setMAmt, setMCode, setMCur, setMDate, setMDateS, setMDur, setMEndS,
+  setACat, setArea, setBacklog, replaceBacklog, setBadge, setCompact, setDeleteChoice, setDone, setDrawer,
+  setEd, setExtras, replaceExtras, setMAlreadyDid, setMAmt, setMCode, setMCur, setMDate, setMDateS,
   setMHeavy, setMHH, setMKeys, setMMM, setMMode, setMNotes, setMNum, setMPay, setMPri, setMRate, setMRem,
   setMRemC, setMRep, setMRepM, setMSched, setMTitle, setMTried, setManual, setOff, setOpenB, setPriSheet,
   setQ, setSecs, setSkipped, setSortBy, setSortPri, setTouched, setVp, cli, setCli,
@@ -427,11 +452,11 @@ const {
 useEffect(() => {
 if (first.current) { first.current = false; savedAt.current = SAVED.savedAt || 0; }
 else savedAt.current = Date.now();
-const payload = { version:STORAGE_SCHEMA_VERSION, extras: rawExtras, backlog: rawBacklog, done, skipped, taken, medications: rawMedications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger: rawLedger, budget, creditOpen, mCredit, habits: rawHabits, goals: rawGoals, surplus, notifOn, notifLog: rawNotifLog, hideDetailsOnLockScreen, checks: rawChecks, notifs: rawNotifs, touched, creditPaid, smallText, emg, vitals: rawVitals, imagesMigrated, savedAt: savedAt.current, __syncRecords: syncRecords };
+const payload = { version:STORAGE_SCHEMA_VERSION, extras: rawExtras, backlog: rawBacklog, done, skipped, taken, medications: rawMedications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger: rawLedger, budget, creditOpen, mCredit, habits: rawHabits, goals: rawGoals, surplus, notifOn, notifLog: rawNotifLog, hideDetailsOnLockScreen, hideTaskNotesOnLockScreen, checks: rawChecks, notifs: rawNotifs, touched, creditPaid, fontSize, profile, emg, vitals: rawVitals, imagesMigrated, savedAt: savedAt.current, __syncRecords: syncRecords };
 snap.current = payload;
 vaultStorage.save(payload)
   .catch((error) => flash("Data could not be saved: " + (error.message || "storage unavailable")));
-}, [rawExtras, rawBacklog, done, skipped, taken, rawMedications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn, rawNotifLog, hideDetailsOnLockScreen, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals, imagesMigrated, syncRecords, vaultStorage]);
+}, [rawExtras, rawBacklog, done, skipped, taken, rawMedications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn, rawNotifLog, hideDetailsOnLockScreen, hideTaskNotesOnLockScreen, rawChecks, rawNotifs, touched, creditPaid, fontSize, profile, emg, rawVitals, imagesMigrated, syncRecords, vaultStorage]);
 useEffect(() => {
   if (SAVED.imagesMigrated || imageMigrationStarted.current) return undefined;
   imageMigrationStarted.current = true;
@@ -497,8 +522,8 @@ replaceMedications(migrateMedications(d.medications, []));
 setFreq(d.freq); setShift(d.shift); setConsultState(d.consultState); setOff(d.off); setCompact(d.compact);
 setSnz(d.snz); setDis(d.dis); setRemDef(d.remDef); setBaseCur(d.baseCur); setAutoRead(d.autoRead);
 setRestS(d.restS); setRestE(d.restE); replaceLedger(d.ledger); setBudget(d.budget); setCreditOpen(d.creditOpen); setMCredit(d.mCredit); setSkipped(d.skipped || {});
-replaceHabits(d.habits); replaceGoals(d.goals); setSurplus(d.surplus); setNotifOn(d.notifOn); replaceNotifLog(d.notifLog); setHideDetailsOnLockScreen(d.hideDetailsOnLockScreen); replaceChecks(d.checks);
-replaceNotifs(d.notifs); setTouched(d.touched); setCreditPaid(d.creditPaid); setSmallText(d.smallText); setEmg(d.emg); replaceVitals(d.vitals);
+replaceHabits(d.habits); replaceGoals(d.goals); setSurplus(d.surplus); setNotifOn(d.notifOn); replaceNotifLog(d.notifLog); setHideDetailsOnLockScreen(d.hideDetailsOnLockScreen); setHideTaskNotesOnLockScreen(d.hideTaskNotesOnLockScreen); replaceChecks(d.checks);
+replaceNotifs(d.notifs); setTouched(d.touched); setCreditPaid(d.creditPaid); setFontSize(d.fontSize || (d.smallText ? "small" : "medium")); setProfile(d.profile || {}); setEmg(d.emg); replaceVitals(d.vitals);
 setSyncRecords(d.__syncRecords);
 setImageMigrationComplete(true);
 return d;
@@ -542,7 +567,7 @@ const {
   clock,
   rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift, consultState, off, compact,
   snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit,
-  rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, smallText, emg, rawVitals, syncRecords,
+  rawHabits, rawGoals, surplus, notifOn, rawNotifLog, rawChecks, rawNotifs, touched, creditPaid, fontSize, profile, emg, rawVitals, syncRecords,
 });
 useEffect(() => vault.registerBeforeLock(async () => {
   cancelDriveForVaultLock();
@@ -731,32 +756,30 @@ const carryTaskToToday = (task) => {
 };
 const nowMin = clock.getHours() * 60 + clock.getMinutes();
 const grpOf = (c) => (c === "Fitness" ? "Health" : REM_DEF[c] != null ? c : c === "Official" ? "Official" : "Personal");
-const remOf = (t) => (t.rem != null ? t.rem : remDef[grpOf(t.cat)] || 30);
+const remOf = (t) => (t.rem != null ? t.rem : remDef[grpOf(t.cat)] ?? 30);
 const remLabel = (m) => (m % 10080 === 0 ? m / 10080 + " week" + (m > 10080 ? "s" : "") : m % 1440 === 0 ? m / 1440 + " day" + (m > 1440 ? "s" : "") : m % 60 === 0 ? m / 60 + " hour" + (m > 60 ? "s" : "") : m + " min");
 const isPastSchedule = (date, time) => date < todayNow || (date === todayNow && time <= nowMin);
 const choreSug = /water|dish|bed|trash|garbage/i.test(mTitle) ? "daily" : "weekly";
-const dfmt = "DMY", tstep = 15; // single global date format (DD/MM/YYYY) and fixed 15-minute step
+const dfmt = "DMY"; // single global date format (DD/MM/YYYY)
 useEffect(() => { setMDateS(isoToFmt(mDate, dfmt)); }, [mDate, dfmt]);
-useEffect(() => { const m = +mMM; if (m % tstep) { const up = Math.ceil(m / tstep) * tstep; if (up >= 60) { setMMM("00"); setMHH(p2((+mHH + 1) % 24)); } else setMMM(p2(up)); } }, [tstep, dfmt]);
 const {
-  applyTemplate, pickRecent, completeDate, fillCli, press, minOpts, homeClashes, mTime, mHomeWarn, burnout,
-  defDur, durEff, dfErr, endErr, durErr, cliErrs, mErrs, mBlocked, edErrs,
+  applyTemplate, pickRecent, fillCli, press, homeClashes, mTime, mHomeWarn, burnout,
+  dfErr, cliErrs, mErrs, mBlocked, edErrs,
   confirmManual, runCli, openEd, saveEdit,
 } = useTaskForm({
   tasks, recentTasks: extras, allItems, nextTaskId, moveTaskBetween, startSnack,
   categories: CODES, shortcuts: CLI_TPL, cliTemplate, noteLimit: LIM.notes,
-  fmt, flash, today: todayNow, dateFormat: dfmt, timeStep: tstep,
-  mCode, mTitle, mNotes, mDate, mDateS, mHH, mMM, mNum, mSched, mHeavy, mDur, mEndS,
+  fmt, flash, today: todayNow, dateFormat: dfmt,
+  mCode, mTitle, mNotes, mDate, mDateS, mHH, mMM, mNum, mSched, mHeavy,
   mTried, mAlreadyDid, mPri, mAmt, mCur, mRate, mRem, mRemC, mRep, mRepM, mPay, mCredit,
   mRc, mRcId, baseCurrency: baseCur, restS, restE, preview, cli, selectedDate: selDate, toMin,
   choreRe, isLocked, done, ed, extras, backlog, touched, create,
-  setMTitle, setMCode, setMDur, setMEndS, setMHeavy, setMPri, setMNotes, setMDate, setMDateS,
+  setMTitle, setMCode, setMHeavy, setMPri, setMNotes, setMDate,
   setMHH, setMMM, setMNum, setCli, setBadge, setManual, setMTried, setMRem, setMRemC, setMPay,
-  setMCredit, setMRepM, setMRc, setMRcId, setMRep, setDurCustom, setMAmt, setMRate, setMSched,
+  setMCredit, setMRepM, setMRc, setMRcId, setMRep, setMAmt, setMRate, setMSched,
   setMAlreadyDid, setMKeys, setExtras, setBacklog, setDone, setTouched, setEd,
 });
 const mPastWarning = mSched && !mAlreadyDid && isPastSchedule(mDate, mTime);
-const endEff = mTime + durEff;
 const validateNotif = (title, dateIso, minutes) => { if (!String(title).trim()) return "Title is required"; if (String(title).trim().length > 40) return "Title is too long (max 40 characters)"; if (!dateIso) return "Date must be in DD/MM/YYYY format"; if (minutes == null) return "Time must be in 24-hour HH:mm format (e.g. 14:30)"; if (new Date(dateIso + "T00:00:00").getTime() + minutes * 60000 <= Date.now()) return "That date and time is in the past"; return ""; };
 const saveNotif = (title, dateIso, minutes) => { const err = validateNotif(title, dateIso, minutes); if (err) return err; setNotifs((n) => [...n, { id: createDeviceScopedId("N"), title: String(title).trim(), date: dateIso, t: minutes }]); return ""; };
 const sysNotify = (title, body) => { const o = { body, icon: "icon-192.png", tag: "zs-" + Date.now() }; const reg = navigator.serviceWorker && navigator.serviceWorker.getRegistration ? navigator.serviceWorker.getRegistration() : Promise.resolve(null); return reg.then((r) => showReminderNotification(r, title, o, window.Notification)); };
@@ -801,10 +824,6 @@ const priBadge = (t) => {
     </span>
   );
 };
-const hasEnd = mSched;
-const hasDuration = mSched || mCode === "FN";
-const selectedDuration = durCustom || mEndS || ![15, 30, 60].includes(durEff) ? "custom" : String(durEff);
-const endSummary = `Start ${fmt(mTime)} \u2192 End ${fmt(endEff)} \u00b7 ${durEff > 0 ? durEff : 0} min (End = Start + Duration)`;
 const spokenTimes = (str) => String(str || "").replace(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g, (_, h, mi) => say12(+h * 60 + +mi));
 const readText = (a) => a.kind + ": " + spokenTimes(a.title) + ", at " + say12(a.at) + (a.notes ? ". " + spokenTimes(a.notes) : "") + (a.mins > 1 ? ". Starts in " + remLabel(Math.round(a.mins)) : ".");
 const speak = (txt) => { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(txt); u.lang = navigator.language || "en-US"; speechSynthesis.speak(u); } catch (e) { flash("Read aloud isn't supported in this browser."); } };
@@ -946,6 +965,27 @@ const enableDeviceEncryption = async (passphrase) => {
     vaultMigrationRunning.current = false;
   }
 };
+const disableDeviceEncryption = async (passphrase) => {
+  if (vaultMigrationRunning.current) {
+    throw new Error("Wait for on-device encryption to finish before turning it off.");
+  }
+  vaultMigrationRunning.current = true;
+  try {
+    await downloadPlaintextBackup();
+    const result = await vaultStorage.migrateFromVault(
+      passphrase,
+      ({ state }) => vault.disableVault(state),
+      ({ dek, storage }) => prepareImageVaultDecryption(dek, storage),
+    );
+    if (result.cleanupWarning) {
+      flash("Encryption turned off; image cleanup is pending: " + result.cleanupWarning);
+    } else {
+      flash("Encryption turned off");
+    }
+  } finally {
+    vaultMigrationRunning.current = false;
+  }
+};
 const restoreJson = (e) => {
   const f = e.target.files && e.target.files[0];
   e.target.value = "";
@@ -966,12 +1006,12 @@ const restoreJson = (e) => {
     }
   });
 };
-const clearAll = () => {
+const clearAll = (confirmed = false) => {
   if (vaultMigrationRunning.current) {
     flash("Wait for on-device encryption to finish before clearing data.");
     return;
   }
-  if (!confirm("Delete ALL ZenSchedule data on this device? This can't be undone.")) return;
+  if (!confirmed && !confirm("Delete ALL ZenSchedule data on this device? This can't be undone.")) return;
   clearImages().then(async () => {
     for (const key of [
       LS_KEY,
@@ -1008,6 +1048,40 @@ const pickRc = async (e) => {
   setMRcId(stored ? receiptId : "");
 };
 const enableNotif = () => { if (!("Notification" in window)) { flash("Notifications aren't supported in this browser."); return; } Notification.requestPermission().then((r) => { setNotifOn(r === "granted"); flash(r === "granted" ? "Notifications enabled" : "Notifications blocked. Allow them in site settings."); }); };
+const setBrowserNotifications = async (enabled) => {
+  if (!enabled) {
+    setNotifOn(false);
+    try {
+      const registration = await navigator.serviceWorker?.getRegistration?.();
+      if (registration && typeof window.TimestampTrigger === "function") {
+        await syncNotificationTriggers(registration, [], window.TimestampTrigger);
+      }
+      setTriggerStatus("Browser notifications are off.");
+    } catch (error) {
+      setTriggerStatus(`Browser notifications were turned off, but triggers could not be cleared: ${error.message || "unknown error"}.`);
+    }
+    return { permission: perm, enabled: false };
+  }
+  if (!("Notification" in window)) {
+    setPerm("unsupported");
+    setNotifOn(false);
+    return { permission: "unsupported", enabled: false };
+  }
+  let permission = Notification.permission;
+  if (permission === "default") permission = await Notification.requestPermission();
+  setPerm(permission);
+  const enabledNow = permission === "granted";
+  setNotifOn(enabledNow);
+  return { permission, enabled: enabledNow };
+};
+const openNativeSettings = async () => {
+  try {
+    const permission = await openNativeNotificationSettings();
+    setNativePermission(permission);
+  } catch {
+    setNativePermission("denied");
+  }
+};
 const PAL = ["#0084FF", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#EC4899", "#14B8A6"];
 const expBy = Object.entries(fRows.filter((r) => !r.inc).reduce((m, r) => { m[r.name] = (m[r.name] || 0) + r.amt; return m; }, {})).sort((a, b) => b[1] - a[1]);
 const catBy = Object.entries(tasks.filter((t) => (t.date || "").startsWith(monthKey)).reduce((m, t) => { m[t.cat] = (m[t.cat] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]);
@@ -1151,6 +1225,7 @@ useEffect(() => {
         const events = toNativeEvents(
           buildReminderEvents(now, now + 7 * 24 * 60 * 60 * 1000),
           hideDetailsOnLockScreen,
+          hideTaskNotesOnLockScreen,
         );
         const synced = await syncNativeReminders(events);
         if (!cancelled) {
@@ -1162,12 +1237,14 @@ useEffect(() => {
       return;
     }
     if (!("serviceWorker" in navigator)) {
+      setTriggerSupported(false);
       setTriggerStatus("Service workers are unavailable in this browser.");
       return;
     }
     try {
       const registration = await navigator.serviceWorker.getRegistration();
       if (!registration) {
+        setTriggerSupported(false);
         if (!cancelled) setTriggerStatus("No active service worker; reminders will be checked when the app opens.");
         return;
       }
@@ -1175,14 +1252,17 @@ useEffect(() => {
         typeof registration.showNotification === "function" &&
         typeof registration.getNotifications === "function";
       if (!supported) {
+        setTriggerSupported(false);
         setTriggerStatus("This browser does not support Notification Triggers.");
         return;
       }
       if (!("Notification" in window)) {
+        setTriggerSupported(false);
         setTriggerStatus("Browser notifications are unavailable.");
         return;
       }
       if (!notifOn || Notification.permission !== "granted") {
+        setTriggerSupported(true);
         await syncNotificationTriggers(registration, [], window.TimestampTrigger);
         setTriggerStatus("Enable browser notifications to use scheduled triggers.");
         return;
@@ -1194,7 +1274,9 @@ useEffect(() => {
         window.TimestampTrigger,
         now,
         hideDetailsOnLockScreen,
+        hideTaskNotesOnLockScreen,
       );
+      setTriggerSupported(true);
       if (!cancelled) setTriggerStatus(`${result.scheduled} reminder triggers queued by this browser.`);
     } catch (error) {
       if (!cancelled) setTriggerStatus(`Trigger scheduling failed: ${error.message || "unknown error"}. In-app and next-open reminders remain available.`);
@@ -1211,7 +1293,7 @@ useEffect(() => {
     if (native) document.removeEventListener("visibilitychange", onVisibilityChange);
     else navigator.serviceWorker?.removeEventListener("controllerchange", syncTriggers);
   };
-}, [buildReminderEvents, hideDetailsOnLockScreen, notifOn, perm]);
+}, [buildReminderEvents, hideDetailsOnLockScreen, hideTaskNotesOnLockScreen, notifOn, perm]);
 useEffect(() => { if (alarm && autoRead) speak(readText(alarm)); }, [alarm && alarm.key, autoRead]);
 useEffect(() => {
   if (!notifOn || !alarm || notifSeen.current[alarm.key] || !document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
@@ -1220,7 +1302,7 @@ useEffect(() => {
     kind: alarm.kind,
     title: "ZenSchedule \u00b7 " + alarm.kind,
     body: readText(alarm),
-  }, hideDetailsOnLockScreen);
+  }, hideDetailsOnLockScreen, hideTaskNotesOnLockScreen);
   const o = { body: content.body, tag: "zs-trigger:" + alarm.key, icon: "icon-192.png", requireInteraction: true, data: { when: Date.now() + (alarm.mins - alarm.lead) * 60000 } };
   const show = async () => {
     try {
@@ -1231,7 +1313,7 @@ useEffect(() => {
     }
   };
   show();
-}, [alarm && alarm.key, clock.getMinutes(), hideDetailsOnLockScreen, notifOn]);
+}, [alarm && alarm.key, clock.getMinutes(), hideDetailsOnLockScreen, hideTaskNotesOnLockScreen, notifOn]);
 useEffect(() => { if (!alarm || logSeen.current[alarm.key]) return; logSeen.current[alarm.key] = 1; setNotifLog((rows) => appendNotificationLogRows(rows, [{ id: createDeviceScopedId(), key: alarm.key, d: todayNow, title: alarm.title, kind: alarm.kind, at: fmt(alarm.at) }], rawNotifLog)); }, [alarm && alarm.key, rawNotifLog, setNotifLog]);
 const { exportCsv, exportPdf } = usePdfExport({
   tasks, backlog, done, skipped, todayNow, nowMin, fmt, baseCur, isPaid, fRows,
@@ -1412,8 +1494,8 @@ const repCats = ["All", ...new Set(tasks.map((t) => t.cat))], repRows = tasks.fi
 const ReportsView = <ReportsViewComponent data={{ C, PRI_COL, adh, baseCur, done, fmt, fm, isoToFmt, monthCounts, monthKey, net, nowMin, repCats, repF, repRows, skipped, taskStatus, todayNow, totExp, totInc }} actions={{ setRepF, openHistory: () => setHistO(true), openVitals: () => setVitO(true), shareToday, exportCsv, exportPdf }} lockedContent={!hasReportAccess ? unlockPanel("reports") : null} />;
 const SettingsView = (
   <SettingsViewComponent
-    data={{ C, CURS, DEFAULT_WH, REM_DEF, REM_OPTS, autoRead, autoLockMinutes: vault.autoLockMinutes, baseCur, bioAvail, bioOn, effSpan, effWH, fmt, hideDetailsOnLockScreen, hm, isOverridden, lockRemain, notifOn, padBusy, padErr, padShake, padVal, pin, remDef, repLock, restE, restS, secLen, setLock, setup, smallText, triggerStatus, vaultActive: vault.active, workHrs }}
-    actions={{ backupJson, chooseMode, clearAll, enableDeviceEncryption, enableNotif, p2, padPress, removePin, resetPad, restoreJson, setAutoLockMinutes: vault.setAutoLockMinutes, setAutoRead, setBaseCur, setEmgO, setHideDetailsOnLockScreen, setIsOverridden, setMCur, setNotifO, setPadVal, setRemDef, setRepLock, setRestE, setRestS, setSetLock, setSetup, setSmallText, setWorkHrs, setWhPart, setupDone }}
+    data={{ C, CURS, DEFAULT_WH, REM_DEF, REM_OPTS, autoRead, autoLockMinutes: vault.autoLockMinutes, baseCur, bioAvail, bioOn, effSpan, effWH, emg, fmt, fontSize, hideDetailsOnLockScreen, hideTaskNotesOnLockScreen, hm, isOverridden, lockRemain, native: isNative(), nativePermission, notifOn, padBusy, padErr, padShake, padVal, perm, pin, profile, remDef, repLock, restE, restS, secLen, setLock, setup, triggerStatus, triggerSupported, vaultActive: vault.active, workHrs }}
+    actions={{ backupJson, changeVaultPassphrase: vault.changePassphrase, chooseMode, clearAll, deleteAccount: () => clearAll(true), disableDeviceEncryption, enableDeviceEncryption, openNativeSettings, p2, padPress, removePin, resetPad, restoreJson, setAutoLockMinutes: vault.setAutoLockMinutes, setAutoRead, setBaseCur, setBrowserNotifications, setEmgO, setFontSize, setHideDetailsOnLockScreen, setHideTaskNotesOnLockScreen, setIsOverridden, setMCur, setNotifO, setPadVal, setProfile, setRemDef, setRepLock, setRestE, setRestS, setSetLock, setSetup, setWorkHrs, setWhPart, setupDone, signOut: () => location.reload(), testNotif }}
     lockedContent={!hasSettingsAccess ? unlockPanel("settings") : null}
   />
 );
@@ -1550,7 +1632,7 @@ return (
 <nav className="glass absolute bottom-0 left-0 right-0 flex items-start px-2" style={navBar}>
 {navs.map(([k, l, I]) => { const on = tab === k; return (
 <button key={k} onClick={() => setTab(k)} className="flex-1 flex flex-col items-center gap-0.5 pt-2 font-medium" style={{ color: on ? C.blue : C.t3, fontSize: `calc(${ios ? 10 : 12}px * var(--fs-scale))` }}>
-<span className="flex items-center justify-center" style={ios ? {} : { width: 56, height: 28, borderRadius: 14, background: on ? "#0084FF33" : "transparent", color: on ? C.t1 : C.t3 }}><I size={ios ? 24 : 22} /></span>{l}
+<span className="flex items-center justify-center" style={ios ? {} : { width: 56, height: 28, borderRadius: 14, background: on ? "var(--blue-tint)" : "transparent", color: on ? C.t1 : C.t3 }}><I size={ios ? 24 : 22} /></span>{l}
 </button>
 ); })}
 </nav>
@@ -1621,8 +1703,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
     manual, C, CODES, TASK_CATEGORIES, cli, mMode, mBlocked, mSched, mHH, mMM, preview, selDate,
     cliErrs, mCode, mTitle, LIM, QUICK, listen, SHORTCUTS, recentTitles, mErrs, mKeys,
     mAlreadyDid, mNotes, mRem, mRemC, remLabel, remDef, grpOf, mDateS, dfmt, dfErr, mDate,
-    minOpts, badge, mPastWarning, hasDuration, durCustom, mEndS, mDur, durEff, defDur,
-    selectedDuration, hasEnd, endSummary, endEff, endErr, mPri, PRI_COL, mHeavy, durErr,
+    badge, mPastWarning, mPri, PRI_COL, mHeavy,
     burnout, effWH, mTime, mHomeWarn, choreSug, mRep, mAmt, mCur, CURS, mRate, baseCur,
     mRepM, mPay, mCredit, mRc, mRcImage, mNum, toMin, isPastSchedule, choreRe,
   }}
@@ -1630,8 +1711,8 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
     setManual, runCli, confirmManual, discardDraftReceipt, setMMode, setCli, cliRef2, fillCli,
     setMCode, setMTitle, expandShortcut, startVoice, applyTemplate, pickRecent, setMKeys,
     setMSched, setMAlreadyDid, setMRepM, setMRep, setMNotes, setMRem, setMRemC,
-    completeDate, setMDateS, setMDate, setCal, setCalDay, setMHH, setMMM, setMEndS,
-    setDurCustom, setMDur, setMPri, setMHeavy, setMAmt, setMCur, setMRate, getRate,
+    setMDate, setMHH, setMMM,
+    setMPri, setMHeavy, setMAmt, setMCur, setMRate, getRate,
     setMPay, setMCredit, pickRc, press,
   }}
 /><DriveBackupSheet

@@ -167,6 +167,62 @@ describe("vault storage adapter", () => {
     expect(storage.values.get(LS_KEY)).toBe(storedRecord);
   });
 
+  it("leaves encrypted data untouched when disabling with the wrong passphrase", async () => {
+    const storage = makeStorage();
+    const state = { version: 9, extras: [{ id: "task-1", title: "Encrypted state" }] };
+    storage.values.set(LS_KEY, JSON.stringify(state));
+    const adapter = createVaultStorage({ storage });
+    await adapter.migrateToVault(state, "correct passphrase");
+    const sealedRaw = storage.values.get(LS_KEY);
+
+    await expect(adapter.migrateFromVault("wrong passphrase")).rejects.toThrow();
+
+    expect(storage.values.get(LS_KEY)).toBe(sealedRaw);
+    expect(isSealedRecord(JSON.parse(storage.values.get(LS_KEY)))).toBe(true);
+  });
+
+  it("disables encryption and returns the identical plaintext state", async () => {
+    const storage = makeStorage();
+    const state = {
+      version: 9,
+      extras: [{ id: "task-1", title: "Private task", updatedAt: 123 }],
+      settings: { theme: "oled" },
+    };
+    storage.values.set(LS_KEY, JSON.stringify(state));
+    const adapter = createVaultStorage({ storage });
+    await adapter.migrateToVault(state, "correct passphrase");
+
+    await expect(adapter.migrateFromVault("correct passphrase")).resolves.toMatchObject({ state });
+
+    expect(JSON.parse(storage.values.get(LS_KEY))).toEqual(state);
+    expect(isSealedRecord(JSON.parse(storage.values.get(LS_KEY)))).toBe(false);
+    await expect(adapter.load()).resolves.toEqual(state);
+  });
+
+  it("recovers the sealed record when disabling is interrupted", async () => {
+    const storage = makeStorage();
+    const state = { version: 9, extras: [{ id: "task-1", title: "Recover me" }] };
+    storage.values.set(LS_KEY, JSON.stringify(state));
+    const adapter = createVaultStorage({ storage });
+    await adapter.migrateToVault(state, "correct passphrase");
+    const sealedRaw = storage.values.get(LS_KEY);
+    const setItem = storage.setItem;
+    let interrupted = true;
+    storage.setItem = vi.fn((key, value) => {
+      if (key === LS_KEY && value !== sealedRaw && interrupted) {
+        interrupted = false;
+        throw new Error("simulated interrupted disable");
+      }
+      setItem(key, value);
+    });
+
+    await expect(adapter.migrateFromVault("correct passphrase"))
+      .rejects.toThrow("simulated interrupted disable");
+
+    expect(storage.values.get(LS_KEY)).toBe(sealedRaw);
+    expect(storage.values.has(VAULT_MIGRATION_BACKUP_KEY)).toBe(false);
+  });
+
   it("omits missed-reminder titles from auxiliary storage while the vault is active", async () => {
     const storage = makeStorage();
     const adapter = createVaultStorage({ storage, vault: { active: true } });

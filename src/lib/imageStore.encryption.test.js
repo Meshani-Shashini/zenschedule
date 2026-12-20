@@ -189,4 +189,37 @@ describe("encrypted image storage", () => {
     expect(fakeDb.records.get("receipt-4")).toMatchObject({ encrypted: true });
     await expect(listImageIds()).resolves.toEqual(["receipt-3", "receipt-4"]);
   });
+
+  it("decrypts images back to identical plaintext records", async () => {
+    const fakeDb = createIndexedDb();
+    vi.stubGlobal("indexedDB", fakeDb.indexedDB);
+    const {
+      getImage,
+      listImageIds,
+      prepareImageVaultDecryption,
+      prepareImageVaultMigration,
+      putImage,
+      setImageKeyProvider,
+    } = await import("./imageStore");
+    const storage = makeStorage();
+    const dataUrl = "data:image/png;base64,DECRYPTME";
+    const key = await createKey();
+    await putImage("receipt-decrypt", dataUrl);
+
+    const encryption = await prepareImageVaultMigration(key, storage);
+    await encryption.finalize();
+    encryption.release();
+    setImageKeyProvider(() => ({ enabled: true, key }));
+    await expect(getImage("receipt-decrypt")).resolves.toBe(dataUrl);
+
+    const decryption = await prepareImageVaultDecryption(key, storage);
+    await decryption.finalize();
+    decryption.release();
+    setImageKeyProvider(() => ({ enabled: false, key: null }));
+
+    await expect(getImage("receipt-decrypt")).resolves.toBe(dataUrl);
+    await expect(listImageIds()).resolves.toEqual(["receipt-decrypt"]);
+    expect(fakeDb.records.get("receipt-decrypt")).toMatchObject({ dataUrl });
+    expect(fakeDb.records.get("receipt-decrypt")).not.toHaveProperty("encrypted");
+  });
 });

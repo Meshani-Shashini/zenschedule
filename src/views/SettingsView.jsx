@@ -508,7 +508,7 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
             title="Rest period"
             subtitle="Home chores warn"
             variant="value"
-            responsive
+            className="zs-settings-row--rest-period"
             right={
               <div className="flex items-center gap-1">
                 <SettingsValuePill

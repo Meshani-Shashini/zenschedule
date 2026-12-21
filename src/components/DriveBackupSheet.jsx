@@ -269,15 +269,11 @@ export const DriveBackupSheet = ({
 
         <div
           className="zs-drive-backup-content flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3"
-          style={{ paddingBottom: "calc(16px + env(safe-area-inset-bottom))" }}
+          style={{
+            maxHeight: "calc(100dvh - env(safe-area-inset-top, 0px) - 24px)",
+            paddingBottom: "calc(16px + env(safe-area-inset-bottom))",
+          }}
         >
-          {syncDetails.showOfflineWarning && (
-            <div className="zs-drive-offline-warning" role="alert">
-              <AlertTriangle aria-hidden="true" size={18} />
-              <span>This device has been offline for over 60 days. Sync before editing.</span>
-            </div>
-          )}
-
           <Card className="zs-drive-status-card flex items-start gap-3" style={{ padding: 16, borderRadius: 16 }}>
             <span className="zs-drive-status-icon" style={{ color: statusPresentation.color }}>
               <StatusIcon
@@ -307,6 +303,13 @@ export const DriveBackupSheet = ({
               )}
             </div>
           </Card>
+
+          {syncDetails.showOfflineWarning && (
+            <div className="zs-drive-offline-warning" role="alert">
+              <AlertTriangle aria-hidden="true" size={18} />
+              <span>This device has been offline for over 60 days. Sync before editing.</span>
+            </div>
+          )}
 
           <Button
             variant="primary"
@@ -346,7 +349,7 @@ export const DriveBackupSheet = ({
             </div>
           </div>
 
-          <div className="zs-drive-settings-group">
+          <div className="zs-drive-settings-group shrink-0">
             {connected && (
               <ListRow
                 className="zs-drive-settings-row"

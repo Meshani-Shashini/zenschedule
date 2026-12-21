@@ -11,7 +11,18 @@ export const SegmentedControl = ({ options, value, onChange, height = 40, wrap =
       const selected = option.value === value;
       const Icon = option.icon;
       const moveSelection = (event, direction) => {
-        const nextIndex = (index + direction + options.length) % options.length;
+        let nextIndex = index;
+        for (let offset = 1; offset <= options.length; offset += 1) {
+          const candidateIndex = (index + direction * offset + options.length) % options.length;
+          if (!options[candidateIndex].disabled) {
+            nextIndex = candidateIndex;
+            break;
+          }
+        }
+        if (nextIndex === index) {
+          event.preventDefault();
+          return;
+        }
         const radios = event.currentTarget.parentElement.querySelectorAll('[role="radio"]');
         event.preventDefault();
         onChange(options[nextIndex].value);
@@ -25,6 +36,7 @@ export const SegmentedControl = ({ options, value, onChange, height = 40, wrap =
           role="radio"
           aria-checked={selected}
           tabIndex={selected ? 0 : -1}
+          disabled={option.disabled}
           className={`zs-segmented__option${selected ? " zs-segmented__option--selected" : ""}`}
           onClick={() => onChange(option.value)}
           onKeyDown={(event) => {

@@ -9,7 +9,6 @@ import {
   KeyRound,
   LockKeyhole,
   LogOut,
-  ShieldCheck,
   Siren,
   Trash2,
   Upload,
@@ -47,19 +46,6 @@ const notificationPermissionBadge = (permission, enabled) => {
   }
   return { label: "Not enabled", tone: "neutral" };
 };
-
-const DEFAULT_REMINDER_OPTIONS = [
-  [0, "At time"],
-  [5, "5 min before"],
-  [15, "15 min before"],
-  [30, "30 min before"],
-  [60, "1 hour before"],
-  [120, "2 hours before"],
-  [1440, "1 day before"],
-  [2880, "2 days before"],
-  [4320, "3 days before"],
-  [10080, "1 week before"],
-];
 
 const TAB_ACCENTS = {
   Personal: "var(--blue)",
@@ -212,6 +198,7 @@ export const NotificationSettingsCard = ({
 export const SettingsView = ({ data, actions, lockedContent }) => {
   const restoreInput = useRef(null);
   const profilePhotoInput = useRef(null);
+  const pinPadRef = useRef(null);
   const [vaultPassphrase, setVaultPassphrase] = useState("");
   const [vaultConfirmed, setVaultConfirmed] = useState(false);
   const [vaultBusy, setVaultBusy] = useState(false);
@@ -239,6 +226,7 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
     CURS,
     DEFAULT_WH,
     REM_DEF,
+    REM_OPTS,
     autoRead,
     autoLockMinutes,
     baseCur,
@@ -317,8 +305,15 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
 
   const pinOptions = [
     { value: "pin", label: "PIN code", icon: KeyRound },
-    { value: "bio", label: "Biometrics", icon: Fingerprint },
+    { value: "bio", label: "Biometrics", icon: Fingerprint, disabled: !bioAvail || !pin },
   ];
+  const openPinPad = () => {
+    setSetup({ stage: "enter", first: "", len: 4 });
+    resetPad();
+    requestAnimationFrame(() => {
+      pinPadRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  };
   const profileInitials = (profile?.name || "Your profile")
     .split(/\s+/)
     .filter(Boolean)
@@ -465,18 +460,6 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
 
         <SettingsGroup>
           <SettingsRow
-            icon={KeyRound}
-            title="Change password"
-            variant="navigation"
-            onClick={() => setSetup({ stage: "enter", first: "", len: 4 })}
-          />
-          <SettingsRow
-            icon={ShieldCheck}
-            title="Biometric / App lock"
-            variant="toggle"
-            right={<Toggle checked={bioOn} onChange={(enabled) => chooseMode(enabled ? "bio" : "pin")} label="" />}
-          />
-          <SettingsRow
             icon={Download}
             title="Export my data"
             variant="navigation"
@@ -551,6 +534,7 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
         <SettingsSection
           title="Default reminders"
           caption="Default reminder before a task, per tab (you can override it on each task)"
+          defaultOpen={false}
         >
           <SettingsGroup>
             {Object.keys(REM_DEF).map((group) => (
@@ -568,12 +552,13 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
                 title={group === "Official" ? "Work / Official" : group}
                 variant="value"
                 right={
-                  <SettingsValuePill
+                  <OptionPicker
                     label={`${group} default reminder`}
                     ariaLabel={`${group} default reminder`}
                     value={remDef[group]}
                     onChange={(minutes) => setRemDef((current) => ({ ...current, [group]: +minutes }))}
-                    options={DEFAULT_REMINDER_OPTIONS.map(([value, label]) => ({ value, label }))}
+                    options={REM_OPTS.map(([value, label]) => ({ value, label }))}
+                    className="zs-settings-value-pill"
                   />
                 }
               />
@@ -670,7 +655,7 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
           />
       </SettingsSection>
 
-      <SettingsSection title="Security & Access">
+      <SettingsSection title="Security & Access" defaultOpen>
         <SettingsGroup>
           <SettingsRow
             title="Sign-in method"
@@ -684,9 +669,16 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
                   value={bioOn ? "bio" : "pin"}
                   onChange={chooseMode}
                 />
-                <SettingsHelpText>
-                  {bioAvail ? "Your PIN always works as a backup if fingerprint or face recognition fails." : "Biometrics aren't available on this device or browser, so the PIN is used."}
-                </SettingsHelpText>
+                {pin && bioAvail && (
+                  <SettingsHelpText>
+                    Your PIN always works as a backup if fingerprint or face recognition fails.
+                  </SettingsHelpText>
+                )}
+                {(!pin || !bioAvail) && (
+                  <NoteBox>
+                    {!pin ? "Set a PIN first" : "Biometrics are not available on this device or browser"}
+                  </NoteBox>
+                )}
               </div>
             }
           />
@@ -696,7 +688,9 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
                 <p className="zs-settings-dialog-title">
                   {setup.stage === "enter" ? "Enter a new " + setup.len + "-digit PIN" : "Confirm your PIN"}
                 </p>
-                <PinPad len={setup.len} padVal={padVal} padErr={padErr} lockRemain={lockRemain} padShake={padShake} padBusy={padBusy} onDigit={(digit) => padPress(digit, setup.len, setupDone)} onDelete={() => setPadVal((value) => value.slice(0, -1))} onBiometric={null} />
+                <div ref={pinPadRef}>
+                  <PinPad len={setup.len} padVal={padVal} padErr={padErr} lockRemain={lockRemain} padShake={padShake} padBusy={padBusy} onDigit={(digit) => padPress(digit, setup.len, setupDone)} onDelete={() => setPadVal((value) => value.slice(0, -1))} onBiometric={null} />
+                </div>
                 <Button variant="secondary" size="sm" className="w-full [&>.zs-button__surface]:w-full" onClick={() => { setSetup(null); resetPad(); }}>Cancel</Button>
               </div>
             </SettingsRow>
@@ -706,7 +700,7 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
                 variant="secondary"
                 size="sm"
                 className="w-full [&>.zs-button__surface]:w-full"
-                onClick={() => { setSetup({ stage: "enter", first: "", len: 4 }); resetPad(); }}
+                onClick={openPinPad}
               >
                 {pin ? "Change PIN" : "Set PIN"}
               </Button>

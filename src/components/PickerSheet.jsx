@@ -31,28 +31,34 @@ export const PickerSheet = ({ open, title, onClose, children, footer }) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="fixed inset-x-0 bottom-0 mx-auto w-full max-w-[430px]">
+      <div
+        className="fixed inset-x-0 bottom-0 max-w-full"
+        style={{ width: "min(100vw, var(--app-width, 430px))", marginInline: "auto" }}
+      >
         <div
           role="dialog"
           aria-modal="true"
           aria-label={title}
-          className="flex max-h-[70vh] w-full flex-col overflow-hidden rounded-t-3xl border border-white/5"
+          className="flex w-full flex-col overflow-hidden rounded-t-[20px] border border-white/5"
           style={{
             background: "var(--bg)",
             boxShadow: "0 -18px 48px rgba(0,0,0,.42)",
-            paddingBottom: "calc(var(--sab) + 16px)",
+            padding: "12px 12px max(12px, env(safe-area-inset-bottom))",
           }}
         >
-          <div className="flex shrink-0 justify-center pt-2">
+          <div className="flex shrink-0 justify-center">
             <span className="h-1 w-10 rounded-full" style={{ background: "var(--line)" }} />
           </div>
-          <div className="shrink-0 px-4 pb-2 pt-3">
+          <div className="shrink-0 pb-2 pt-3">
             <h3 className="text-center text-base font-semibold" style={{ color: "var(--t1)" }}>{title}</h3>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-2">
+          <div
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+            style={{ maxHeight: "min(60vh, 420px)", overscrollBehavior: "contain" }}
+          >
             {children}
           </div>
-          {footer && <div className="shrink-0 px-4 pt-2">{footer}</div>}
+          {footer && <div className="shrink-0 pt-2">{footer}</div>}
         </div>
       </div>
     </div>,
@@ -125,8 +131,11 @@ export const OptionPicker = ({
                   onChange(option.value);
                   setOpen(false);
                 }}
-                className="flex min-h-11 w-full items-center justify-between rounded-2xl border border-white/5 px-4 py-3 text-left text-sm font-semibold transition-all duration-150"
+                className="flex w-full items-center justify-between rounded-2xl border border-white/5 px-4 py-2 text-left transition-all duration-150"
                 style={{
+                  minHeight: 44,
+                  fontSize: "0.9375rem",
+                  fontWeight: 500,
                   background: selectedOption ? "var(--blue-tint)" : "var(--card)",
                   color: selectedOption ? "var(--blue)" : "var(--t1)",
                 }}
@@ -217,8 +226,8 @@ export const TimePicker = ({
         }
       >
         <div className="text-center">
-          <p className="text-xs" style={{ color: "var(--t2)" }}>Selected time</p>
-          <p className="tabular-nums" style={{ color: "var(--t1)", fontSize: 36, fontWeight: 700 }}>
+          <p style={{ color: "var(--t2)", fontSize: "0.875rem" }}>Selected time</p>
+          <p className="tabular-nums" style={{ color: "var(--t1)", fontSize: "2.25rem", fontWeight: 700 }}>
             {formatTime(draft)}
           </p>
         </div>
@@ -228,7 +237,7 @@ export const TimePicker = ({
             ["Minute", Array.from({ length: 12 }, (_, item) => item * 5), minuteRef, "minute"],
           ].map(([wheelLabel, values, ref, kind]) => (
             <div key={wheelLabel}>
-              <p className="mb-1 text-center text-xs" style={{ color: "var(--t2)" }}>{wheelLabel}</p>
+              <p className="mb-1 text-center" style={{ color: "var(--t2)", fontSize: "0.875rem" }}>{wheelLabel}</p>
               <div
                 ref={ref}
                 onScroll={(event) => {
@@ -255,6 +264,7 @@ export const TimePicker = ({
                         scrollSnapAlign: "center",
                         border: 0,
                         borderRadius: 12,
+                        fontSize: "1rem",
                         background: active ? "var(--blue-tint)" : "transparent",
                         color: active ? "var(--blue)" : "var(--t1)",
                         fontWeight: active ? 700 : 500,

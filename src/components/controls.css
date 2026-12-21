@@ -323,7 +323,7 @@
   transition: transform var(--dur) var(--ease);
 }
 
-.zs-accordion[data-open="true"] .zs-accordion__chevron {
+.zs-accordion[data-open="true"] > .zs-accordion__header > .zs-accordion__chevron {
   transform: rotate(180deg);
 }
 
@@ -333,12 +333,13 @@
   transition: grid-template-rows var(--dur) var(--ease);
 }
 
-.zs-accordion[data-open="true"] .zs-accordion__content {
+.zs-accordion[data-open="true"] > .zs-accordion__content {
   grid-template-rows: 1fr;
 }
 
 .zs-accordion__inner {
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
 }
 

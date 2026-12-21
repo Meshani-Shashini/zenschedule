@@ -22,6 +22,7 @@ import { PinPad } from "../components/PinPad";
 import { Sheet } from "../components/Sheet";
 import { OptionPicker } from "../components/PickerSheet";
 import { Badge } from "../components/Badge";
+import { isImageDataUrl } from "../lib/imageStore";
 import {
   SettingsGroup,
   SettingsCheckbox,
@@ -425,7 +426,7 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
               onClick={() => profilePhotoInput.current?.click()}
               className="zs-settings-profile__avatar"
             >
-              {profile?.photo
+              {isImageDataUrl(profile?.photo)
                 ? <img src={profile.photo} alt="" className="zs-settings-profile__avatar-image" />
                 : <span className="zs-settings-profile-initials">{profileInitials}</span>}
               <span className="zs-settings-profile__camera">
@@ -720,6 +721,13 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
                 right={<Toggle checked={repLock} onChange={setRepLock} label="" />}
               />
             </>
+          )}
+          {!vaultActive && (
+            <SettingsRow variant="action">
+              <NoteBox tone="info">
+                PIN lock only hides the app screen. To protect your data if someone accesses this device, turn on Encrypt data on this device.
+              </NoteBox>
+            </SettingsRow>
           )}
           <SettingsRow
             title="Lock encrypted data after app is hidden"

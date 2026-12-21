@@ -46,12 +46,13 @@ import {
   clearImages,
   deleteImage,
   getImage,
+  isImageDataUrl,
   prepareImageVaultDecryption,
   prepareImageVaultMigration,
   putImage,
 } from "./lib/imageStore";
 import { migrateImages } from "./lib/imageMigration";
-import { collectBackup } from "./lib/backupData";
+import { collectBackup, MAX_BACKUP_SIZE_BYTES, readBackupFile } from "./lib/backupData";
 import {
   PRESYNC_BACKUP_KEY,
   PRESYNC_IMAGES_OMITTED_KEY,
@@ -504,6 +505,9 @@ const hasInlineImages = ["extras", "backlog"].some((key) =>
 );
 if (hasImages || hasInlineImages) {
   const entries = hasImages ? Object.entries(images) : [];
+  if (entries.some(([, dataUrl]) => !isImageDataUrl(dataUrl))) {
+    throw new Error("The backup contains an invalid image.");
+  }
   const cleared = await clearImages();
   if (!cleared && entries.length) throw new Error("Could not restore backup images. Check storage and try again.");
   for (const [id, dataUrl] of entries) {
@@ -928,7 +932,7 @@ const shareToday = () => { const L = todayTasks.map((t) => (t.t != null ? fmt(t.
 const downloadPlaintextBackup = async () => {
   const saved = await collectBackup(snap.current);
   const json = JSON.stringify(saved);
-  const tooLarge = new Blob([json]).size > 8 * 1024 * 1024;
+  const tooLarge = new Blob([json]).size > MAX_BACKUP_SIZE_BYTES;
   const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -990,7 +994,7 @@ const restoreJson = (e) => {
   const f = e.target.files && e.target.files[0];
   e.target.value = "";
   if (!f) return;
-  f.text().then(async (tx) => {
+  readBackupFile(f).then(async (tx) => {
     const o = JSON.parse(tx);
     if (!o || typeof o !== "object") throw 0;
     const d = await applyData(o);

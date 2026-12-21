@@ -179,7 +179,9 @@ export const useDriveSync = ({
     setRecoveryPrompt(false);
   }, []);
 
-  const ensureFirstWriteSafety = async ({ state, deviceId, token, passphrase, targetEncrypted }) => {
+  const ensureFirstWriteSafety = async ({
+    state, deviceId, token, passphrase, targetEncrypted, onAuthError,
+  }) => {
     if (canSync() !== true) throw new Error("Sync is unavailable while the vault is locked.");
     const completedDevice = localStorage.getItem(PRESYNC_SAFETY_DEVICE_KEY);
     const safetyCopyExists = completedDevice === deviceId &&
@@ -197,6 +199,7 @@ export const useDriveSync = ({
         getToken: async () => token,
         data: driveData,
         deviceId,
+        onAuthError,
       });
       if (canSync() !== true) throw new Error("Sync was cancelled because the vault is locking.");
       localStorage.setItem(PRESYNC_SAFETY_DEVICE_KEY, deviceId);
@@ -251,7 +254,11 @@ export const useDriveSync = ({
     try {
       const token = await getToken();
       if (canSync() !== true) throw new Error("Sync was cancelled because the vault is locking.");
-      const transport = createDriveRecordTransport({ getToken: async () => token });
+      const onAuthError = () => { tok.current = null; };
+      const transport = createDriveRecordTransport({
+        getToken: async () => token,
+        onAuthError,
+      });
       const snapshot = await transport.read();
       if (canSync() !== true) throw new Error("Sync was cancelled because the vault is locking.");
       const remoteEncrypted = isEncryptedBackup(snapshot?.data);
@@ -312,6 +319,7 @@ export const useDriveSync = ({
           token,
           passphrase,
           targetEncrypted,
+          onAuthError,
         });
         if (canSync() !== true) throw new Error("Sync was cancelled because the vault is locking.");
       });

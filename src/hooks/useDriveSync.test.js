@@ -6,6 +6,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getLastSyncedAt } from "./useDriveSync";
 import { DriveBackupSheet, deriveDriveStatusPresentation } from "../components/DriveBackupSheet";
 
+const { createDriveRecordTransport } = vi.hoisted(() => ({
+  createDriveRecordTransport: vi.fn(() => ({
+    read: vi.fn().mockRejectedValue(new Error("Stop after token acquisition")),
+  })),
+}));
+
 vi.mock("../lib/drive", () => ({
   loadGoogleIdentity: vi.fn(() => Promise.resolve()),
 }));
@@ -15,9 +21,7 @@ vi.mock("../lib/syncLock", () => ({
 }));
 
 vi.mock("../lib/driveRecordTransport", () => ({
-  createDriveRecordTransport: vi.fn(() => ({
-    read: vi.fn().mockRejectedValue(new Error("Stop after token acquisition")),
-  })),
+  createDriveRecordTransport,
   createSafetyGatedTransport: vi.fn(),
   PRESYNC_BACKUP_KEY: "pre-sync-backup",
   PRESYNC_IMAGES_OMITTED_KEY: "pre-sync-images-omitted",
@@ -127,6 +131,12 @@ describe("DriveBackupSheet disconnect flow", () => {
 });
 
 describe("DriveBackupSheet status presentation", () => {
+  it("shows the expired-session message directly", () => {
+    expect(deriveDriveStatusPresentation({
+      error: "Google session expired. Tap Connect to sign in again",
+    }).message).toBe("Google session expired. Tap Connect to sign in again");
+  });
+
   it("shows syncing and successful sync states", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const syncing = mount(makeSheet({ connected: true, busy: true }));
@@ -227,6 +237,68 @@ describe("useDriveSync disconnect", () => {
       linked: false,
       auto: false,
     });
+    unmount();
+  });
+
+  it("clears the cached token after a mocked 401 and does not retry the request", async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "test-google-client");
+    vi.resetModules();
+    const { useDriveSync } = await import("./useDriveSync");
+    const { createDriveRecordTransport } = await import("../lib/driveRecordTransport");
+    const requestAccessToken = vi.fn();
+    const initTokenClient = vi.fn(({ callback }) => ({
+      requestAccessToken: () => {
+        requestAccessToken();
+        callback({ access_token: "test-drive-token", expires_in: 3600 });
+      },
+    }));
+    const request = vi.fn(async () => {
+      const error = Object.assign(
+        new Error("Google session expired. Tap Connect to sign in again"),
+        { status: 401 },
+      );
+      onAuthError(error);
+      throw error;
+    });
+    let onAuthError;
+    createDriveRecordTransport.mockImplementationOnce((options) => {
+      onAuthError = options.onAuthError;
+      return { read: request };
+    });
+    window.google = { accounts: { oauth2: { initTokenClient } } };
+
+    let drive;
+    const Probe = () => {
+      drive = useDriveSync({
+        saved: { current: {} },
+        applyData: vi.fn(),
+        commitState: vi.fn(),
+        canSync: () => true,
+        collectBackup: vi.fn(),
+        storePreSyncBackup: vi.fn(),
+        loadPreSyncBackup: vi.fn(),
+        flash: vi.fn(),
+        clock: { getTime: () => Date.now() },
+      });
+      return null;
+    };
+    const { unmount } = mount(createElement(Probe));
+
+    await act(async () => {
+      await drive.sync();
+    });
+
+    expect(request).toHaveBeenCalledOnce();
+    expect(requestAccessToken).toHaveBeenCalledOnce();
+    expect(drive.connected).toBe(false);
+    expect(drive.error).toBe("Google session expired. Tap Connect to sign in again");
+
+    await act(async () => {
+      await drive.sync();
+    });
+
+    expect(requestAccessToken).toHaveBeenCalledTimes(2);
     unmount();
   });
 });

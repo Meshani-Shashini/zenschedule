@@ -116,6 +116,23 @@ describe("Drive record transport", () => {
     });
   });
 
+  it("clears the cached token and aborts on a mocked 401 without retrying", async () => {
+    const authError = vi.fn();
+    const fetchImpl = vi.fn(async () => response({}, { status: 401 }));
+    const transport = createDriveRecordTransport({
+      getToken: async () => "test-token",
+      fetchImpl,
+      onAuthError: authError,
+    });
+
+    await expect(transport.read()).rejects.toMatchObject({
+      status: 401,
+      message: "Google session expired. Tap Connect to sign in again",
+    });
+    expect(authError).toHaveBeenCalledOnce();
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+
   it("re-reads and compares remote metadata before a conditional upload", async () => {
     const drive = makeDrive({ value: "before" });
     const transport = createDriveRecordTransport({

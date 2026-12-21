@@ -15,6 +15,7 @@ const DESCRIPTION = "Sign in with your Google account to keep a private backup o
 
 const friendlySyncError = (error) => {
   const message = typeof error === "string" ? error : error?.message || "";
+  if (message === "Google session expired. Tap Connect to sign in again") return message;
   if (/revok/i.test(message)) return "Your account was disconnected, but Google did not confirm token revocation.";
   if (/passphrase|decrypt|encrypt/i.test(message)) return "The backup could not be unlocked. Check your passphrase and try again.";
   if (/vault|locked|hydrating/i.test(message)) return "Unlock ZenSchedule before syncing your backup.";

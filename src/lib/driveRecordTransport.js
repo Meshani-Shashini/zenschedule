@@ -10,12 +10,21 @@ export const PRESYNC_IMAGES_OMITTED_KEY = "zs_presync_images_omitted";
 export const DRIVE_SAFETY_IMAGE_LIMIT = 4 * 1024 * 1024;
 const IMAGE_FIELDS = ["receiptId", "rcpt", "img"];
 
-const responseError = (response) =>
-  new Error("Google Drive error " + response.status +
-    (response.status === 403 ? " (is the Drive API enabled?)" : ""));
+const responseError = (response) => {
+  if ([401, 403].includes(response.status)) {
+    const error = new Error("Google session expired. Tap Connect to sign in again");
+    error.status = response.status;
+    return error;
+  }
+  return new Error("Google Drive error " + response.status);
+};
 
-const assertOk = (response) => {
-  if (!response.ok) throw responseError(response);
+const assertOk = (response, onAuthError) => {
+  if (!response.ok) {
+    const error = responseError(response);
+    if ([401, 403].includes(response.status)) onAuthError?.(error);
+    throw error;
+  }
   return response;
 };
 
@@ -40,13 +49,13 @@ const multipartBody = (metadata, data, boundary) =>
   + JSON.stringify(data)
   + "\r\n--" + boundary + "--";
 
-const uploadNewFile = async ({ fetchImpl, headers, name, data }) => {
+const uploadNewFile = async ({ fetchImpl, headers, name, data, onAuthError }) => {
   const boundary = "zs" + Date.now().toString(36);
   return assertOk(await fetchImpl(API + "upload/drive/v3/files?uploadType=multipart", {
     method: "POST",
     headers: { ...headers, "Content-Type": "multipart/related; boundary=" + boundary },
     body: multipartBody({ name, parents: ["appDataFolder"] }, data, boundary),
-  }));
+  }), onAuthError);
 };
 
 export const withoutImageData = (state) => {
@@ -91,6 +100,7 @@ export const createSafetyGatedTransport = (transport, beforeFirstWrite) => {
 export const createDriveRecordTransport = ({
   getToken,
   fetchImpl = globalThis.fetch,
+  onAuthError,
 } = {}) => {
   if (typeof getToken !== "function" || typeof fetchImpl !== "function") {
     throw new TypeError("Drive record transport requires getToken() and fetch().");
@@ -99,19 +109,19 @@ export const createDriveRecordTransport = ({
   const read = async () => {
     const headers = await getAuthHeaders(getToken);
     const listResponse = await fetchImpl(fileSearchUrl(), { headers });
-    const file = (await assertOk(listResponse).json()).files?.[0];
+    const file = (await assertOk(listResponse, onAuthError).json()).files?.[0];
     if (!file) return null;
 
     const metadataResponse = assertOk(await fetchImpl(
       API + "drive/v3/files/" + encodeURIComponent(file.id)
         + "?fields=id,name,modifiedTime,version,md5Checksum",
       { headers },
-    ));
+    ), onAuthError);
     const metadata = await metadataResponse.json();
     const mediaResponse = assertOk(await fetchImpl(
       API + "drive/v3/files/" + encodeURIComponent(file.id) + "?alt=media",
       { headers },
-    ));
+    ), onAuthError);
     const version = {
       id: metadata.id,
       version: metadata.version,
@@ -129,7 +139,7 @@ export const createDriveRecordTransport = ({
 
     const headers = await getAuthHeaders(getToken);
     if (!current) {
-      await uploadNewFile({ fetchImpl, headers, name: RECORD_FILE_NAME, data });
+      await uploadNewFile({ fetchImpl, headers, name: RECORD_FILE_NAME, data, onAuthError });
       return;
     }
 
@@ -161,7 +171,7 @@ export const createDriveRecordTransport = ({
       response = await upload(null);
     }
     if (response.status === 412) throw new ConflictError();
-    assertOk(response);
+    assertOk(response, onAuthError);
   };
 
   return { read, write };
@@ -173,13 +183,14 @@ export const uploadDriveSafetyCopy = async ({
   data,
   deviceId,
   now = Date.now(),
+  onAuthError,
 } = {}) => {
   if (!deviceId || !Number.isFinite(now)) {
     throw new TypeError("Drive safety copy requires a device ID and timestamp.");
   }
   const headers = await getAuthHeaders(getToken);
   const name = `${SAFETY_FILE_PREFIX}_${deviceId}_${now}.json`;
-  await uploadNewFile({ fetchImpl, headers, name, data });
+  await uploadNewFile({ fetchImpl, headers, name, data, onAuthError });
   return name;
 };
 

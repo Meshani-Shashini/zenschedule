@@ -7,7 +7,7 @@ const { getImage, listImageIds } = vi.hoisted(() => ({
 
 vi.mock("./imageStore", () => ({ getImage, listImageIds }));
 
-import { collectBackup } from "./backupData";
+import { collectBackup, MAX_BACKUP_SIZE_BYTES, readBackupFile } from "./backupData";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -22,6 +22,27 @@ describe("collectBackup", () => {
     await expect(collectBackup(saved)).resolves.toEqual({
       ...saved,
       images: { "receipt-1": "data:image/png;base64,AA==" },
+    });
+  });
+
+  describe("readBackupFile", () => {
+    it("rejects oversized files before reading them", async () => {
+      const file = {
+        size: MAX_BACKUP_SIZE_BYTES + 1,
+        text: vi.fn(),
+      };
+
+      await expect(readBackupFile(file)).rejects.toThrow("8 MB size limit");
+      expect(file.text).not.toHaveBeenCalled();
+    });
+
+    it("reads files within the size limit", async () => {
+      const file = {
+        size: MAX_BACKUP_SIZE_BYTES,
+        text: vi.fn().mockResolvedValue("{}"),
+      };
+
+      await expect(readBackupFile(file)).resolves.toBe("{}");
     });
   });
 

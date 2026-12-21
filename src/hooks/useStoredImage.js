@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getImage } from "../lib/imageStore";
+import { getImage, isImageDataUrl } from "../lib/imageStore";
 
 export const useStoredImage = (receiptId, inlineFallback) => {
   const [stored, setStored] = useState({ receiptId: null, dataUrl: null });
@@ -18,6 +18,7 @@ export const useStoredImage = (receiptId, inlineFallback) => {
     };
   }, [receiptId]);
 
-  if (!receiptId) return inlineFallback || null;
-  return stored.receiptId === receiptId ? stored.dataUrl || inlineFallback || null : inlineFallback || null;
+  const safeFallback = isImageDataUrl(inlineFallback) ? inlineFallback : null;
+  if (!receiptId) return safeFallback;
+  return stored.receiptId === receiptId ? stored.dataUrl || safeFallback : safeFallback;
 };

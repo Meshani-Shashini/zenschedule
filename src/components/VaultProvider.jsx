@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AlertCircle, Eye, EyeOff, LoaderCircle, LockKeyhole } from "lucide-react";
 import { LS_KEY } from "../lib/storage";
 import { clearImages, setImageKeyProvider } from "../lib/imageStore";
+import { readBackupFile } from "../lib/backupData";
 import { changeSecret, isSealed, sealJson, unsealJson } from "../lib/vault";
 import {
   createVisibilityAutoLockController,
@@ -96,7 +97,7 @@ export const restoreVaultBackupFile = async (
   storage = globalThis.localStorage,
   reload = () => globalThis.location.reload(),
 ) => {
-  const text = await file.text();
+  const text = await readBackupFile(file);
   const backup = JSON.parse(text);
   if (!backup || typeof backup !== "object" || Array.isArray(backup)) {
     throw new Error("Invalid backup");

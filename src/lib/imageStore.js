@@ -14,6 +14,9 @@ let migrationWriteGate = null;
 let activeImageWrites = 0;
 const drainedImageWrites = [];
 
+export const isImageDataUrl = (value) =>
+  typeof value === "string" && /^data:image\/[a-z\d.+-]+;base64,/i.test(value);
+
 const warnOnce = (error) => {
   if (warned) return;
   warned = true;
@@ -270,14 +273,15 @@ const makeEncryptedImageRecord = async (id, dataUrl, key) => ({
 });
 
 const decodeImageRecord = async (record, key) => {
-  if (!record?.encrypted) return typeof record?.dataUrl === "string" ? record.dataUrl : null;
+  if (!record?.encrypted) return isImageDataUrl(record?.dataUrl) ? record.dataUrl : null;
   if (!key) return null;
   const bytes = await unsealBytes(key, record.box);
-  return new TextDecoder().decode(bytes);
+  const dataUrl = new TextDecoder().decode(bytes);
+  return isImageDataUrl(dataUrl) ? dataUrl : null;
 };
 
 export const putImage = (id, dataUrl) => withImageWrite(async () => {
-  if (typeof dataUrl !== "string") return false;
+  if (!isImageDataUrl(dataUrl)) return false;
   const keyState = await getImageKeyState();
   if (keyState.enabled && !keyState.key) return false;
   try {

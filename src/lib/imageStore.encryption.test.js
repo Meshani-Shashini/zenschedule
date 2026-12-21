@@ -110,6 +110,19 @@ afterEach(() => {
 });
 
 describe("encrypted image storage", () => {
+  it("rejects non-data image URLs on writes and reads", async () => {
+    const fakeDb = createIndexedDb();
+    vi.stubGlobal("indexedDB", fakeDb.indexedDB);
+    const { getImage, putImage } = await import("./imageStore");
+
+    await expect(putImage("external", "https://example.com/image.png")).resolves.toBe(false);
+    fakeDb.records.set("legacy-external", {
+      id: "legacy-external",
+      dataUrl: "https://example.com/image.png",
+    });
+    await expect(getImage("legacy-external")).resolves.toBeNull();
+  });
+
   it("encrypts image records and returns null without throwing while locked", async () => {
     const fakeDb = createIndexedDb();
     vi.stubGlobal("indexedDB", fakeDb.indexedDB);

@@ -3,7 +3,8 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getLastSyncedAt } from "./useDriveSync";
+import { getLastSyncedAt, useDriveSync } from "./useDriveSync";
+import { loadGoogleIdentity } from "../lib/drive";
 import { DriveBackupSheet, deriveDriveStatusPresentation } from "../components/DriveBackupSheet";
 
 const { createDriveRecordTransport } = vi.hoisted(() => ({
@@ -169,6 +170,39 @@ describe("DriveBackupSheet status presentation", () => {
 
   it("uses disconnected presentation for accounts that are not connected", () => {
     expect(deriveDriveStatusPresentation({ connected: false }).label).toBe("Not connected");
+  });
+});
+
+describe("useDriveSync platform restriction", () => {
+  it("does not load Google Identity or start sync on iOS", async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    loadGoogleIdentity.mockClear();
+    let drive;
+    const Probe = () => {
+      drive = useDriveSync({
+        platform: "ios",
+        saved: { current: {} },
+        applyData: vi.fn(),
+        commitState: vi.fn(),
+        canSync: () => true,
+        collectBackup: vi.fn(),
+        storePreSyncBackup: vi.fn(),
+        loadPreSyncBackup: vi.fn(),
+        flash: vi.fn(),
+        clock: { getTime: () => Date.now() },
+      });
+      return null;
+    };
+    const { unmount } = mount(createElement(Probe));
+
+    act(() => drive.setOpen(true));
+    await act(async () => {
+      expect(await drive.sync()).toBe(false);
+    });
+
+    expect(loadGoogleIdentity).not.toHaveBeenCalled();
+    expect(drive.error).toBe("");
+    unmount();
   });
 });
 

@@ -367,6 +367,7 @@ const [repF, setRepF] = useState({ p: "month", c: "All" });
 const [workHrs, setWorkHrs] = useState(() => { try { const v = JSON.parse(lsGet("zs_wh", "null")); return v && v.start >= 0 && v.end >= 0 ? v : { ...DEFAULT_WH }; } catch (e) { return { ...DEFAULT_WH }; } });
 const [isOverridden, setIsOverridden] = useState(() => lsGet("zs_whover", "0") === "1");
 const [tab, setTab] = useState("agenda");
+const [settingsProfileFocus, setSettingsProfileFocus] = useState(false);
 const [plat, setPlat] = useState(REAL || "ios");
 const [toast, setToast] = useState("");
 const [scan, setScan] = useState(null);
@@ -539,7 +540,7 @@ const {
   setSetup, setup, setupDone, settingsUnlocked, verifyPin,
 } = useSecurity({ savedPin: SAVED.pin, tab, flash });
 const syncStateRef = useRef(false);
-syncStateRef.current = !locked && imageMigrationComplete;
+syncStateRef.current = plat === "android" && !locked && imageMigrationComplete;
 const canSync = useCallback(() => syncStateRef.current && vault.canAccess(), [vault.canAccess]);
 const {
   open: dOpen, setOpen: setDOpen, connected, status: dStatus, busy: dBusy, error: dErr,
@@ -555,6 +556,7 @@ const {
   waitForIdle: waitForDriveIdle,
   cancelForVaultLock: cancelDriveForVaultLock,
 } = useDriveSync({
+  platform: plat,
   saved: snap,
   applyData,
   commitState: async (state) => {
@@ -645,7 +647,7 @@ useEffect(() => {
             flash("Some orphaned task images could not be deleted");
           }
         }
-        if (result.fullResyncRequired) {
+        if (plat === "android" && result.fullResyncRequired) {
           flash("Full Drive resync required before old records can be purged");
         }
         try {
@@ -672,7 +674,7 @@ useEffect(() => {
     if (retryTimer) clearTimeout(retryTimer);
   };
 }, [
-  dBusy, imageMigrationComplete, runWhenSyncIdle, vaultStorage,
+  dBusy, imageMigrationComplete, plat, runWhenSyncIdle, vaultStorage,
   replaceExtras, replaceBacklog, replaceMedications, replaceNotifLog,
   setDone, setSkipped, setTouched, setTaken, setFreq, setConsultState, flash,
 ]);
@@ -792,8 +794,13 @@ const parseCmd = (line) => { const [c, ...r] = line.trim().split(/\s+/); return 
 const sortedN = [...notifs].sort((a, b) => (a.date + p2(Math.floor(a.t / 60)) + p2(a.t % 60)).localeCompare(b.date + p2(Math.floor(b.t / 60)) + p2(b.t % 60)));
 const runCmd = async (line) => { if (!line.trim()) return; const { cmd, body } = parseCmd(line); let out = "", ok = true; if (cmd === "help") out = 'notify "Title" DD/MM/YYYY HH:mm   schedule a notification\nnotify "Title" tomorrow 09:00      relative date\nlist                              show scheduled\ndelete <number|id>                remove one\ntest                              send a test alert\nstatus                            permission status\nclear                             clear this screen'; else if (["notify", "add", "set", "schedule"].includes(cmd)) { const a = parseNotifArgs(body, todayNow), err = saveNotif(a.title, a.date, a.minutes); if (err) { ok = false; out = "\u2717 " + err + '\n  usage: notify "Title" DD/MM/YYYY HH:mm'; } else out = '\u2713 Scheduled "' + a.title + '" for ' + isoToFmt(a.date, "DMY") + " " + fmt(a.minutes); } else if (cmd === "list") out = sortedN.length ? sortedN.map((n, i) => i + 1 + ". [" + n.id + "] " + n.title + " \u2014 " + isoToFmt(n.date, "DMY") + " " + fmt(n.t)).join("\n") : "No notifications scheduled."; else if (cmd === "delete" || cmd === "rm") { const k = body.trim(), it = sortedN[+k - 1] || sortedN.find((n) => n.id.toLowerCase() === k.toLowerCase()); if (!it) { ok = false; out = "\u2717 No notification matches \"" + k + "\". Use list to see numbers."; } else { setNotifs((n) => n.filter((x) => x.id !== it.id)); out = '\u2713 Deleted "' + it.title + '"'; } } else if (cmd === "status" || cmd === "perm") out = "Notification permission: " + perm; else if (cmd === "test") { const r = await testNotif(); ok = r.ok; out = (r.ok ? "\u2713 " : "\u2717 ") + r.msg; } else if (cmd === "clear") { setCmdLog([]); setCmdIn(""); return; } else { ok = false; out = "\u2717 Unknown command \"" + cmd + "\". Type help."; } setCmdLog((l) => [...l, { c: line.trim(), o: out, ok }].slice(-30)); setCmdIn(""); if (cmd !== "help" && cmd !== "list" && cmd !== "test") flash(out.split("\n")[0]); };
 useEffect(() => { try { localStorage.setItem("zs_replock", repLock ? "1" : "0"); localStorage.setItem("zs_setlock", setLock ? "1" : "0"); } catch (e) {} }, [repLock, setLock]);
-useEffect(() => { if (tab !== "settings") setSettingsUnlocked(false); if (tab !== "reports") setReportsUnlocked(false); setGatePin(""); }, [tab]);
+useEffect(() => { if (tab !== "settings") { setSettingsUnlocked(false); setSettingsProfileFocus(false); } if (tab !== "reports") setReportsUnlocked(false); setGatePin(""); }, [tab]);
 const hasReportAccess = !pin || !repLock || reportsUnlocked, hasSettingsAccess = !pin || !setLock || settingsUnlocked;
+useEffect(() => {
+  if (tab === "settings" && settingsProfileFocus && hasSettingsAccess) {
+    setSettingsProfileFocus(false);
+  }
+}, [tab, settingsProfileFocus, hasSettingsAccess]);
 useEffect(() => { try { localStorage.setItem("zs_wh", JSON.stringify(workHrs)); localStorage.setItem("zs_whover", isOverridden ? "1" : "0"); } catch (e) {} }, [workHrs, isOverridden]);
 const effWH = getWH(isOverridden, workHrs), effSpan = whSpan(effWH);
 const setWhPart = (k, part, val) => { const cur = workHrs[k], h = part === "h" ? +val : Math.floor(cur / 60), mi = part === "m" ? +val : cur % 60, nx = { ...workHrs, [k]: h * 60 + mi }; if (nx.start === nx.end) { flash("Start and end times can't be the same"); return; } setWorkHrs(nx); };
@@ -1010,12 +1017,11 @@ const restoreJson = (e) => {
     }
   });
 };
-const clearAll = (confirmed = false) => {
+const clearAll = () => {
   if (vaultMigrationRunning.current) {
     flash("Wait for on-device encryption to finish before clearing data.");
     return;
   }
-  if (!confirmed && !confirm("Delete ALL ZenSchedule data on this device? This can't be undone.")) return;
   clearImages().then(async () => {
     for (const key of [
       LS_KEY,
@@ -1501,11 +1507,16 @@ const repCats = ["All", ...new Set(tasks.map((t) => t.cat))], repRows = tasks.fi
 const ReportsView = <ReportsViewComponent data={{ C, PRI_COL, adh, baseCur, done, fmt, fm, isoToFmt, monthCounts, monthKey, net, nowMin, repCats, repF, repRows, skipped, taskStatus, todayNow, totExp, totInc }} actions={{ setRepF, openHistory: () => setHistO(true), openVitals: () => setVitO(true), shareToday, exportCsv, exportPdf }} lockedContent={!hasReportAccess ? unlockPanel("reports") : null} />;
 const SettingsView = (
   <SettingsViewComponent
+    expandProfileSection={settingsProfileFocus}
     data={{ C, CURS, DEFAULT_WH, REM_DEF, REM_OPTS, autoRead, autoLockMinutes: vault.autoLockMinutes, baseCur, bioAvail, bioOn, effSpan, effWH, emg, fmt, fontSize, hideDetailsOnLockScreen, hideTaskNotesOnLockScreen, hm, isOverridden, lockRemain, native: isNative(), nativePermission, notifOn, padBusy, padErr, padShake, padVal, perm, pin, profile, remDef, repLock, restE, restS, secLen, setLock, setup, triggerStatus, triggerSupported, vaultActive: vault.active, workHrs }}
-    actions={{ backupJson, changeVaultPassphrase: vault.changePassphrase, chooseMode, clearAll, deleteAccount: () => clearAll(true), disableDeviceEncryption, enableDeviceEncryption, openNativeSettings, p2, padPress, removePin, resetPad, restoreJson, setAutoLockMinutes: vault.setAutoLockMinutes, setAutoRead, setBaseCur, setBrowserNotifications, setEmgO, setFontSize, setHideDetailsOnLockScreen, setHideTaskNotesOnLockScreen, setIsOverridden, setMCur, setNotifO, setPadVal, setProfile, setRemDef, setRepLock, setRestE, setRestS, setSetLock, setSetup, setWorkHrs, setWhPart, setupDone, signOut: () => location.reload(), testNotif }}
+    actions={{ backupJson, changeVaultPassphrase: vault.changePassphrase, chooseMode, clearAll, disableDeviceEncryption, enableDeviceEncryption, openNativeSettings, p2, padPress, removePin, resetPad, restoreJson, setAutoLockMinutes: vault.setAutoLockMinutes, setAutoRead, setBaseCur, setBrowserNotifications, setEmgO, setFontSize, setHideDetailsOnLockScreen, setHideTaskNotesOnLockScreen, setIsOverridden, setMCur, setNotifO, setPadVal, setProfile, setRemDef, setRepLock, setRestE, setRestS, setSetLock, setSetup, setWorkHrs, setWhPart, setupDone, testNotif }}
     lockedContent={!hasSettingsAccess ? unlockPanel("settings") : null}
   />
 );
+const openProfileSettings = () => {
+  setSettingsProfileFocus(true);
+  setTab("settings");
+};
 const Agenda = (
   <AgendaView
     data={{ C, agendaDates, backlog, dDone, dOverdue, dPct, dSkipped, dTot, done, extras, finAllPend, finTotal, fmt, isoToFmt, openB, priBadge, selDate, shown, todayNow, vBacklog, drawer }}
@@ -1565,8 +1576,8 @@ return (
 <div className="flex items-center gap-1 shrink-0">
 <IconButton icon={theme === "light" ? Sun : Moon} label={"Theme: " + theme + ". Tap to change (Dark, Light, OLED Black)"} onClick={() => setTheme(theme === "dark" ? "light" : theme === "light" ? "oled" : "dark")} />
 <span className="relative inline-flex">
-<IconButton icon={Cloud} label={connected ? "Google Drive backup connected" : "Google Drive backup"} onClick={() => setDOpen(true)} />
-{connected && <span aria-hidden="true" className="absolute top-1 right-1 w-2 h-2 rounded-full border-2" style={{ background: C.em, borderColor: C.bg }} />}
+<IconButton icon={Cloud} label={plat === "ios" ? "iCloud Drive backup" : connected ? "Google Drive backup connected" : "Google Drive backup"} onClick={() => setDOpen(true)} />
+{plat === "android" && connected && <span aria-hidden="true" className="absolute top-1 right-1 w-2 h-2 rounded-full border-2" style={{ background: C.em, borderColor: C.bg }} />}
 </span>
 <IconButton icon={Camera} label="Scan document" onClick={() => setScan({ stage: "pick", mode: "auto" })} />
 </div>
@@ -1634,7 +1645,7 @@ return (
     </div>
   </div>
 )}
-{tab === "dash" ? <DashboardView data={{ C, baseCur, dDone, dTot, dSkipped, dOverdue, net, fm, finAllPend, monthDone, monthSkipped, monthOverdue, effWH, isOverridden, wst, effSpan, hm, dashItems, fmt, priBadge }} actions={{ openHabits: () => setHgO(true), openChecklist: () => setChkO(true) }} /> : tab === "charts" ? <ChartsViewComponent data={{ C, PAL, doneRate, budget, totExp, bestStreak, monthKey, pie, expBy, catBy, habits, todayNow, goals }} /> : tab === "reports" ? ReportsView : tab === "settings" ? SettingsView : tab === "agenda" ? Agenda : tab === "cli" ? Cli : tab === "health" ? Health : Areas}
+{tab === "dash" ? <DashboardView data={{ C, baseCur, dDone, dTot, dSkipped, dOverdue, net, fm, finAllPend, monthDone, monthSkipped, monthOverdue, effWH, isOverridden, wst, effSpan, hm, dashItems, fmt, priBadge, profile }} actions={{ openHabits: () => setHgO(true), openChecklist: () => setChkO(true), openProfileSettings }} /> : tab === "charts" ? <ChartsViewComponent data={{ C, PAL, doneRate, budget, totExp, bestStreak, monthKey, pie, expBy, catBy, habits, todayNow, goals }} /> : tab === "reports" ? ReportsView : tab === "settings" ? SettingsView : tab === "agenda" ? Agenda : tab === "cli" ? Cli : tab === "health" ? Health : Areas}
 </main>
 <nav className="glass absolute bottom-0 left-0 right-0 flex items-start px-2" style={navBar}>
 {navs.map(([k, l, I]) => { const on = tab === k; return (
@@ -1754,6 +1765,10 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
   onReinitializeDrive={reinitializeDrive}
   onDownloadForceResyncBackup={downloadForceResyncBackup}
   onForceFullResyncFromDrive={forceFullResyncFromDrive}
+  plat={plat}
+  saved={snap.current}
+  restoreJson={restoreJson}
+  flash={flash}
   onDisconnect={driveOff}
   onClose={closeDriveSheet}
 />
@@ -1912,7 +1927,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 />}
 {micHelp && <MicrophoneHelpSheet onClose={() => setMicHelp(false)} onRetry={() => { setMicHelp(false); startVoice(); }} />}
 {vp && <VoiceTaskConfirmSheet task={vp} codeNames={CODE_NAMES} fallbackDate={mDate} baseCurrency={baseCur} exchangeRate={mRate} setExchangeRate={setMRate} formatTime={fmt} onClose={() => setVp(null)} onEdit={() => setVp(null)} onSave={() => { setVp(null); confirmManual(); }} />}
-{toast && (toast.endsWith(" · Google Drive") ? (
+{toast && !(plat === "ios" && toast.includes("Google Drive")) && (toast.endsWith(" · Google Drive") ? (
 <div role="status" className="zs-alarm-banner absolute left-3 right-3 z-[60] rounded-xl px-3 py-2.5 text-sm" style={{ top: "calc(var(--sb) + 12px)", background: "var(--em)", color: "#fff" }}>
 <span className="flex items-center justify-center gap-2"><CheckCircle2 aria-hidden="true" size={20} strokeWidth={1.75} />{toast}</span>
 </div>

@@ -54,7 +54,7 @@ const runSummary = (status, message, result = {}) => ({
 });
 
 export const useDriveSync = ({
-  saved, applyData, commitState, canSync = () => true, collectBackup,
+  saved, applyData, commitState, canSync = () => true, collectBackup, platform = "android",
   storePreSyncBackup, loadPreSyncBackup, flash, clock,
   rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift, consultState, off, compact,
   snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit,
@@ -105,7 +105,9 @@ export const useDriveSync = ({
     setDv(next);
   };
   const loadGsi = (success, failure) => loadGoogleIdentity().then(success).catch(failure);
-  useEffect(() => { if (dOpen) loadGsi(() => {}, (error) => setDErr(error.message)); }, [dOpen]);
+  useEffect(() => {
+    if (dOpen && platform === "android") loadGsi(() => {}, (error) => setDErr(error.message));
+  }, [dOpen, platform]);
 
   const getToken = () => new Promise((resolve, reject) => {
     if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.startsWith("YOUR_GOOGLE_CLIENT_ID")) {
@@ -238,6 +240,7 @@ export const useDriveSync = ({
   const runSync = async (options = {}) => {
     const { passphrase: passphraseOverride, confirmedModeChange = null, recovery } =
       options && typeof options === "object" ? options : {};
+    if (platform !== "android") return false;
     if (syncRunning.current || maintenanceRunning.current) {
       setDErr("A Drive sync or local cleanup is already in progress.");
       return false;
@@ -489,11 +492,11 @@ export const useDriveSync = ({
     : dv.linked ? "Linked to Google Drive • Sign in again to sync" : "Not connected to Google Drive";
 
   useEffect(() => {
-    if (!connected || dv.auto === false || canSync() !== true) return undefined;
+    if (platform !== "android" || !connected || dv.auto === false || canSync() !== true) return undefined;
     const timer = setTimeout(() => { sync(); }, 8000);
     return () => clearTimeout(timer);
   }, [
-    connected, dv.auto, canSync, syncRecords,
+    platform, connected, dv.auto, canSync, syncRecords,
     rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift,
     consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE,
     rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn,

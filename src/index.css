@@ -276,6 +276,9 @@ button svg { min-width:22px; min-height:22px; }
   scrollbar-width:thin;
   padding-bottom:calc(16px + env(safe-area-inset-bottom));
 }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
 .zs-drive-offline-warning {
   display:flex;
   align-items:flex-start;

@@ -5,7 +5,7 @@ import { Card } from "../components/Card";
 import { Countdown } from "../components/Countdown";
 import { Empty } from "../components/Empty";
 import { ListRow } from "../components/ListRow";
-import { Flame, ListChecks } from "lucide-react";
+import { ChevronRight, Flame, ListChecks } from "lucide-react";
 
 export const Dash = ({ data, actions }) => {
   const {
@@ -28,9 +28,17 @@ export const Dash = ({ data, actions }) => {
     monthSkipped,
     net,
     priBadge,
+    profile,
     wst,
   } = data;
-  const { openChecklist, openHabits } = actions;
+  const { openChecklist, openHabits, openProfileSettings } = actions;
+  const profileName = typeof profile?.name === "string" ? profile.name.trim() : "";
+  const profileInitials = profileName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("") || "SP";
   const nowMs = Date.now();
   const now = new Date(nowMs);
   const nextTask = dashItems
@@ -50,6 +58,32 @@ export const Dash = ({ data, actions }) => {
   return (
     <div className="space-y-4">
       <h2 className="text-lg font-bold">Dashboard</h2>
+      <Card style={{ padding: 0 }}>
+        <button
+          type="button"
+          aria-label="Open profile settings"
+          onClick={openProfileSettings}
+          className="flex w-full items-center gap-3 rounded-2xl p-3 text-left"
+          style={{ color: "var(--t1)" }}
+        >
+          <span
+            aria-hidden="true"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full font-semibold"
+            style={{
+              background: "var(--blue-tint)",
+              border: "1px solid var(--line)",
+              color: "var(--blue)",
+              fontSize: "var(--fs-sm)",
+            }}
+          >
+            {profileInitials}
+          </span>
+          <span className="min-w-0 flex-1 truncate font-semibold" style={{ fontSize: "var(--fs-sm)" }}>
+            {profileName || "Set up your profile"}
+          </span>
+          <ChevronRight aria-hidden="true" size={18} style={{ color: "var(--t3)" }} />
+        </button>
+      </Card>
       <div className="grid grid-cols-2 gap-2">
         {[
           ["Today", dDone + "/" + dTot + " done", dSkipped + " skip \u00b7 " + dOverdue + " late", C.blue],

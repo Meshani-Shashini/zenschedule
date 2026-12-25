@@ -47,6 +47,12 @@
   padding-bottom: 0;
 }
 
+.zs-settings-section--notification-padded .zs-accordion__header,
+.zs-settings-section--notification-padded .zs-settings-section__content {
+  padding-right: 16px;
+  padding-left: 16px;
+}
+
 .zs-settings-section__caption {
   margin: 0;
   padding: 0;
@@ -312,6 +318,29 @@
 
 .zs-settings-profile__edit .zs-button__surface {
   width: 100%;
+}
+
+.zs-settings-profile__photo-actions {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.zs-settings-profile__photo-confirmation {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.zs-settings-profile__photo-confirmation-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
 }
 
 .zs-settings-emergency-chips {

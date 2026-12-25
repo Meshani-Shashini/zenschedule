@@ -9,6 +9,7 @@ import { IconButton } from "./IconButton";
 import { ListRow } from "./ListRow";
 import { Sheet } from "./Sheet";
 import { Toggle } from "./Toggle";
+import { ICloudBackup } from "./ICloudBackup";
 import { deriveDriveSyncStatus } from "../lib/driveSyncStatus";
 
 const DESCRIPTION = "Sign in with your Google account to keep a private backup of your schedule. It is stored in a hidden app folder in your Google Drive and is used only by ZenSchedule.";
@@ -127,6 +128,10 @@ export const DriveBackupSheet = ({
   onReinitializeDrive = () => {},
   lastSyncedAt = null,
   lastResult = null,
+  plat,
+  saved,
+  restoreJson,
+  flash,
   onDownloadForceResyncBackup = async () => false,
   onForceFullResyncFromDrive = () => {},
 }) => {
@@ -144,6 +149,35 @@ export const DriveBackupSheet = ({
   const [disconnectPromptOpen, setDisconnectPromptOpen] = useState(false);
 
   if (!open) return null;
+  if (plat === "ios") {
+    return (
+      <div className="zs-sheet-backdrop absolute inset-0 z-30 flex items-end" style={{ background: "#000A" }}>
+        <div
+          className="zs-sheet-panel zs-drive-backup-sheet flex w-full max-h-[85%] flex-col overflow-hidden rounded-t-3xl"
+          style={{ background: "var(--bg)", border: "1px solid var(--line)" }}
+        >
+          <div className="zs-drive-backup-header glass sticky top-0 z-10 flex shrink-0 items-center gap-2 px-4 py-2">
+            <span className="zs-drive-header-icon" aria-hidden="true">
+              <Cloud size={20} strokeWidth={1.75} />
+            </span>
+            <h3 className="min-w-0 flex-1 truncate font-semibold">iCloud Drive backup</h3>
+            <div className="flex shrink-0 items-center">
+              <IconButton icon={X} label="Close" onClick={onClose} />
+            </div>
+          </div>
+          <div
+            className="zs-drive-backup-content flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3"
+            style={{
+              maxHeight: "calc(100dvh - env(safe-area-inset-top, 0px) - 24px)",
+              paddingBottom: "calc(16px + env(safe-area-inset-bottom))",
+            }}
+          >
+            <ICloudBackup plat={plat} saved={saved} restoreJson={restoreJson} flash={flash} />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const passphraseValid = newPassphrase.length >= 8
     && newPassphrase === confirmPassphrase
@@ -257,6 +291,10 @@ export const DriveBackupSheet = ({
               borderColor: connected
                 ? "color-mix(in srgb, var(--em) 30%, var(--line))"
                 : "var(--line)",
+              fontSize: connected ? undefined : "13px",
+              padding: connected ? undefined : "6px 12px",
+              whiteSpace: "nowrap",
+              flexShrink: 0,
             }}
           >
             <span className="truncate">
@@ -269,7 +307,7 @@ export const DriveBackupSheet = ({
         </div>
 
         <div
-          className="zs-drive-backup-content flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3"
+          className="zs-drive-backup-content no-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3"
           style={{
             maxHeight: "calc(100dvh - env(safe-area-inset-top, 0px) - 24px)",
             paddingBottom: "calc(16px + env(safe-area-inset-bottom))",

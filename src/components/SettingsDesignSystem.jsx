@@ -4,8 +4,8 @@ import { ListRow } from "./ListRow";
 import { OptionPicker, TimePicker } from "./PickerSheet";
 import "./settings.css";
 
-export const SettingsSection = ({ title, caption, defaultOpen = false, children }) => (
-  <section className="zs-settings-section">
+export const SettingsSection = ({ title, caption, defaultOpen = false, className = "", children }) => (
+  <section className={`zs-settings-section${className ? ` ${className}` : ""}`}>
     <Accordion title={title} defaultOpen={defaultOpen}>
       <div className="zs-settings-section__content">
         {caption && <p className="zs-settings-section__caption">{caption}</p>}

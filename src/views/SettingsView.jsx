@@ -8,7 +8,6 @@ import {
   Fingerprint,
   KeyRound,
   LockKeyhole,
-  LogOut,
   Siren,
   Trash2,
   Upload,
@@ -54,6 +53,43 @@ const TAB_ACCENTS = {
   Health: "var(--em)",
   Finance: "var(--blue)",
   Maintenance: "var(--red)",
+};
+
+export const ProfilePhotoRemoval = ({ profile, setProfile }) => {
+  const [confirmingPhoto, setConfirmingPhoto] = useState(null);
+  if (!isImageDataUrl(profile?.photo)) return null;
+  const confirming = confirmingPhoto === profile.photo;
+
+  const removePhoto = () => {
+    setProfile((current) => {
+      const next = { ...(current || {}) };
+      delete next.photo;
+      return next;
+    });
+    setConfirmingPhoto(null);
+  };
+
+  return (
+    <div className="zs-settings-profile__photo-actions">
+      {!confirming ? (
+        <Button variant="secondary" size="sm" onClick={() => setConfirmingPhoto(profile.photo)}>
+          Remove photo
+        </Button>
+      ) : (
+        <div className="zs-settings-profile__photo-confirmation" role="group" aria-label="Confirm profile photo removal">
+          <SettingsHelpText>Remove this profile photo?</SettingsHelpText>
+          <div className="zs-settings-profile__photo-confirmation-actions">
+            <Button variant="secondary" size="sm" onClick={() => setConfirmingPhoto(null)}>
+              Keep photo
+            </Button>
+            <Button variant="danger" size="sm" onClick={removePhoto}>
+              Remove photo
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };
 
 export const NotificationSettingsCard = ({
@@ -138,12 +174,12 @@ export const NotificationSettingsCard = ({
             subtitle="Reminders are checked when the app opens."
           />
         </SettingsRow>
-        <SettingsSection title="About reminders">
+        <SettingsSection title="About reminders" className="zs-settings-section--notification-padded">
           <SettingsHelpText>
             A PWA cannot reliably run while it is closed. Supported browsers may schedule notifications through the service worker, but the browser and device control delivery. Otherwise, reminders can only alert while ZenSchedule is open; missed or due reminders appear the next time it opens.
           </SettingsHelpText>
         </SettingsSection>
-        <SettingsSection title="Notification tests & commands">
+        <SettingsSection title="Notification tests & commands" className="zs-settings-section--notification-padded">
           <SettingsRow variant="action">
             <Button variant="secondary" size="sm" className="w-full [&>.zs-button__surface]:w-full" onClick={onTestNotification}>
               Send test notification
@@ -196,7 +232,7 @@ export const NotificationSettingsCard = ({
   );
 };
 
-export const SettingsView = ({ data, actions, lockedContent }) => {
+export const SettingsView = ({ data, actions, lockedContent, expandProfileSection = false }) => {
   const restoreInput = useRef(null);
   const profilePhotoInput = useRef(null);
   const pinPadRef = useRef(null);
@@ -218,8 +254,8 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileDraft, setProfileDraft] = useState({});
   const [dataOpen, setDataOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteText, setDeleteText] = useState("");
+  const [eraseDataOpen, setEraseDataOpen] = useState(false);
+  const [eraseDataText, setEraseDataText] = useState("");
 
   if (lockedContent) return lockedContent;
 
@@ -270,7 +306,6 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
     changeVaultPassphrase,
     chooseMode,
     clearAll,
-    deleteAccount,
     disableDeviceEncryption,
     setBrowserNotifications,
     openNativeSettings,
@@ -301,7 +336,6 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
     setWorkHrs,
     setRepLock,
     setupDone,
-    signOut,
   } = actions;
 
   const pinOptions = [
@@ -417,7 +451,7 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
   return (
     <div className="zs-settings-screen">
       <h2 className="zs-settings-screen-title">Settings</h2>
-      <SettingsSection title="Profile">
+      <SettingsSection title="Profile" defaultOpen={expandProfileSection}>
         <SettingsGroup>
           <div className="zs-settings-profile">
             <button
@@ -434,6 +468,7 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
               </span>
             </button>
             <input ref={profilePhotoInput} type="file" accept="image/*" hidden onChange={changeProfilePhoto} />
+            <ProfilePhotoRemoval profile={profile} setProfile={setProfile} />
             <p className="zs-settings-profile__name">{profile?.name || "Your profile"}</p>
             <p className="zs-settings-profile__subtitle">{profileSubtitle}</p>
             <Button
@@ -471,21 +506,6 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
             title="Backup & restore"
             variant="navigation"
             onClick={() => setDataOpen(true)}
-          />
-          <SettingsRow
-            icon={LogOut}
-            tone="neutral"
-            title="Sign out"
-            variant="navigation"
-            onClick={signOut}
-          />
-          <SettingsRow
-            icon={Trash2}
-            title="Delete account"
-            danger
-            tone="danger"
-            variant="navigation"
-            onClick={() => { setDeleteText(""); setDeleteOpen(true); }}
           />
         </SettingsGroup>
       </SettingsSection>
@@ -877,13 +897,19 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
           </SettingsRow>
           <SettingsRow
             icon={Trash2}
-            title="Clear all data"
+            title="Erase all data"
             danger
             tone="danger"
             variant="action"
           >
-            <Button variant="danger" size="sm" icon={Trash2} className="w-full [&>.zs-button__surface]:w-full" onClick={() => clearAll()}>
-              Clear all data
+            <Button
+              variant="danger"
+              size="sm"
+              icon={Trash2}
+              className="w-full [&>.zs-button__surface]:w-full"
+              onClick={() => { setEraseDataText(""); setEraseDataOpen(true); }}
+            >
+              Erase all data
             </Button>
           </SettingsRow>
         </SettingsGroup>
@@ -963,30 +989,30 @@ export const SettingsView = ({ data, actions, lockedContent }) => {
           </div>
         </Sheet>
       )}
-      {deleteOpen && (
+      {eraseDataOpen && (
         <Sheet
-          title="Delete account"
-          onClose={() => setDeleteOpen(false)}
+          title="Erase all data"
+          onClose={() => setEraseDataOpen(false)}
           footer={
             <Button
               variant="danger"
               className="w-full"
-              disabled={deleteText !== "DELETE"}
+              disabled={eraseDataText !== "DELETE"}
               onClick={() => {
-                setDeleteOpen(false);
-                deleteAccount();
+                setEraseDataOpen(false);
+                clearAll();
               }}
             >
-              Delete account
+              Erase all data
             </Button>
           }
         >
           <SettingsHelpText>
-            This permanently deletes ZenSchedule data on this device. Type DELETE to confirm.
+            This permanently deletes all ZenSchedule data on this device. Type DELETE to confirm.
           </SettingsHelpText>
           <SettingsInput
-            value={deleteText}
-            onChange={(event) => setDeleteText(event.target.value)}
+            value={eraseDataText}
+            onChange={(event) => setEraseDataText(event.target.value)}
             placeholder="DELETE"
             ariaLabel="Type DELETE to confirm"
             autoCapitalize="characters"

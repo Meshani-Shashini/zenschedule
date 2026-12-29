@@ -1,19 +1,25 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Bell,
   Camera,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
   Database,
   Download,
   Fingerprint,
+  Info,
   KeyRound,
   LockKeyhole,
+  Settings2,
   Siren,
+  Shield,
   Trash2,
   Upload,
 } from "lucide-react";
-import { Accordion } from "../components/Accordion";
 import { Button } from "../components/Button";
+import { IconButton } from "../components/IconButton";
 import { ListRow } from "../components/ListRow";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { Toggle } from "../components/Toggle";
@@ -25,7 +31,6 @@ import { isImageDataUrl } from "../lib/imageStore";
 import {
   SettingsGroup,
   SettingsCheckbox,
-  SettingsCaption,
   SettingsEyeButton,
   SettingsHelpText,
   SettingsInput,
@@ -36,6 +41,32 @@ import {
   NoteBox,
 } from "../components/SettingsDesignSystem";
 import { VAULT_AUTO_LOCK_OPTIONS } from "../lib/vaultAutoLock";
+
+const SETTINGS_SECTIONS = {
+  profile: "Profile",
+  preferences: "Preferences",
+  reminders: "Reminders",
+  workingHours: "Working hours",
+  security: "Security",
+  data: "Data",
+};
+
+const SettingsInfoDetails = ({ label, children }) => {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="zs-settings-info-details">
+      <IconButton
+        icon={Info}
+        label={`${open ? "Hide" : "Show"} ${label}`}
+        aria-expanded={open}
+        size={44}
+        onClick={() => setOpen((visible) => !visible)}
+      />
+      {open && <div className="zs-settings-info-details__content">{children}</div>}
+    </div>
+  );
+};
 
 const notificationPermissionBadge = (permission, enabled) => {
   if (enabled && permission === "granted") {
@@ -111,6 +142,7 @@ export const NotificationSettingsCard = ({
   onOpenCommands,
 }) => {
   const [blockedHelp, setBlockedHelp] = useState(false);
+  const [showReminderInfo, setShowReminderInfo] = useState(false);
   const browserBadge = notificationPermissionBadge(permission, notifOn);
   const nativeBadge = nativePermission === "granted"
     ? { label: "Enabled", tone: "success" }
@@ -129,11 +161,11 @@ export const NotificationSettingsCard = ({
         <SettingsRow
           icon={Bell}
           title="Browser notifications"
+          className="zs-settings-notification-status"
           subtitle={
             <span className="zs-settings-status-line">
               <Badge tone={browserBadge.tone}>{browserBadge.label}</Badge>
-              <span>{notifOn && permission === "granted" ? "Browser notifications are enabled." : "Browser notifications are off."}</span>
-              {triggerStatus && <span>{triggerStatus}</span>}
+              {triggerStatus && triggerStatus !== "Browser notifications are off." && <span>{triggerStatus}</span>}
             </span>
           }
           variant="toggle"
@@ -144,14 +176,12 @@ export const NotificationSettingsCard = ({
             <NoteBox tone="warning" icon={AlertCircle}>
               <p role="alert">Notifications are blocked. Enable them in your browser&apos;s site settings, then come back.</p>
             </NoteBox>
-            <SettingsSection title="How to">
-              <div className="zs-settings-sheet-stack">
-                <SettingsHelpText>
+            <SettingsInfoDetails label="notification setup instructions">
+              <div className="zs-settings-info-details__copy">
                 <p><strong>Chrome on Android:</strong> tap the lock/menu icon beside the address, open Permissions or Site settings, allow Notifications, then reload.</p>
                 <p><strong>iOS PWA:</strong> open iOS Settings → ZenSchedule / this PWA, enable Notifications, then reopen the app.</p>
-                </SettingsHelpText>
               </div>
-            </SettingsSection>
+            </SettingsInfoDetails>
           </SettingsRow>
         )}
         {native && (
@@ -166,19 +196,33 @@ export const NotificationSettingsCard = ({
               : null}
           />
         )}
-        <SettingsRow variant="action">
-          <NoteBox
-            icon={LockKeyhole}
-            title="Background reminders"
-            right={<Badge tone={triggerSupported ? "success" : "neutral"}>{triggerSupported ? "Supported" : "Not supported"}</Badge>}
-            subtitle="Reminders are checked when the app opens."
-          />
-        </SettingsRow>
-        <SettingsSection title="About reminders" className="zs-settings-section--notification-padded">
-          <SettingsHelpText>
-            A PWA cannot reliably run while it is closed. Supported browsers may schedule notifications through the service worker, but the browser and device control delivery. Otherwise, reminders can only alert while ZenSchedule is open; missed or due reminders appear the next time it opens.
-          </SettingsHelpText>
-        </SettingsSection>
+        <SettingsRow
+          icon={LockKeyhole}
+          title="Background reminders"
+          subtitle="Reminders are checked when the app opens."
+          right={<Badge tone={triggerSupported ? "success" : "neutral"}>{triggerSupported ? "Supported" : "Not supported"}</Badge>}
+          variant="info"
+        />
+        <SettingsRow
+          title="About reminders"
+          variant="info"
+          right={
+            <IconButton
+              icon={Info}
+              label={showReminderInfo ? "Hide reminder details" : "Show reminder details"}
+              aria-expanded={showReminderInfo}
+              size={44}
+              onClick={() => setShowReminderInfo((visible) => !visible)}
+            />
+          }
+        />
+        {showReminderInfo && (
+          <SettingsRow variant="action">
+            <SettingsHelpText>
+              A PWA cannot reliably run while it is closed. Supported browsers may schedule notifications through the service worker, but the browser and device control delivery. Otherwise, reminders can only alert while ZenSchedule is open; missed or due reminders appear the next time it opens.
+            </SettingsHelpText>
+          </SettingsRow>
+        )}
         <SettingsSection title="Notification tests & commands" className="zs-settings-section--notification-padded">
           <SettingsRow variant="action">
             <Button variant="secondary" size="sm" className="w-full [&>.zs-button__surface]:w-full" onClick={onTestNotification}>
@@ -253,9 +297,32 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
   const [disableError, setDisableError] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileDraft, setProfileDraft] = useState({});
+  const [encryptionOpen, setEncryptionOpen] = useState(false);
   const [dataOpen, setDataOpen] = useState(false);
   const [eraseDataOpen, setEraseDataOpen] = useState(false);
   const [eraseDataText, setEraseDataText] = useState("");
+  const [activeSection, setActiveSection] = useState(() => expandProfileSection ? "profile" : null);
+
+  useEffect(() => {
+    if (!activeSection) return undefined;
+    window.history.pushState(
+      { ...(window.history.state || {}), zsSettingsSection: activeSection },
+      "",
+      window.location.href,
+    );
+    const returnToSettings = () => setActiveSection(null);
+    const handleAndroidBack = (event) => {
+      event.preventDefault();
+      setActiveSection(null);
+      if (window.history.state?.zsSettingsSection) window.history.back();
+    };
+    window.addEventListener("popstate", returnToSettings);
+    document.addEventListener("backbutton", handleAndroidBack);
+    return () => {
+      window.removeEventListener("popstate", returnToSettings);
+      document.removeEventListener("backbutton", handleAndroidBack);
+    };
+  }, [activeSection]);
 
   if (lockedContent) return lockedContent;
 
@@ -356,6 +423,18 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
     .map((part) => part[0].toUpperCase())
     .join("") || "YP";
   const profileSubtitle = profile?.email || profile?.phone || "Add your details";
+  const settingsSummaries = {
+    preferences: `${baseCur} · ${fontSize} text · rest ${p2(restS)}–${p2(restE)}`,
+    reminders: notifOn && perm === "granted" ? "Notifications on" : "Notifications off",
+    workingHours: `${fmt(effWH.start)}–${fmt(effWH.end)} · ${hm(effSpan)}/day`,
+    security: pin ? `${bioOn ? "Biometrics + PIN" : "PIN enabled"} · ${setLock ? "locked" : "unlocked"}` : "No PIN set",
+    data: vaultActive ? "Encrypted · backup & restore" : "Backup, restore & encryption",
+  };
+  const backToSettings = () => {
+    const hasHistoryEntry = window.history.state?.zsSettingsSection;
+    setActiveSection(null);
+    if (hasHistoryEntry) window.history.back();
+  };
   const allergyCount = emg?.allergies
     ? emg.allergies.split(",").filter((allergy) => allergy.trim()).length
     : 0;
@@ -450,8 +529,74 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
 
   return (
     <div className="zs-settings-screen">
-      <h2 className="zs-settings-screen-title">Settings</h2>
-      <SettingsSection title="Profile" defaultOpen={expandProfileSection}>
+      {!activeSection ? (
+        <>
+          <h2 className="zs-settings-screen-title">Settings</h2>
+          <div className="zs-settings-profile-header">
+            <button
+              type="button"
+              className="zs-settings-profile-header__avatar"
+              aria-label="Manage profile photo"
+              onClick={() => setActiveSection("profile")}
+            >
+              {isImageDataUrl(profile?.photo)
+                ? <img src={profile.photo} alt="" className="zs-settings-profile__avatar-image" />
+                : <span className="zs-settings-profile-initials">{profileInitials}</span>}
+            </button>
+            <span className="zs-settings-profile-header__name">{profile?.name || "Your profile"}</span>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="zs-settings-profile-header__edit"
+              aria-label="Edit profile"
+              onClick={openProfile}
+            >
+              Edit
+            </Button>
+          </div>
+          <SettingsGroup indicator="danger">
+            <SettingsRow
+              icon={Siren}
+              tone="danger"
+              title="Emergency card"
+              subtitle={emergencySummary}
+              variant="navigation"
+              onClick={() => setEmgO(true)}
+              className="zs-settings-row--emergency"
+            />
+          </SettingsGroup>
+          <SettingsGroup className="zs-settings-navigation">
+            {[
+              ["preferences", "Preferences", Settings2],
+              ["reminders", "Reminders", Bell],
+              ["workingHours", "Working hours", Clock3],
+              ["security", "Security", Shield],
+              ["data", "Data", Database],
+            ].map(([section, title, icon]) => (
+              <SettingsRow
+                key={section}
+                icon={icon}
+                title={title}
+                subtitle={settingsSummaries[section]}
+                variant="navigation"
+                onClick={() => setActiveSection(section)}
+              />
+            ))}
+          </SettingsGroup>
+        </>
+      ) : (
+        <div className="zs-settings-page-header">
+          <IconButton
+            icon={ChevronLeft}
+            label="Back to Settings"
+            size={44}
+            onClick={backToSettings}
+          />
+          <h2 className="zs-settings-screen-title">{SETTINGS_SECTIONS[activeSection]}</h2>
+        </div>
+      )}
+
+      {activeSection === "profile" && (
         <SettingsGroup>
           <div className="zs-settings-profile">
             <button
@@ -481,36 +626,9 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
             </Button>
           </div>
         </SettingsGroup>
+      )}
 
-        <SettingsGroup indicator="danger">
-          <SettingsRow
-            icon={Siren}
-            tone="danger"
-            title="Emergency card"
-            subtitle={emergencySummary}
-            variant="navigation"
-            onClick={() => setEmgO(true)}
-            className="zs-settings-row--emergency"
-          />
-        </SettingsGroup>
-
-        <SettingsGroup>
-          <SettingsRow
-            icon={Download}
-            title="Export my data"
-            variant="navigation"
-            onClick={backupJson}
-          />
-          <SettingsRow
-            icon={Database}
-            title="Backup & restore"
-            variant="navigation"
-            onClick={() => setDataOpen(true)}
-          />
-        </SettingsGroup>
-      </SettingsSection>
-
-      <SettingsSection title="Preferences" defaultOpen>
+      {activeSection === "preferences" && <div className="zs-settings-detail-content">
         <SettingsGroup>
           <SettingsRow
             title="Base currency"
@@ -527,11 +645,10 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
           />
           <SettingsRow
             title="Rest period"
-            subtitle="Home chores warn"
             variant="value"
             className="zs-settings-row--rest-period"
             right={
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-0">
                 <SettingsValuePill
                   label="Rest period start"
                   ariaLabel="Rest period start"
@@ -552,12 +669,12 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
           />
         </SettingsGroup>
 
-        <SettingsSection
-          title="Default reminders"
-          caption="Default reminder before a task, per tab (you can override it on each task)"
-          defaultOpen={false}
-        >
-          <SettingsGroup>
+        <SettingsGroup>
+          <SettingsRow
+            title="Default reminders"
+            subtitle="Before a task; can be changed on each task"
+            variant="info"
+          />
             {Object.keys(REM_DEF).map((group) => (
               <SettingsRow
                 key={group}
@@ -584,8 +701,7 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
                 }
               />
             ))}
-          </SettingsGroup>
-        </SettingsSection>
+        </SettingsGroup>
 
         <SettingsGroup>
           <SettingsRow
@@ -607,55 +723,50 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
             }
           />
         </SettingsGroup>
-      </SettingsSection>
+      </div>}
 
-      <SettingsSection title="Working Hours">
+      {activeSection === "workingHours" && <div className="zs-settings-detail-content">
         <SettingsGroup>
           <SettingsRow
             title="Override working hours"
-            subtitle="Use custom hours instead of the default"
+            subtitle={`${fmt(effWH.start)}–${fmt(effWH.end)} · ${hm(effSpan)}/day`}
             variant="toggle"
             right={<Toggle checked={isOverridden} onChange={setIsOverridden} label="" />}
           />
-          <SettingsRow
-            title={
-              isOverridden ? (
-                <span className="zs-settings-working-hours">
-                  <SettingsTimePill
-                    label="Start time"
-                    ariaLabel="Start time"
-                    value={workHrs.start}
-                    onChange={(minutes) => setWorkHrs({ ...workHrs, start: minutes })}
-                  />
-                  <span aria-hidden="true" className="zs-settings-muted">{"\u2013"}</span>
-                  <SettingsTimePill
-                    label="End time"
-                    ariaLabel="End time"
-                    value={workHrs.end}
-                    onChange={(minutes) => setWorkHrs({ ...workHrs, end: minutes })}
-                  />
-                  <span className="zs-settings-muted">{"\u00b7"} {hm(effSpan)}/day</span>
-                </span>
-              ) : (
-                <span className="zs-settings-muted-value">
-                  {fmt(effWH.start)} {"\u2013"} {fmt(effWH.end)} {"\u00b7"} {hm(effSpan)}/day
-                  {effWH.end <= effWH.start && " \u00b7 overnight"}
-                </span>
-              )
-            }
-            variant="info"
-          />
           {isOverridden && (
+            <>
+              <SettingsRow
+                title="Custom hours"
+                variant="value"
+                right={
+                  <span className="zs-settings-working-hours">
+                    <SettingsTimePill
+                      label="Start time"
+                      ariaLabel="Start time"
+                      value={workHrs.start}
+                      onChange={(minutes) => setWorkHrs({ ...workHrs, start: minutes })}
+                    />
+                    <span aria-hidden="true" className="zs-settings-muted">{"\u2013"}</span>
+                    <SettingsTimePill
+                      label="End time"
+                      ariaLabel="End time"
+                      value={workHrs.end}
+                      onChange={(minutes) => setWorkHrs({ ...workHrs, end: minutes })}
+                    />
+                  </span>
+                }
+              />
             <SettingsRow variant="action">
               <Button variant="secondary" size="sm" className="w-full [&>.zs-button__surface]:w-full" onClick={() => setWorkHrs({ ...DEFAULT_WH })}>
                 Reset custom hours to default
               </Button>
             </SettingsRow>
+            </>
           )}
         </SettingsGroup>
-      </SettingsSection>
+      </div>}
 
-      <SettingsSection title="Notifications">
+      {activeSection === "reminders" && <div className="zs-settings-detail-content">
           <NotificationSettingsCard
             notifOn={notifOn}
             permission={perm}
@@ -674,9 +785,9 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
             onTestNotification={testNotif}
             onOpenCommands={() => setNotifO(true)}
           />
-      </SettingsSection>
+      </div>}
 
-      <SettingsSection title="Security & Access" defaultOpen>
+      {activeSection === "security" && <div className="zs-settings-detail-content">
         <SettingsGroup>
           <SettingsRow
             title="Sign-in method"
@@ -716,16 +827,12 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
               </div>
             </SettingsRow>
           ) : (
-            <SettingsRow variant="action">
-              <Button
-                variant="secondary"
-                size="sm"
-                className="w-full [&>.zs-button__surface]:w-full"
-                onClick={openPinPad}
-              >
-                {pin ? "Change PIN" : "Set PIN"}
-              </Button>
-            </SettingsRow>
+            <SettingsRow
+              icon={KeyRound}
+              title={pin ? "Change PIN" : "Set PIN"}
+              variant="navigation"
+              onClick={openPinPad}
+            />
           )}
           {pin && !setup && <SettingsRow title="Remove PIN" danger variant="navigation" onClick={removePin} />}
           {pin && (
@@ -744,8 +851,13 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
           )}
           {!vaultActive && (
             <SettingsRow variant="action">
-              <NoteBox tone="info">
-                PIN lock only hides the app screen. To protect your data if someone accesses this device, turn on Encrypt data on this device.
+              <NoteBox tone="warning">
+                <div className="zs-settings-warning-content">
+                  <span>PIN does not encrypt your data.</span>
+                  <SettingsInfoDetails label="Why a PIN is not data encryption">
+                    A PIN only hides the app screen. Encrypt data on this device to protect stored information if someone accesses this device.
+                  </SettingsInfoDetails>
+                </div>
               </NoteBox>
             </SettingsRow>
           )}
@@ -764,33 +876,38 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
             }
           />
         </SettingsGroup>
-      </SettingsSection>
+      </div>}
 
-      <SettingsSection title="Data">
+      {activeSection === "data" && <div className="zs-settings-detail-content">
         <SettingsGroup>
           <SettingsRow
             icon={LockKeyhole}
             title="Encrypt data on this device"
-            variant="info"
+            subtitle={vaultActive ? "Encrypted · tap to manage" : "Protect stored information on this device"}
+            variant="navigation"
+            onClick={() => setEncryptionOpen((open) => !open)}
+            ariaExpanded={encryptionOpen}
+            right={<ChevronRight aria-hidden="true" size={18} style={{ transform: encryptionOpen ? "rotate(90deg)" : undefined }} />}
           />
           <SettingsRow variant="action">
             <NoteBox tone="warning" icon={AlertCircle}>
-              A forgotten passphrase cannot be recovered; only your backup file can restore data.
+              <div className="zs-settings-warning-content">
+                <span>Forgotten passphrases cannot be recovered.</span>
+                <SettingsInfoDetails label="More about forgotten passphrases">
+                  Only a backup file can restore data if you lose the vault passphrase.
+                </SettingsInfoDetails>
+              </div>
             </NoteBox>
           </SettingsRow>
-            {vaultActive ? (
-              <>
-                <SettingsRow
-                  title="Status"
-                  variant="info"
-                  right={<Badge tone="success"><LockKeyhole aria-hidden="true" size={14} />Encrypted</Badge>}
-                />
-                <SettingsRow
-                  title="Vault passphrase"
-                  subtitle="Separate from your app PIN."
-                  variant="info"
-                />
-                <SettingsRow variant="action">
+          {encryptionOpen && (vaultActive ? (
+            <>
+              <SettingsRow
+                title="Status"
+                variant="info"
+                right={<Badge tone="success"><LockKeyhole aria-hidden="true" size={14} />Encrypted</Badge>}
+              />
+              <SettingsRow variant="action">
+                <div className="zs-settings-sheet-stack">
                   <Button
                     variant="secondary"
                     size="sm"
@@ -799,27 +916,25 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
                   >
                     Change passphrase
                   </Button>
-                </SettingsRow>
-                {changeOpen && (
-                  <SettingsRow variant="action">
-                    <div className="zs-settings-sheet-stack">
-                    {[
-                      ["Current passphrase", oldPassphrase, setOldPassphrase],
-                      ["New passphrase", newPassphrase, setNewPassphrase],
-                      ["Confirm new passphrase", confirmPassphrase, setConfirmPassphrase],
-                    ].map(([label, value, setter]) => (
-                      <SettingsInput
-                        key={label}
-                        label={label}
-                        type={vaultVisible ? "text" : "password"}
-                        autoComplete="new-password"
-                        value={value}
-                        onChange={(event) => setter(event.target.value)}
-                      >
-                        <SettingsEyeButton visible={vaultVisible} onToggle={() => setVaultVisible((visible) => !visible)} />
-                      </SettingsInput>
-                    ))}
-                    {changeError && <p role="alert" className="zs-settings-error">{changeError}</p>}
+                  {changeOpen && (
+                    <>
+                      {[
+                        ["Current passphrase", oldPassphrase, setOldPassphrase],
+                        ["New passphrase", newPassphrase, setNewPassphrase],
+                        ["Confirm new passphrase", confirmPassphrase, setConfirmPassphrase],
+                      ].map(([label, value, setter]) => (
+                        <SettingsInput
+                          key={label}
+                          label={label}
+                          type={vaultVisible ? "text" : "password"}
+                          autoComplete="new-password"
+                          value={value}
+                          onChange={(event) => setter(event.target.value)}
+                        >
+                          <SettingsEyeButton visible={vaultVisible} onToggle={() => setVaultVisible((visible) => !visible)} />
+                        </SettingsInput>
+                      ))}
+                      {changeError && <p role="alert" className="zs-settings-error">{changeError}</p>}
                       <Button
                         variant="primary"
                         size="sm"
@@ -829,10 +944,8 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
                       >
                         {changeBusy ? "Changing passphrase…" : "Update passphrase"}
                       </Button>
-                    </div>
-                  </SettingsRow>
-                )}
-                <SettingsRow variant="action">
+                    </>
+                  )}
                   <Button
                     variant="danger"
                     size="sm"
@@ -841,60 +954,63 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
                   >
                     Turn off encryption
                   </Button>
-                </SettingsRow>
-              </>
-            ) : (
-              <>
-                <SettingsRow
-                  title="Vault passphrase"
-                  subtitle="Separate from your app PIN."
-                  variant="info"
+                </div>
+              </SettingsRow>
+            </>
+          ) : (
+            <>
+              <SettingsRow variant="action">
+                <SettingsInput
+                  label="Vault passphrase"
+                  type={vaultVisible ? "text" : "password"}
+                  autoComplete="new-password"
+                  required
+                  value={vaultPassphrase}
+                  onChange={(event) => setVaultPassphrase(event.target.value)}
+                >
+                  <SettingsEyeButton visible={vaultVisible} onToggle={() => setVaultVisible((visible) => !visible)} />
+                </SettingsInput>
+              </SettingsRow>
+              <SettingsRow variant="action">
+                <SettingsCheckbox
+                  required
+                  checked={vaultConfirmed}
+                  onChange={(event) => setVaultConfirmed(event.target.checked)}
+                  label="I understand that a forgotten vault passphrase cannot be recovered."
                 />
-                <SettingsRow variant="action">
-                  <SettingsInput
-                    label="Vault passphrase"
-                    type={vaultVisible ? "text" : "password"}
-                    autoComplete="new-password"
-                    required
-                    value={vaultPassphrase}
-                    onChange={(event) => setVaultPassphrase(event.target.value)}
-                  >
-                    <SettingsEyeButton visible={vaultVisible} onToggle={() => setVaultVisible((visible) => !visible)} />
-                  </SettingsInput>
-                </SettingsRow>
-                <SettingsRow variant="action">
-                  <SettingsCheckbox
-                    required
-                    checked={vaultConfirmed}
-                    onChange={(event) => setVaultConfirmed(event.target.checked)}
-                    label="I understand that a forgotten vault passphrase cannot be recovered."
-                  />
-                </SettingsRow>
-                {vaultError && <SettingsRow variant="action"><p role="alert" className="zs-settings-error">{vaultError}</p></SettingsRow>}
-                <SettingsRow variant="action">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="w-full [&>.zs-button__surface]:w-full"
-                    disabled={!vaultPassphrase || !vaultConfirmed || vaultBusy}
-                    onClick={enableDeviceEncryptionAction}
-                  >
-                    {vaultBusy ? "Downloading backup and encrypting…" : "Encrypt data on this device"}
-                  </Button>
-                </SettingsRow>
-              </>
-            )}
+              </SettingsRow>
+              {vaultError && <SettingsRow variant="action"><p role="alert" className="zs-settings-error">{vaultError}</p></SettingsRow>}
+              <SettingsRow variant="action">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="w-full [&>.zs-button__surface]:w-full"
+                  disabled={!vaultPassphrase || !vaultConfirmed || vaultBusy}
+                  onClick={enableDeviceEncryptionAction}
+                >
+                  {vaultBusy ? "Downloading backup and encrypting…" : "Enable encryption"}
+                </Button>
+              </SettingsRow>
+            </>
+          ))}
         </SettingsGroup>
 
         <SettingsGroup>
-          <SettingsRow title="Your data" variant="info" />
-          <SettingsRow variant="action">
-            <div className="zs-settings-sheet-actions">
-              <Button variant="secondary" size="sm" icon={Download} className="min-w-0 [&>.zs-button__surface]:w-full" onClick={backupJson}>Backup</Button>
-              <Button variant="secondary" size="sm" icon={Upload} className="min-w-0 [&>.zs-button__surface]:w-full" onClick={() => restoreInput.current?.click()}>Restore</Button>
-            </div>
-            <input ref={restoreInput} type="file" accept=".json,application/json" hidden aria-label="Restore backup file" onChange={restoreJson} />
-          </SettingsRow>
+          <SettingsRow
+            icon={Download}
+            title="Export my data"
+            variant="navigation"
+            onClick={backupJson}
+          />
+          <SettingsRow
+            icon={Database}
+            title="Backup & restore"
+            variant="navigation"
+            onClick={() => setDataOpen(true)}
+          />
+        </SettingsGroup>
+
+        <SettingsGroup className="zs-settings-danger-group">
           <SettingsRow
             icon={Trash2}
             title="Erase all data"
@@ -913,9 +1029,10 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
             </Button>
           </SettingsRow>
         </SettingsGroup>
-      </SettingsSection>
+      </div>}
       {profileOpen && (
         <Sheet
+          className="zs-profile-sheet"
           title="Edit profile"
           onClose={() => setProfileOpen(false)}
           footer={
@@ -935,15 +1052,16 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
           }
         >
           <div className="zs-settings-sheet-stack">
-            {profileField("name", "Full name")}
+            {profileField("name", "Name")}
             {profileField("email", "Email", "email", "name@example.com")}
             {profileField("phone", "Phone", "tel", "+94 77 123 4567")}
             {profileField("dob", "Date of birth", "date")}
-            <div>
-              <SettingsCaption>Gender (optional)</SettingsCaption>
+            <div className="zs-profile-picker-field">
+              <span className="zs-profile-picker-field__label">Gender (optional)</span>
               <OptionPicker
                 label="Gender"
                 ariaLabel="Gender"
+                className="zs-profile-field-picker"
                 value={profileDraft.gender || ""}
                 onChange={(gender) => setProfileDraft((current) => ({ ...current, gender }))}
                 options={[
@@ -955,21 +1073,23 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
                 ]}
               />
             </div>
-            <div>
-              <SettingsCaption>Language</SettingsCaption>
+            <div className="zs-profile-picker-field">
+              <span className="zs-profile-picker-field__label">Language</span>
               <OptionPicker
                 label="Language"
                 ariaLabel="Language"
+                className="zs-profile-field-picker"
                 value={profileDraft.language || "English"}
                 onChange={(language) => setProfileDraft((current) => ({ ...current, language }))}
                 options={["English", "Sinhala", "Tamil"].map((language) => ({ value: language, label: language }))}
               />
             </div>
-            <div>
-              <SettingsCaption>Timezone</SettingsCaption>
+            <div className="zs-profile-picker-field">
+              <span className="zs-profile-picker-field__label">Timezone</span>
               <OptionPicker
                 label="Timezone"
                 ariaLabel="Timezone"
+                className="zs-profile-field-picker"
                 value={profileDraft.timezone || "Local time"}
                 onChange={(timezone) => setProfileDraft((current) => ({ ...current, timezone }))}
                 options={["Local time", "UTC", "Asia/Colombo", "Asia/Kolkata", "Europe/London", "America/New_York"].map((timezone) => ({ value: timezone, label: timezone }))}

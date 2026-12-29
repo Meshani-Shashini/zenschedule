@@ -1357,7 +1357,7 @@ const areaFinanceFormOpen = tab === "areas" && !off.Finance;
 const ios = plat === "ios";
 const frame = !REAL;
 useLayoutEffect(() => {
-  document.documentElement.style.setProperty("--app-width", frame ? "390px" : "100vw");
+  document.documentElement.style.setProperty("--app-width", frame ? "min(100vw, 390px)" : "100vw");
 }, [frame]);
 const topBar = { background: C.bg, zIndex: 25, borderBottom: ios ? "0.5px solid var(--hair)" : "none", boxShadow: ios ? "none" : "0 2px 6px rgba(0,0,0,.55)" };
 const navBar = { zIndex: 25, height: "calc(var(--nh) + var(--sab))", borderTop: ios ? "0.5px solid var(--hair)" : "none", boxShadow: ios ? "none" : "0 -2px 8px rgba(0,0,0,.5)" };
@@ -1568,18 +1568,18 @@ return (
 {needRefresh && <div className="absolute top-2 left-1/2 -translate-x-1/2 z-[80] flex items-center rounded-full" style={{ background: C.blue, color: "#fff" }}><button onClick={update} className="rounded-full px-4 py-2 text-xs font-semibold">Update available, tap to reload</button><button onClick={dismiss} aria-label="Dismiss update banner" className="rounded-full px-3 py-2 text-sm font-semibold">{"\u00d7"}</button></div>}
 <div className="shrink-0" style={topBar}>
 {frame ? <StatusBar plat={plat} time={hh} /> : <div style={{ height: "var(--sb)" }} />}
-<header className="flex items-center justify-between gap-2 px-4" style={{ height: "var(--hh)" }}>
+<header className="zs-app-header flex items-center justify-between gap-2 px-4" style={{ height: "var(--hh)" }}>
 <div className="flex items-center gap-2 min-w-0">
-<IconButton icon={Menu} label="Open navigation menu" onClick={() => setNavO(true)} />
-<h1 className="min-w-0 truncate" style={{ fontSize: "var(--fs-xl)", fontWeight: 700 }}>ZenSchedule</h1>
+<IconButton icon={Menu} label="Open navigation menu" size={44} onClick={() => setNavO(true)} />
+<h1 className="zs-app-brand whitespace-nowrap" style={{ fontSize: "18px", fontWeight: 700, flex: "0 0 auto" }}>ZenSchedule</h1>
 </div>
 <div className="flex items-center gap-1 shrink-0">
-<IconButton icon={theme === "light" ? Sun : Moon} label={"Theme: " + theme + ". Tap to change (Dark, Light, OLED Black)"} onClick={() => setTheme(theme === "dark" ? "light" : theme === "light" ? "oled" : "dark")} />
+<IconButton icon={theme === "light" ? Sun : Moon} label={"Theme: " + theme + ". Tap to change (Dark, Light, OLED Black)"} size={44} onClick={() => setTheme(theme === "dark" ? "light" : theme === "light" ? "oled" : "dark")} />
 <span className="relative inline-flex">
-<IconButton icon={Cloud} label={plat === "ios" ? "iCloud Drive backup" : connected ? "Google Drive backup connected" : "Google Drive backup"} onClick={() => setDOpen(true)} />
+<IconButton icon={Cloud} label={plat === "ios" ? "iCloud Drive backup" : connected ? "Google Drive backup connected" : "Google Drive backup"} size={44} onClick={() => setDOpen(true)} />
 {plat === "android" && connected && <span aria-hidden="true" className="absolute top-1 right-1 w-2 h-2 rounded-full border-2" style={{ background: C.em, borderColor: C.bg }} />}
 </span>
-<IconButton icon={Camera} label="Scan document" onClick={() => setScan({ stage: "pick", mode: "auto" })} />
+<IconButton icon={Camera} label="Scan document" size={44} onClick={() => setScan({ stage: "pick", mode: "auto" })} />
 </div>
 </header>
 {(tab === "agenda" || tab === "health") && <div className="px-4">{dateBar}</div>}
@@ -1589,6 +1589,7 @@ return (
 <main
   className="flex-1 min-h-0 overflow-y-auto px-4 pt-3"
   style={{
+    ...(tab === "settings" ? { paddingInline: 12, paddingTop: 8 } : {}),
     paddingBottom: tab === "agenda"
       ? "calc(88px + 56px + env(safe-area-inset-bottom) + 24px)"
       : "calc(88px + env(safe-area-inset-bottom))",
@@ -1922,7 +1923,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
   actions={{
     addGoal, addHabit, allocateGoal: allocGoal, close: () => setHgO(false),
     removeGoal: (goal) => { setSurplus((value) => value + goal.saved); setGoals((items) => items.filter((item) => item.id !== goal.id)); },
-    setGAdd, setGForm, setHabits, setHName, setSurplus, toggleHabit,
+    setGAdd, setGForm, setGoals, setHabits, setHName, setSurplus, startSnack, toggleHabit,
   }}
 />}
 {micHelp && <MicrophoneHelpSheet onClose={() => setMicHelp(false)} onRetry={() => { setMicHelp(false); startVoice(); }} />}

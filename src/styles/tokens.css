@@ -75,6 +75,12 @@
   --color-track: #22272E;
   --color-card-border: rgba(255, 255, 255, .1);
   --color-card-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+  --task-cat-official: #A78BFA;
+  --task-cat-shopping: #A3E635;
+  --task-cat-meeting: #38BDF8;
+  --task-cat-fitness: #2DD4BF;
+  --task-cat-finance: #F472B6;
+  --task-cat-entertainment: #818CF8;
 }
 
 :root[data-theme="light"] {
@@ -102,6 +108,12 @@
   --color-track: #E2E8F0;
   --color-card-border: rgba(15, 23, 42, .06);
   --color-card-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 8px 24px rgba(15, 23, 42, .06);
+  --task-cat-official: #7C3AED;
+  --task-cat-shopping: #4D7C0F;
+  --task-cat-meeting: #0284C7;
+  --task-cat-fitness: #0F766E;
+  --task-cat-finance: #BE185D;
+  --task-cat-entertainment: #4338CA;
 }
 
 :root[data-theme="oled"] {
@@ -128,6 +140,12 @@
   --color-track: #1C1C20;
   --color-card-border: rgba(255, 255, 255, .1);
   --color-card-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+  --task-cat-official: #A78BFA;
+  --task-cat-shopping: #A3E635;
+  --task-cat-meeting: #38BDF8;
+  --task-cat-fitness: #2DD4BF;
+  --task-cat-finance: #F472B6;
+  --task-cat-entertainment: #818CF8;
 }
 
 :root {
@@ -149,4 +167,8 @@
   --track: var(--color-track);
   --card-border: var(--color-card-border);
   --card-shadow: var(--color-card-shadow);
+  --task-cat-personal: var(--blue);
+  --task-cat-health: var(--em);
+  --task-cat-home: var(--am);
+  --task-cat-maintenance: var(--red);
 }

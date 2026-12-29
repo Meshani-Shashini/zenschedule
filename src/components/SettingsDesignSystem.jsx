@@ -30,6 +30,7 @@ export const SettingsRow = ({
   subtitle,
   right,
   onClick,
+  ariaExpanded,
   danger = false,
   tone = "accent",
   variant = "info",
@@ -73,6 +74,7 @@ export const SettingsRow = ({
         subtitle={subtitle}
         right={resolvedRight}
         onClick={onClick}
+        ariaExpanded={ariaExpanded}
         danger={danger}
         className={`zs-settings-row${variant ? ` zs-settings-row--${variant}` : ""}${danger ? " zs-settings-row--danger" : ""}`}
       />

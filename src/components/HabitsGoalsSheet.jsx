@@ -7,14 +7,16 @@ import { Button } from "./Button";
 import { Card } from "./Card";
 import { IconButton } from "./IconButton";
 import { ListRow } from "./ListRow";
-import { OverflowMenu } from "./OverflowMenu";
 import { SegmentedControl } from "./SegmentedControl";
 import { Sheet } from "./Sheet";
-import { Check, Delete, Flame, Info, Plus } from "./icons";
+import { Check, Flame, Info, Plus, Trash2 } from "./icons";
 
 export const HabitsGoalsSheet = ({ data, actions }) => {
   const { baseCur, gAdd, gForm, habits, hName, goals, today, formatAmount, surplus } = data;
-  const { addGoal, addHabit, allocateGoal, close, removeGoal, setGAdd, setGForm, setHabits, setHName, toggleHabit } = actions;
+  const {
+    addGoal, addHabit, allocateGoal, close, removeGoal, setGAdd, setGForm,
+    setGoals, setHabits, setHName, setSurplus, startSnack, toggleHabit,
+  } = actions;
   const [section, setSection] = useState("habits");
   const [showHint, setShowHint] = useState(false);
 
@@ -74,18 +76,19 @@ export const HabitsGoalsSheet = ({ data, actions }) => {
                   </span>
                 }
                 right={
-                  <OverflowMenu
-                    label={`Options for ${habit.name}`}
-                    items={[
-                      {
-                        label: "Delete",
-                        icon: Delete,
-                        danger: true,
-                        onClick: () => setHabits((current) => current.filter(
-                          (item) => !items.some((grouped) => grouped.id === item.id)
-                        )),
-                      },
-                    ]}
+                  <IconButton
+                    icon={Trash2}
+                    label={`Delete ${habit.name}`}
+                    size={44}
+                    style={{ color: "var(--red)" }}
+                    onClick={() => {
+                      setHabits((current) => current.filter(
+                        (item) => !items.some((grouped) => grouped.id === item.id)
+                      ));
+                      startSnack(`Deleted ${habit.name}`, () => {
+                        setHabits((current) => [...current, ...items]);
+                      });
+                    }}
                   />
                 }
               />
@@ -131,16 +134,19 @@ export const HabitsGoalsSheet = ({ data, actions }) => {
                       <span className="shrink-0 tabular-nums" style={{ fontSize: "var(--fs-sm)" }}>
                         {formatAmount(saved)} / {formatAmount(target)}
                       </span>
-                      <OverflowMenu
-                        label={`Options for ${goal.name}`}
-                        items={[
-                          {
-                            label: "Delete",
-                            icon: Delete,
-                            danger: true,
-                            onClick: () => items.forEach(removeGoal),
-                          },
-                        ]}
+                      <IconButton
+                        icon={Trash2}
+                        label={`Delete ${goal.name}`}
+                        size={44}
+                        style={{ color: "var(--red)" }}
+                        onClick={() => {
+                          const savedAmount = items.reduce((total, item) => total + item.saved, 0);
+                          items.forEach(removeGoal);
+                          startSnack(`Deleted ${goal.name}`, () => {
+                            setGoals((current) => [...current, ...items]);
+                            setSurplus((current) => current - savedAmount);
+                          });
+                        }}
                       />
                     </div>
                     <div className="flex items-center gap-2">

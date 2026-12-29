@@ -1,6 +1,6 @@
 import "./controls.css";
 
-export const ListRow = ({ icon, leading, title, subtitle, right, onClick, ariaPressed, danger = false, className = "", style }) => {
+export const ListRow = ({ icon, leading, title, subtitle, right, onClick, ariaPressed, ariaExpanded, danger = false, className = "", style }) => {
   const Icon = icon;
   const Component = onClick ? "button" : "div";
 
@@ -8,6 +8,7 @@ export const ListRow = ({ icon, leading, title, subtitle, right, onClick, ariaPr
     <Component
       {...(onClick ? { type: "button", onClick } : {})}
       {...(ariaPressed !== undefined ? { "aria-pressed": ariaPressed } : {})}
+      {...(ariaExpanded !== undefined ? { "aria-expanded": ariaExpanded } : {})}
       className={`zs-list-row${onClick ? " zs-list-row--interactive" : ""}${danger ? " zs-list-row--danger" : ""}${className ? ` ${className}` : ""}`}
       style={style}
     >

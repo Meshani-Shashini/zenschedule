@@ -66,7 +66,17 @@ export const PickerSheet = ({ open, title, onClose, children, footer }) => {
   );
 };
 
-const PickerTrigger = ({ label, value, onClick, disabled = false, ariaLabel, className = "", icon: Icon }) => (
+const PickerTrigger = ({
+  label,
+  value,
+  onClick,
+  disabled = false,
+  ariaLabel,
+  className = "",
+  icon: Icon,
+  triggerContent,
+  triggerStyle,
+}) => (
   <button
     type="button"
     aria-label={ariaLabel || label}
@@ -78,11 +88,14 @@ const PickerTrigger = ({ label, value, onClick, disabled = false, ariaLabel, cla
       background: "var(--card)",
       color: "var(--t1)",
       boxShadow: "0 4px 16px rgba(0,0,0,.12)",
+      ...triggerStyle,
     }}
   >
-    {Icon && <Icon aria-hidden="true" size={18} strokeWidth={1.75} style={{ color: "var(--blue)" }} />}
-    <span className="truncate">{value}</span>
-    <ChevronDown aria-hidden="true" size={17} strokeWidth={2} style={{ color: "var(--blue)" }} />
+    {triggerContent || <>
+      {Icon && <Icon aria-hidden="true" size={18} strokeWidth={1.75} style={{ color: "var(--blue)" }} />}
+      <span className="truncate">{value}</span>
+      <ChevronDown aria-hidden="true" size={17} strokeWidth={2} style={{ color: "var(--blue)" }} />
+    </>}
   </button>
 );
 
@@ -157,6 +170,8 @@ export const TimePicker = ({
   onChange,
   disabled = false,
   className = "",
+  triggerContent,
+  triggerStyle,
 }) => {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
@@ -205,6 +220,8 @@ export const TimePicker = ({
         ariaLabel={`Choose ${label.toLowerCase()}`}
         className={className}
         icon={Clock3}
+        triggerContent={triggerContent}
+        triggerStyle={triggerStyle}
       />
       <PickerSheet
         open={open}

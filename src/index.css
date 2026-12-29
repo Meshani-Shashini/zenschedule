@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { --app-width: 390px; }
+:root { --app-width: min(100vw, 390px); }
 
 body { margin: 0; background: var(--deep); font-family: "Inter Variable", Inter, "Noto Sans Sinhala", system-ui, sans-serif; font-size: 1rem; }
 html { font-size: calc(100% * var(--fs-scale)); }

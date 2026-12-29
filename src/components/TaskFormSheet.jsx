@@ -1,20 +1,31 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "./Button";
 import { Card } from "./Card";
-import { CategoryChips } from "./CategoryChips";
 import { Chip } from "./Chip";
 import { Err } from "./Err";
 import { IconButton } from "./IconButton";
 import { ListRow } from "./ListRow";
-import { Accordion } from "./Accordion";
 import { SegmentedControl } from "./SegmentedControl";
 import { Sheet } from "./Sheet";
 import { Toggle } from "./Toggle";
 import { OptionPicker, TimePicker } from "./PickerSheet";
 import { fmt, p2 } from "../lib/time";
 import { inWH } from "../lib/workingHours";
-import { History, Info, Zap } from "lucide-react";
+import { ChevronDown, Clock3, History, Info, Zap } from "lucide-react";
 import { Bell, CalendarDays, Delete, Mic } from "./icons";
+
+const CATEGORY_ACCENTS = {
+  PT: "var(--task-cat-personal)",
+  PS: "var(--task-cat-shopping)",
+  OT: "var(--task-cat-official)",
+  OM: "var(--task-cat-meeting)",
+  HC: "var(--task-cat-health)",
+  FN: "var(--task-cat-fitness)",
+  HM: "var(--task-cat-home)",
+  FI: "var(--task-cat-finance)",
+  MT: "var(--task-cat-maintenance)",
+  EN: "var(--task-cat-entertainment)",
+};
 
 export const TaskFormSheet = ({ data, actions }) => {
   const [mTitleFocused, setMTitleFocused] = useState(false);
@@ -38,7 +49,8 @@ export const TaskFormSheet = ({ data, actions }) => {
 
   return manual ? (
     <Sheet
-      title="New task"
+      title="Add entry"
+      dragHandle
       onClose={() => { discardDraftReceipt(); setManual(false); }}
       footer={
         <Button
@@ -77,9 +89,8 @@ export const TaskFormSheet = ({ data, actions }) => {
         {Object.values(cliErrs).map((e) => <Err key={e} m={e} />)}
       </>}
       {mMode === "form" && <>
-        <CategoryChips categories={TASK_CATEGORIES} value={mCode} onChange={setMCode} />
         <div className="flex items-center justify-between">
-          <span className="text-sm font-semibold">Task title</span>
+          <label htmlFor="task-form-title" className="text-sm font-semibold">Task title</label>
           <IconButton
             icon={Info}
             label="Toggle shortcut help"
@@ -87,16 +98,6 @@ export const TaskFormSheet = ({ data, actions }) => {
             onClick={() => setShortcutsHelpOpen((open) => !open)}
             size={44}
           />
-        </div>
-        {shortcutsHelpOpen && (
-          <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
-            Shortcuts: m1, m2, gym, run, meds, vit, bill, groc, clean, water, lunch, call {"\u2014"} type one, then press space.
-          </p>
-        )}
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {QUICK.map(([label, code]) => (
-            <Chip key={label} on={mTitle === label} onClick={() => { setMTitle(label); setMCode(code); }}>{label}</Chip>
-          ))}
         </div>
         <div
           className="space-y-2"
@@ -106,6 +107,7 @@ export const TaskFormSheet = ({ data, actions }) => {
         >
           <div className="relative">
             <input
+              id="task-form-title"
               maxLength={LIM.title}
               value={mTitle}
               onFocus={() => setMTitleFocused(true)}
@@ -116,8 +118,8 @@ export const TaskFormSheet = ({ data, actions }) => {
               }}
               placeholder="Task title or shortcut (e.g. gym)"
               aria-label="Task title"
-              className="w-full rounded-2xl border border-white/5 px-3 pr-14 pb-5 pt-2.5 text-sm outline-none transition-all duration-150"
-              style={{ height: 72, background: C.card, color: C.t1 }}
+              className="w-full rounded-2xl border px-3 pr-14 pb-5 pt-2.5 text-sm outline-none transition-all duration-150"
+              style={{ height: 72, background: C.card, borderColor: "var(--line)", color: C.t1 }}
             />
             <IconButton
               icon={Mic}
@@ -162,6 +164,52 @@ export const TaskFormSheet = ({ data, actions }) => {
           })()}
         </div>
         <Err m={mErrs.title} />
+        {shortcutsHelpOpen && (
+          <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
+            Shortcuts: m1, m2, gym, run, meds, vit, bill, groc, clean, water, lunch, call {"\u2014"} type one, then press space.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2 pb-1">
+          {QUICK.map(([label, code]) => (
+            <Chip key={label} on={mTitle === label} onClick={() => { setMTitle(label); setMCode(code); }}>{label}</Chip>
+          ))}
+        </div>
+        <FormSection title="TYPE">
+          <div className="grid grid-cols-3 gap-2">
+            {TASK_CATEGORIES.map(({ code, label, icon: CategoryIcon }) => {
+              const selected = mCode === code;
+              const accent = CATEGORY_ACCENTS[code] || "var(--blue)";
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setMCode(code)}
+                  className="relative flex min-h-[76px] min-w-0 flex-col items-center justify-center gap-1 rounded-2xl border px-1.5 py-2 text-center transition-colors"
+                  style={{
+                    background: selected ? `color-mix(in srgb, ${accent} 12%, var(--card))` : "var(--card)",
+                    borderColor: selected ? `color-mix(in srgb, ${accent} 42%, var(--line))` : "var(--line)",
+                    color: selected ? accent : "var(--t1)",
+                  }}
+                >
+                  <CategoryIcon aria-hidden="true" size={19} strokeWidth={1.8} />
+                  <span className="w-full break-words text-xs font-semibold leading-tight">{label}</span>
+                  <span
+                    aria-hidden="true"
+                    className="absolute right-2 top-2 flex h-4 w-4 items-center justify-center rounded-full border"
+                    style={{
+                      borderColor: selected ? accent : "var(--t3)",
+                      background: selected ? accent : "transparent",
+                    }}
+                  >
+                    {selected && <span className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--bg)" }} />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </FormSection>
+        <FormSection title="SCHEDULE">
         <SegmentedControl
           sliding
           options={[
@@ -196,106 +244,121 @@ export const TaskFormSheet = ({ data, actions }) => {
             }}
           />
         )}
-        <Accordion title="Notes & reminder">
-          <div className="space-y-2">
-            <div className="relative">
-              <input
-                maxLength={LIM.notes}
-                value={mNotes}
-                onChange={(event) => setMNotes(event.target.value)}
-                placeholder="Notes (optional)"
-                aria-label="Notes"
-                className="w-full rounded-2xl border border-white/5 px-3 pb-5 pt-2.5 text-sm outline-none transition-all duration-150"
-                style={{ height: 68, background: C.card, color: C.t1 }}
-              />
-              <span className="absolute bottom-1 right-3" style={{ color: "var(--t3)", fontSize: "var(--fs-xs)" }}>
-                {mNotes.length}/{LIM.notes}
-              </span>
-            </div>
-            <div className="rounded-2xl border border-white/5 p-3" style={{ background: C.card }}>
-              <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: C.t1 }}>
-                <Bell aria-hidden="true" size={18} />
-                <span>Remind me</span>
-              </div>
-              <OptionPicker
-                label="Reminder timing"
-                ariaLabel="Reminder timing"
-                value={mRem}
-                onChange={setMRem}
-                className="mt-3 w-full justify-between"
-                options={[
-                  { value: "default", label: `Default · ${remLabel(remDef[grpOf(CODES[mCode])])} before` },
-                  { value: "15", label: "15m before" },
-                  { value: "60", label: "1 hour before" },
-                  { value: "2880", label: "2 days before" },
-                  { value: "custom", label: "Custom..." },
-                ]}
-              />
-            </div>
-            {mRem === "custom" && (
-              <input
-                type="number"
-                min="1"
-                inputMode="numeric"
-                value={mRemC}
-                onChange={(event) => setMRemC(event.target.value)}
-                placeholder="Minutes before (e.g. 90)"
-                className="w-full rounded-xl px-3 py-2.5 text-sm outline-none"
-                style={{ background: C.card, color: C.t1 }}
-              />
-            )}
-          </div>
-        </Accordion>
-        <Err m={mErrs.notes} />
-        <div className={"grid items-start gap-2 " + (mSched ? "grid-cols-2" : "grid-cols-1")}>
-          <div className="min-w-0">
-            <span className="mb-1 block text-xs font-semibold" style={{ color: "var(--t2)" }}>Date</span>
-            <span className="relative flex h-12 min-w-0 items-center">
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 flex items-center rounded-2xl border border-white/5 px-3 text-sm tabular-nums"
-                style={{
-                  background: "var(--card)",
-                  color: "var(--t1)",
-                  boxShadow: dfErr ? "inset 0 0 0 1.5px " + C.red : "none",
-                }}
-              >
-                <CalendarDays size={18} className="mr-2 shrink-0" style={{ color: "var(--blue)" }} />
-                {mDateS || "DD/MM/YYYY"}
-              </span>
-              <input
-                type="date"
-                value={mDate}
-                aria-label="Date"
-                onClick={(event) => {
-                  try { event.currentTarget.showPicker?.(); } catch (_) {}
-                }}
-                onFocus={(event) => {
-                  try { event.currentTarget.showPicker?.(); } catch (_) {}
-                }}
-                onChange={(event) => setMDate(event.target.value)}
-                className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
-              />
+        <div className="space-y-2">
+          <div
+            className="relative flex min-h-[68px] min-w-0 items-center gap-3 rounded-2xl border px-3"
+            style={{
+              background: "var(--card)",
+              borderColor: "var(--line)",
+              boxShadow: dfErr ? `inset 0 0 0 1.5px ${C.red}` : "none",
+            }}
+          >
+            <CalendarDays aria-hidden="true" size={20} className="shrink-0" style={{ color: "var(--blue)" }} />
+            <span className="flex min-w-0 flex-col text-left">
+              <span className="text-xs font-semibold" style={{ color: "var(--t2)" }}>Date</span>
+              <span className="truncate text-sm tabular-nums" style={{ color: "var(--t1)" }}>{mDateS || "DD/MM/YYYY"}</span>
             </span>
+            <input
+              type="date"
+              value={mDate}
+              aria-label="Date"
+              onClick={(event) => {
+                try { event.currentTarget.showPicker?.(); } catch (_) {}
+              }}
+              onFocus={(event) => {
+                try { event.currentTarget.showPicker?.(); } catch (_) {}
+              }}
+              onChange={(event) => setMDate(event.target.value)}
+              className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+              style={{ minHeight: 44 }}
+            />
           </div>
           {mSched && (
-            <div className="min-w-0">
-              <span className="mb-1 block text-xs font-semibold" style={{ color: "var(--t2)" }}>Time</span>
-              <TimePicker
-                label="Time"
-                value={+mHH * 60 + +mMM}
-                onChange={(minutes) => {
-                  setMHH(p2(Math.floor(minutes / 60)));
-                  setMMM(p2(minutes % 60));
-                }}
-                className="h-12 w-full justify-between"
-              />
-            </div>
+            <TimePicker
+              label="Time"
+              value={+mHH * 60 + +mMM}
+              onChange={(minutes) => {
+                setMHH(p2(Math.floor(minutes / 60)));
+                setMMM(p2(minutes % 60));
+              }}
+              className="w-full"
+              triggerStyle={{
+                width: "100%",
+                minHeight: 68,
+                justifyContent: "space-between",
+                borderRadius: 16,
+                borderColor: "var(--line)",
+                padding: "8px 12px",
+                background: "var(--card)",
+                boxShadow: "none",
+              }}
+              triggerContent={
+                <span className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                  <Clock3 aria-hidden="true" size={20} className="shrink-0" style={{ color: "var(--blue)" }} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="text-xs font-semibold" style={{ color: "var(--t2)" }}>Time</span>
+                    <span className="text-sm tabular-nums" style={{ color: "var(--t1)" }}>{mHH}:{mMM}</span>
+                  </span>
+                  <ChevronDown aria-hidden="true" size={17} style={{ color: "var(--t2)" }} />
+                </span>
+              }
+            />
           )}
         </div>
         <Err m={mErrs.date} /><Err m={mErrs.time} /><Err m={dfErr} />
         {mPastWarning && <p className="text-xs rounded-lg px-3 py-2" style={{ background: "#F59E0B22", color: C.am }}>{"\u26a0"} This reminder is in the past. It will still be saved.</p>}
         {mSched && badge && <p className="text-xs text-right font-semibold" style={{ color: C.em }}>{"\u2713"} Auto-saved</p>}
+        </FormSection>
+        <FormSection title="DETAILS">
+        <div className="space-y-2">
+          <div className="relative">
+            <input
+              maxLength={LIM.notes}
+              value={mNotes}
+              onChange={(event) => setMNotes(event.target.value)}
+              placeholder="Notes (optional)"
+              aria-label="Notes"
+              className="w-full rounded-2xl border px-3 pb-5 pt-2.5 text-sm outline-none transition-all duration-150"
+              style={{ height: 68, background: C.card, borderColor: "var(--line)", color: C.t1 }}
+            />
+            <span className="absolute bottom-1 right-3" style={{ color: "var(--t3)", fontSize: "var(--fs-xs)" }}>
+              {mNotes.length}/{LIM.notes}
+            </span>
+          </div>
+          <div className="rounded-2xl border p-3" style={{ background: C.card, borderColor: "var(--line)" }}>
+            <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: C.t1 }}>
+              <Bell aria-hidden="true" size={18} />
+              <span>Remind me</span>
+            </div>
+            <OptionPicker
+              label="Reminder timing"
+              ariaLabel="Reminder timing"
+              value={mRem}
+              onChange={setMRem}
+              className="mt-3 w-full justify-between"
+              options={[
+                { value: "default", label: `Default · ${remLabel(remDef[grpOf(CODES[mCode])])} before` },
+                { value: "15", label: "15m before" },
+                { value: "60", label: "1 hour before" },
+                { value: "2880", label: "2 days before" },
+                { value: "custom", label: "Custom..." },
+              ]}
+            />
+          </div>
+          {mRem === "custom" && (
+            <input
+              type="number"
+              min="1"
+              inputMode="numeric"
+              value={mRemC}
+              onChange={(event) => setMRemC(event.target.value)}
+              placeholder="Minutes before (e.g. 90)"
+              className="w-full rounded-xl px-3 py-2.5 text-sm outline-none"
+              style={{ background: C.card, color: C.t1 }}
+            />
+          )}
+        </div>
+        <Err m={mErrs.notes} />
         <SegmentedControl
           height={44}
           options={["Low", "Medium", "High"].map((priority) => ({
@@ -316,7 +379,39 @@ export const TaskFormSheet = ({ data, actions }) => {
           <Err m={mErrs.qty} />
           <div className="grid grid-cols-3 gap-2">{["1", "2", "3", "4", "5", "6", "7", "8", "9", "C", "0", "\u232b"].map((k) => <button key={k} onClick={() => press(k)} className="rounded-xl py-3 text-base font-semibold flex items-center justify-center" style={{ background: C.card, color: k === "C" ? C.red : C.t1 }}>{k === "\u232b" ? <Delete size={18} /> : k}</button>)}</div>
         </>}
+        </FormSection>
       </>}
     </Sheet>
   ) : null;
+};
+
+const FormSection = ({ title, children, defaultOpen = true }) => {
+  const [open, setOpen] = useState(defaultOpen);
+  const id = useId();
+
+  return (
+    <section className="min-w-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((current) => !current)}
+        className="flex min-h-11 w-full items-center gap-2 border-b text-left"
+        style={{ borderColor: "var(--line)", color: "var(--t2)" }}
+      >
+        <span className="shrink-0 text-[11px] font-bold tracking-[0.12em]">{title}</span>
+        <span className="h-px flex-1" style={{ background: "var(--line)" }} />
+        <ChevronDown
+          aria-hidden="true"
+          size={17}
+          style={{
+            color: "var(--t3)",
+            transform: open ? "rotate(180deg)" : "none",
+            transition: "transform 150ms ease",
+          }}
+        />
+      </button>
+      {open && <div id={id} className="space-y-3 pt-3">{children}</div>}
+    </section>
+  );
 };

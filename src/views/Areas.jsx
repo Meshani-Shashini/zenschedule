@@ -13,19 +13,9 @@ import { SegmentedControl } from "../components/SegmentedControl";
 import { Delete } from "../components/icons";
 import { ArrowDownLeft, ArrowUpRight, CalendarDays, Check, Clock, CreditCard, ShoppingCart, X } from "lucide-react";
 import { taskStatus } from "../lib/taskStatus";
+import { CATEGORY_ACCENTS } from "../lib/categoryColors";
 import { createLinkedExpense, deleteShoppingItem, formatQty, isValidShoppingQty, removeLinkedExpense, SHOPPING_UNITS, sortShoppingItems } from "../lib/shopping";
 import { createDeviceScopedId } from "../lib/deviceIds";
-
-const AREA_CATEGORY_ACCENTS = {
-  Personal: "var(--blue)",
-  Official: "#8B5CF6",
-  Health: "var(--em)",
-  Fitness: "#14B8A6",
-  Home: "var(--am)",
-  Finance: "#EC4899",
-  Maintenance: "var(--red)",
-  Entertainment: "#8B5CF6",
-};
 
 export const AreaControls = ({ data, actions }) => {
   const { C, areaTiles, compact, q, selArea, sortBy } = data;
@@ -122,6 +112,8 @@ export const Areas = ({ data, actions }) => {
   const toBuy = shoppingItems.filter((item) => !item.bought);
   const bought = shoppingItems.filter((item) => item.bought);
   const pendingShoppingPrice = shoppingRows.find((item) => item.id === pendingPriceId);
+  const budgetRemaining = Math.max(0, budget - totExp);
+  const creditRemaining = Math.max(0, CREDIT_LIMIT - credUsed);
 
   const submitShopping = () => {
     if (!txf.name.trim()) {
@@ -277,7 +269,7 @@ export const Areas = ({ data, actions }) => {
         key={task.id}
         className={`zs-area-task-card flex flex-col${isDone ? " zs-area-task-card--done" : ""}`}
         style={{
-          "--zs-area-accent": AREA_CATEGORY_ACCENTS[task.cat] || "var(--blue)",
+          "--zs-area-accent": CATEGORY_ACCENTS[task.cat] || "var(--blue)",
           padding: isDone ? "8px 12px" : 12,
           border: "1px solid var(--hair)",
           borderRadius: "var(--radius-lg)",
@@ -373,41 +365,46 @@ export const Areas = ({ data, actions }) => {
       </div>
       {!off.Finance && (
         <Card
-          className="space-y-3"
-          style={{ padding: "var(--space-3)", borderRadius: "var(--radius-lg)" }}
+          className="space-y-4"
+          style={{ padding: "var(--space-4)", borderRadius: "var(--radius-lg)" }}
         >
-          <section className="space-y-2">
-            <p style={{ fontSize: "var(--fs-md)", fontWeight: 600 }}>
+          <section className="space-y-1">
+            <p style={{ fontSize: "var(--fs-sm)", color: "var(--t2)", fontWeight: 600 }}>
               Finance {"\u00b7"} {baseCur} {"\u00b7"} this month
             </p>
             <p
               className="tabular-nums"
-              style={{ color: net >= 0 ? "var(--em)" : "var(--red)", fontSize: "var(--fs-xl)", fontWeight: 700 }}
+              style={{ color: net >= 0 ? "var(--em)" : "var(--red)", fontSize: "clamp(24px, 7vw, 30px)", lineHeight: 1.15, fontWeight: 700 }}
             >
               {net < 0 ? "\u2212" : ""}{baseCur} {fm(Math.abs(net))}
             </p>
-            <div className="flex flex-wrap gap-2">
-              <Badge tone="success">
-                <span className="inline-flex items-center gap-1">
-                  <ArrowDownLeft size={14} strokeWidth={1.75} aria-hidden="true" />
-                  Income {fm(totInc)}
-                </span>
-              </Badge>
-              <Badge tone="danger">
-                <span className="inline-flex items-center gap-1">
-                  <ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" />
-                  Expenses {fm(totExp)}
-                </span>
-              </Badge>
-            </div>
           </section>
 
-          <div aria-hidden="true" className="h-px" style={{ background: "var(--line)" }} />
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { label: "Income", amount: totInc, icon: ArrowDownLeft, color: "var(--em)" },
+              { label: "Expenses", amount: totExp, icon: ArrowUpRight, color: "var(--red)" },
+            ].map(({ label, amount, icon: Icon, color }) => (
+              <div
+                key={label}
+                className="min-w-0 space-y-1 rounded-xl p-3"
+                style={{ background: "var(--bg)", border: "1px solid var(--line)" }}
+              >
+                <span className="inline-flex items-center gap-1.5" style={{ fontSize: "var(--fs-sm)", color: "var(--t2)" }}>
+                  <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                  {label}
+                </span>
+                <p className="tabular-nums break-words" style={{ color, fontSize: "var(--fs-md)", fontWeight: 700 }}>
+                  {baseCur} {fm(amount)}
+                </p>
+              </div>
+            ))}
+          </div>
 
-          <section className="space-y-3">
-            <div className="space-y-1.5">
+          <section className="space-y-4">
+            <div className="space-y-2">
               <div className="flex min-w-0 items-center justify-between gap-2">
-                <span style={{ fontSize: "var(--fs-sm)", color: "var(--t2)" }}>Monthly budget</span>
+                <span style={{ fontSize: "var(--fs-sm)", color: "var(--t2)", fontWeight: 600 }}>Monthly budget</span>
                 {budEdit ? (
                   <input
                     type="number"
@@ -421,9 +418,6 @@ export const Areas = ({ data, actions }) => {
                   />
                 ) : (
                   <div className="flex min-w-0 items-center gap-1">
-                    <span className="tabular-nums whitespace-nowrap" style={{ fontSize: "var(--fs-sm)" }}>
-                      {fm(totExp)} / {fm(budget)}
-                    </span>
                     <IconButton
                       icon={Pencil}
                       label="Edit monthly budget"
@@ -434,15 +428,28 @@ export const Areas = ({ data, actions }) => {
                   </div>
                 )}
               </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="tabular-nums" style={{ fontSize: "var(--fs-xs)", color: "var(--t2)" }}>
+                  {fm(totExp)} spent of {fm(budget)}
+                </span>
+                <span className="tabular-nums whitespace-nowrap" style={{ fontSize: "var(--fs-xs)", color: totExp > budget ? "var(--red)" : "var(--em)", fontWeight: 600 }}>
+                  {totExp > budget ? `Over ${baseCur} ${fm(totExp - budget)}` : `${baseCur} ${fm(budgetRemaining)} left`}
+                </span>
+              </div>
               <Bar height={6} pct={bPct} color={bPct >= 100 ? "var(--red)" : bPct >= 80 ? "var(--am)" : "var(--blue)"} />
-              {totExp > budget && <p className="text-xs" style={{ color: "var(--red)" }}>Over budget by {baseCur} {fm(totExp - budget)}</p>}
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span style={{ fontSize: "var(--fs-sm)", color: "var(--t2)" }}>Credit used</span>
+                <span style={{ fontSize: "var(--fs-sm)", color: "var(--t2)", fontWeight: 600 }}>Credit</span>
                 <span className="tabular-nums whitespace-nowrap" style={{ fontSize: "var(--fs-sm)" }}>
                   {fm(credUsed)} / {fm(CREDIT_LIMIT)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span style={{ fontSize: "var(--fs-xs)", color: "var(--t2)" }}>Used</span>
+                <span className="tabular-nums whitespace-nowrap" style={{ fontSize: "var(--fs-xs)", color: "var(--em)", fontWeight: 600 }}>
+                  {baseCur} {fm(creditRemaining)} available
                 </span>
               </div>
               <Bar height={6} pct={cPct} color={cPct >= 100 ? "var(--red)" : cPct >= 80 ? "var(--am)" : "var(--blue)"} />

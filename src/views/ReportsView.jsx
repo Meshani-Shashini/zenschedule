@@ -1,24 +1,44 @@
+import { Activity, ClipboardList, Download, History, Share2 } from "lucide-react";
 import { Bar } from "../components/Bar";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
-import { Chip } from "../components/Chip";
-import { Activity, Download, History, Share2 } from "lucide-react";
+import { OptionPicker } from "../components/PickerSheet";
+import { SegmentedControl } from "../components/SegmentedControl";
+import { CATEGORY_ACCENTS } from "../lib/categoryColors";
+import "./reports.css";
+
+const STATUS_TONES = {
+  Done: "success",
+  Skipped: "neutral",
+  Overdue: "danger",
+  Pending: "accent",
+};
+
+const formatReportDate = (date) => {
+  if (!date) return "Undated";
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" })
+    .format(new Date(`${date}T00:00:00`));
+};
 
 export const ReportsView = ({ data, actions, lockedContent }) => {
   const {
     C,
     adh,
     baseCur,
+    done,
     fmt,
     fm,
-    isoToFmt,
     monthCounts,
     monthKey,
     net,
+    nowMin,
     repCats,
     repF,
     repRows,
+    skipped,
+    taskStatus,
+    todayNow,
     totExp,
     totInc,
   } = data;
@@ -37,68 +57,129 @@ export const ReportsView = ({ data, actions, lockedContent }) => {
   const reportYear = reportYears.length > 1
     ? `${reportYears[0]}-${reportYears[reportYears.length - 1]}`
     : reportYears[0] || monthKey.slice(0, 4);
+  const reportGroups = [];
+  repRows.forEach((task) => {
+    const key = task.date || "";
+    const lastGroup = reportGroups[reportGroups.length - 1];
+    if (!lastGroup || lastGroup.key !== key) reportGroups.push({ key, tasks: [task] });
+    else lastGroup.tasks.push(task);
+  });
+  const taskStatusTiles = [
+    { label: "Done", count: monthCounts.done, color: "var(--em)" },
+    { label: "Skipped", count: monthCounts.skipped, color: "var(--t2)" },
+    { label: "Overdue", count: monthCounts.overdue, color: "var(--red)" },
+    { label: "Pending", count: monthCounts.pending, color: "var(--blue)" },
+  ];
 
   return (
-    <div className="space-y-4">
-      <h2 className="text-lg font-bold">Reports</h2>
-      <div className="flex gap-2 items-center flex-wrap">
-        <Chip on={repF.p === "month"} onClick={() => setRepF({ ...repF, p: "month" })}>This month</Chip>
-        <Chip on={repF.p === "all"} onClick={() => setRepF({ ...repF, p: "all" })}>All time</Chip>
-        <select aria-label="Category filter" value={repF.c} onChange={(event) => setRepF({ ...repF, c: event.target.value })} className="rounded-xl px-2 py-1.5 text-sm outline-none ml-auto" style={{ background: C.card, color: C.t1 }}>
-          {repCats.map((category) => <option key={category}>{category}</option>)}
-        </select>
+    <div className="zs-reports">
+      <h2 className="zs-reports__title">Reports</h2>
+      <div className="zs-reports__filters">
+        <SegmentedControl
+          height={36}
+          value={repF.p}
+          onChange={(period) => setRepF({ ...repF, p: period })}
+          options={[
+            { value: "month", label: "This month" },
+            { value: "all", label: "All time" },
+          ]}
+        />
+        <OptionPicker
+          label="Category"
+          ariaLabel="Category filter"
+          value={repF.c}
+          onChange={(category) => setRepF({ ...repF, c: category })}
+          options={repCats.map((category) => ({ value: category, label: category }))}
+          className="zs-reports__category-picker"
+        />
       </div>
-      <Card className="space-y-1 text-sm">
-        <p className="text-xs" style={{ color: C.t2 }}>Financial summary {"\u00b7"} {monthKey} {"\u00b7"} {baseCur}</p>
-        <p className="flex justify-between"><span>Income</span><b style={{ color: C.em }}>{fm(totInc)}</b></p>
-        <p className="flex justify-between"><span>Expenses</span><b style={{ color: C.red }}>{fm(totExp)}</b></p>
-        <p className="flex justify-between"><span>Net balance</span><b style={{ color: net >= 0 ? C.em : C.red }}>{net < 0 ? "\u2212" : ""}{fm(Math.abs(net))}</b></p>
+
+      <Card className="zs-reports__financial">
+        <p className="zs-reports__eyebrow">Financial summary · {monthKey} · {baseCur}</p>
+        <div>
+          <p className="zs-reports__net-label">Net balance</p>
+          <p className="zs-reports__net-value" style={{ color: net >= 0 ? C.em : C.red }}>
+            {net < 0 ? "−" : ""}{fm(Math.abs(net))}
+          </p>
+        </div>
+        <div className="zs-reports__finance-tiles">
+          <div className="zs-reports__finance-tile zs-reports__finance-tile--income">
+            <span>Income</span>
+            <strong>{fm(totInc)}</strong>
+          </div>
+          <div className="zs-reports__finance-tile zs-reports__finance-tile--expenses">
+            <span>Expenses</span>
+            <strong>{fm(totExp)}</strong>
+          </div>
+        </div>
       </Card>
-      <p className="text-sm font-semibold">Task log ({repRows.length}) {"\u00b7"} {reportYear}</p>
-      <Card className="grid grid-cols-3 gap-2 text-center" style={{ padding: "var(--space-2)" }}>
-        <div><p style={{ color: C.em, fontSize: "var(--fs-lg)", fontWeight: 700 }}>{monthCounts.done}</p><p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>Done</p></div>
-        <div><p style={{ color: C.t2, fontSize: "var(--fs-lg)", fontWeight: 700 }}>{monthCounts.skipped}</p><p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>Skipped</p></div>
-        <div><p style={{ color: C.red, fontSize: "var(--fs-lg)", fontWeight: 700 }}>{monthCounts.overdue}</p><p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>Overdue</p></div>
-      </Card>
-      <div className="space-y-2">
-        {repRows.map((task) => (
-          <Card key={task.id} className="space-y-1.5">
-            <div className="flex min-w-0 items-start gap-2">
-              <span className="shrink-0 font-mono tabular-nums" style={{ color: "var(--blue)", fontSize: "var(--fs-xs)" }}>{task.t != null ? fmt(task.t) : "\u2014"}</span>
-              <p
-                className="min-w-0 flex-1"
-                style={{
-                  display: "-webkit-box",
-                  overflow: "hidden",
-                  WebkitBoxOrient: "vertical",
-                  WebkitLineClamp: 2,
-                  fontSize: "var(--fs-md)",
-                  fontWeight: 600,
-                }}
-              >
-                {task.title}
-              </p>
+
+      <section className="zs-reports__status-section" aria-label={`Task status for ${monthKey}`}>
+        <h3 className="zs-reports__section-title">Task status · {monthKey}</h3>
+        <div className="zs-reports__status-tiles">
+          {taskStatusTiles.map(({ label, count, color }) => (
+            <div className="zs-reports__status-tile" key={label}>
+              <strong style={{ color }}>{count}</strong>
+              <span>{label}</span>
             </div>
-            <div className="flex items-center gap-2">
-              <Badge tone="neutral">{task.cat}</Badge>
-              <span className="tabular-nums" style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
-                {task.date ? isoToFmt(task.date, "DMY").slice(0, 5) : "\u2014"}
-              </span>
+          ))}
+        </div>
+      </section>
+
+      <section className="zs-reports__log" aria-label="Task log">
+        <div className="zs-reports__log-heading">
+          <h3 className="zs-reports__section-title">Task log</h3>
+          <span>{repRows.length} · {reportYear}</span>
+        </div>
+        {reportGroups.length > 0 ? reportGroups.map((group) => (
+          <Card className="zs-reports__date-group" key={group.key || "undated"}>
+            <h4 className="zs-reports__date-heading">{formatReportDate(group.key)}</h4>
+            <div className="zs-reports__date-rows">
+              {group.tasks.map((task) => {
+                const status = taskStatus(task, done, skipped, { today: todayNow, nowMin });
+                return (
+                  <div className="zs-reports__task-row" key={task.id}>
+                    <span className="zs-reports__task-time">{task.t != null ? fmt(task.t) : "—"}</span>
+                    <div className="zs-reports__task-main">
+                      <p className="zs-reports__task-title">{task.title}</p>
+                      <span className="zs-reports__task-category">
+                        <span
+                          className="zs-reports__category-dot"
+                          style={{ background: CATEGORY_ACCENTS[task.cat] || "var(--blue)" }}
+                          aria-hidden="true"
+                        />
+                        {task.cat}
+                      </span>
+                    </div>
+                    <Badge tone={STATUS_TONES[status] || "neutral"}>
+                      {status}
+                    </Badge>
+                  </div>
+                );
+              })}
             </div>
           </Card>
-        ))}
-        {repRows.length === 0 && <p className="py-4 text-center" style={{ color: "var(--t2)", fontSize: "var(--fs-sm)" }}>No tasks match this filter.</p>}
-      </div>
-      <p className="text-sm font-semibold">Medication adherence (7 days)</p>
-      {adh.map((item) => (
-        <div key={item.id}>
-          <div className="flex justify-between text-xs mb-1 gap-2">
-            <span className="truncate">{item.name}{item.refill && <span style={{ color: C.am }}> {"\u00b7"} refill soon</span>}</span>
-            <span className="shrink-0">{item.taken}/{item.exp} {"\u00b7"} {item.pct}%</span>
+        )) : (
+          <Card className="zs-reports__empty">
+            <ClipboardList aria-hidden="true" size={24} />
+            <p>No tasks match these filters.</p>
+          </Card>
+        )}
+      </section>
+
+      <section className="zs-reports__adherence">
+        <h3 className="zs-reports__section-title">Medication adherence (7 days)</h3>
+        {adh.map((item) => (
+          <div key={item.id}>
+            <div className="flex justify-between text-xs mb-1 gap-2">
+              <span className="truncate">{item.name}{item.refill && <span style={{ color: C.am }}> · refill soon</span>}</span>
+              <span className="shrink-0">{item.taken}/{item.exp} · {item.pct}%</span>
+            </div>
+            <Bar pct={item.pct} color={item.pct >= 80 ? C.em : item.pct >= 50 ? C.am : C.red} />
           </div>
-          <Bar pct={item.pct} color={item.pct >= 80 ? C.em : item.pct >= 50 ? C.am : C.red} />
-        </div>
-      ))}
+        ))}
+      </section>
+
       <div className="grid grid-cols-2 gap-2">
         <Button variant="secondary" size="sm" icon={History} className="flex-1 min-w-0 [&>.zs-button__surface]:w-full" onClick={openHistory}>History</Button>
         <Button variant="secondary" size="sm" icon={Activity} className="flex-1 min-w-0 [&>.zs-button__surface]:w-full" onClick={openVitals}>Vitals log</Button>

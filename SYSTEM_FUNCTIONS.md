@@ -1,5 +1,7 @@
 # ZenSchedule System Functions
 
+Last code inventory refresh: 2026-12-30.
+
 Runtime application code is orchestrated by `src/App.jsx`; feature state lives in custom hooks, screen markup in `src/views/`, and reusable UI and sheets in `src/components/`. `index.html` is the Vite entry document. The PWA plugin in `vite.config.js` generates the manifest and service worker.
 
 Function signatures below retain the source parameters and defaults. JSX event callbacks and anonymous callbacks passed to array, Promise, and React APIs are not separate named functions.
@@ -411,7 +413,7 @@ The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/
 
 | Module and source signature | Purpose |
 |---|---|
-| `src/components/Bar.jsx` — `export const Bar = ({ pct, color, trackColor = "var(--line)", height = 8 }) =>` | Renders a percentage bar, clamped to 100%, with configurable height and track color. |
+| `src/components/Bar.jsx` — `export const Bar = ({ pct, color, trackColor = "var(--track)", height = 8 }) =>` | Renders a percentage bar, clamped to 100%, with configurable height and track color. |
 | `src/components/Card.jsx` — `export const Card = ({ children, className = "", style, ...props }) =>` | Renders a themed card and forwards remaining div props. |
 | `src/components/Chip.jsx` — `export const Chip = ({ on, children, style, className = "", size = "md", ...props }) =>` | Renders a selectable button with regular or compact sizing and forwards remaining button props. |
 | `src/components/CategoryChips.jsx` — `export const CategoryChips = ({ categories, value, onChange }) =>` | Renders a horizontally scrollable category selector that brings the selected category into view. |
@@ -422,15 +424,16 @@ The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/
 | `src/components/Button.jsx` — `export const Button = ({ variant = "primary", size = "md", icon, children, className = "", ...props }) =>` | Renders a themed button with an optional icon and forwarded button props. |
 | `src/components/Countdown.jsx` — `export const Countdown = ({ targetMs }) =>` | Displays a live countdown or `Now` using the shared clock store. |
 | `src/components/IconButton.jsx` — `export const IconButton = React.forwardRef(function IconButton({ icon, label, size = 40, iconSize = 20, className = "", style, ...props }, ref)` | Renders an accessible icon-only button. |
-| `src/components/ListRow.jsx` — `export const ListRow = ({ icon, leading, title, subtitle, right, onClick, ariaPressed, danger = false, className = "", style }) =>` | Renders an interactive or static settings-style row. |
+| `src/components/ListRow.jsx` — `export const ListRow = ({ icon, leading, title, subtitle, right, onClick, ariaPressed, ariaExpanded, danger = false, className = "", style }) =>` | Renders an interactive or static settings-style row and forwards pressed/expanded accessibility state. |
 | `src/components/NowLine.jsx` — `export const NowLine = ({ startMin, endMin }) =>` | Displays the live current-time marker within an agenda time range. |
 | `src/components/OverflowMenu.jsx` — `export const OverflowMenu = ({ items = [], label = "More options", icon = MoreHorizontal }) =>` | Renders a keyboard-accessible overflow menu. |
 | `src/components/SegmentedControl.jsx` — `export const SegmentedControl = ({ options, value, onChange, height = 40, wrap = false, sliding = false }) =>` | Renders an accessible segmented selector with arrow-key navigation, optional wrapping, and a smoothly sliding selected indicator. |
-| `src/components/Toggle.jsx` — `export const Toggle = ({ checked, onChange, label }) =>` | Renders a labeled switch-style checkbox. |
+| `src/components/TimeField.jsx` — `export const TimeField = ({ value, onChange, onValidityChange, label = "Time", id = "time-field" }) =>` | Renders a validated numeric time input and snap-scrolling hour/minute sheet, including a native-style `Now` action. |
+| `src/components/Toggle.jsx` — `export const Toggle = ({ checked, onChange, label, description, className = "" }) =>` | Renders a labeled switch-style checkbox with optional descriptive text. |
 | `src/components/ChecklistSheet.jsx` — `export const ChecklistSheet = ({ open, checks, list, setList, input, setInput, onAdd, onToggle, onDelete, onEdit, onClearCompleted, onClose }) =>` | Renders the active daily tasks and grocery checklist rows, including shopping quantity and expense controls. |
 | `src/components/DeleteSeriesSheet.jsx` — `export const DeleteSeriesSheet = ({ item, onClose, onDelete }) =>` | Confirms whether one or all future occurrences of a repeating task should be deleted. |
 | `src/components/DriveBackupSheet.jsx` — `export const DriveBackupSheet = (props) =>` | Renders the iCloud-only manual backup sheet on iOS; on Android, renders Google Drive controls, sync time/result counts, the 60-day offline warning, encryption prompts, safety-copy/download and recovery choices, and confirmed force resync after a local backup download. |
-| `src/components/DriveBackupSheet.jsx` — `export const deriveDriveStatusPresentation = ({ lastSyncedAt, lastResult, now = Date.now() } = {}) =>` | Builds the visible Drive status label, warning, and result counts. |
+| `src/components/DriveBackupSheet.jsx` — `export const deriveDriveStatusPresentation = ({ busy = false, connected = false, error = "", lastSyncedAt = null, now = Date.now(), status = "" } = {}) =>` | Builds the visible Drive syncing, connected, synced, error, or disconnected status presentation. |
 | `src/components/ICloudBackup.jsx` — `export const ICloudBackup = ({ plat, saved, restoreJson, flash }) =>` | In the iOS backup sheet, prepares a size-limited plaintext backup on the first tap, shares or downloads it on the next tap, and delegates restore to the existing restore handler. |
 | `src/components/ICloudBackup.jsx` — `export const shareBackupFile = async (file, { navigatorLike = globalThis.navigator, download = downloadBackupFile } = {}) =>` | Shares a prepared backup when file sharing is supported, otherwise downloads it; ignores user-cancelled sharing. |
 | `src/components/VaultProvider.jsx` — `export const VaultProvider = ({ children }) =>` | Loads plaintext or sealed application data, recovers interrupted encryption migration, and gates App mounting on successful unlock; keeps the data key in memory only. |
@@ -448,12 +451,13 @@ The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/
 | `src/components/PickerSheet.jsx` — `export const PickerSheet = ({ open, title, onClose, children, footer }) =>` | Portals a centered app-width bottom sheet with a blurred backdrop, fixed header/footer, scrollable content, safe-area padding, backdrop/Escape closing, and a 70vh maximum height. |
 | `src/components/PickerSheet.jsx` — `export const OptionPicker = ({ label, ariaLabel, value, options, onChange, disabled = false, className = "" }) =>` | Renders a pill trigger and scrollable option sheet; the selected row is highlighted, checked, and brought into view. |
 | `src/components/PickerSheet.jsx` — `export const TimePicker = ({ label = "Time", value, onChange, disabled = false, className = "" }) =>` | Renders a pill trigger and portal sheet with snap-scrolling hour/minute columns, five-minute minute steps, and OK/Cancel actions. |
-| `src/components/SettingsDesignSystem.jsx` — `export const SettingsSection = ({ title, caption, defaultOpen = false, children }) =>` | Renders a collapsible Settings section header and a 16px-gap content stack. |
+| `src/components/SettingsDesignSystem.jsx` — `export const SettingsSection = ({ title, caption, defaultOpen = false, className = "", children }) =>` | Renders a collapsible Settings section header and a 16px-gap content stack. |
 | `src/components/SettingsDesignSystem.jsx` — `export const SettingsGroup = ({ children, indicator, className = "" }) =>` | Renders a rounded Settings group card with optional danger indicator. |
 | `src/components/SettingsDesignSystem.jsx` — `export const SettingsRow = ({ icon, leading, title, subtitle, right, onClick, danger = false, tone = "accent", variant = "info", responsive = false, control, children, className = "", style }) =>` | Renders navigation, toggle, value, info, or action row variants with shared 56px row geometry and inset dividers. |
 | `src/components/SettingsDesignSystem.jsx` — `export const SettingsValuePill = ({ className = "", ...props }) =>` | Wraps `OptionPicker` with the shared 36px visual/44px-touch value-pill styling. |
 | `src/components/SettingsDesignSystem.jsx` — `export const SettingsTimePill = ({ className = "", ...props }) =>` | Wraps `TimePicker` with the shared value-pill styling. |
 | `src/components/SettingsDesignSystem.jsx` — `export const SettingsInput = ({ label, type = "text", value, onChange, placeholder, autoComplete, required, ariaLabel, autoCapitalize, className = "", children }) =>` | Renders a shared 48px Settings input with optional label and trailing eye/control content. |
+| `src/components/SettingsDesignSystem.jsx` — `export const SettingsEyeButton = ({ visible, onToggle }) =>` | Renders an accessible show/hide control for password and passphrase inputs. |
 | `src/components/SettingsDesignSystem.jsx` — `export const SettingsCheckbox = ({ checked, onChange, label, required = false }) =>` | Renders a whole-row tappable custom checkbox with a 22px check box. |
 | `src/components/SettingsDesignSystem.jsx` — `export const SettingsCaption = ({ children, className = "" }) =>` / `SettingsHelpText` | Renders shared 12px caption or 13px muted helper text. |
 | `src/components/SettingsDesignSystem.jsx` — `export const NoteBox = ({ tone = "info", icon, title, right, subtitle, children }) =>` | Renders a full-width tinted information, warning, or success note with optional title/badge/subtitle layout. |
@@ -468,7 +472,7 @@ The record mapping combines `extras`/`backlog` as `tasks` (`state: "scheduled"`/
 | `src/components/NotificationsSheet.jsx` — `export const NotificationsSheet = ({ data, actions }) =>` | Renders notification permission, scheduling, and command-line controls. |
 | `src/components/PinPad.jsx` — `export const PinPad = ({ len, padVal, padErr, lockRemain, padShake, padBusy, onDigit, onDelete, onBiometric }) =>` | Renders PIN indicators and the interactive keypad. |
 | `src/components/ScanSheet.jsx` — `export const ScanSheet = ({ scan, colors, codes, codeNames, onFile, onRetry, onSave, onClose }) =>` | Renders document scanning and result review states. |
-| `src/components/Sheet.jsx` — `export const Sheet = ({ title, onClose, children, footer, className = "", compact = false }) =>` | Renders a bottom sheet with a close button and optional sticky footer. |
+| `src/components/Sheet.jsx` — `export const Sheet = ({ title, onClose, children, footer, className = "", compact = false, dragHandle = false }) =>` | Renders a bottom sheet with a close button, optional sticky footer, and optional drag handle. |
 | `src/components/StatusBar.jsx` — `export const StatusBar = ({ plat, time, C }) =>` | Renders a minimal platform-styled status bar. |
 | `src/components/TaskRow.jsx` — `export const TaskRow = ({ t, done, C, fmt, badges, BADGES, priorityBadge, priBadge, openEdit, openEd, toggleDone, Check }) =>` | Renders an agenda task row, status, badges, priority, and completion button. |
 | `src/components/TaskPrioritySheet.jsx` — `export const TaskPrioritySheet = ({ item, theme, priorityColors, priorityBackgrounds, onSelect, onClose }) =>` | Renders priority choices for a task. |
@@ -652,6 +656,7 @@ These are configuration/data values, not callable functions.
 | `TASK_CATEGORIES` | `src/App.jsx` | Code, label, and icon metadata for task entry categories. |
 | `TASKS0`, `BACKLOG0`, `TX` | `src/App.jsx` | Initial tasks, backlog entries, and sample ledger transactions. |
 | `C`, `CATS`, `REM_DEF`, `REM_OPTS`, `CURS`, `DEFAULT_WH`, `CREDIT_LIMIT` | `src/App.jsx` | Theme token references, categories, reminder defaults/options, currencies, work hours, and credit limit. |
+| `CATEGORY_ACCENTS` | `src/lib/categoryColors.js` | Category-specific accent colors used by shared charts and UI surfaces. |
 | `PRI_BG`, `DURS`, `PRI`, `PRI_COL`, `PAL`, `QUICK` | `src/App.jsx` | Priority colors, duration choices, sort weights, chart palette, and quick tasks. |
 | `FONTS`, `PCSS` | `src/App.jsx` | Platform font stacks and platform/compact-mode CSS. |
 | `LS_KEY`, `LAST_ACTIVE_KEY`, `MISSED_PENDING_KEY` | `src/App.jsx` | Main, last-active, and pending-missed-reminder storage keys. |

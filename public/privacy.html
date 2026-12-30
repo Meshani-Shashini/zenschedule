@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Privacy Policy · ZenSchedule</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --page: #f5f7fb;
+        --surface: #fff;
+        --text: #172033;
+        --muted: #526078;
+        --line: #dce3ed;
+        --accent: #2563eb;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #0d0f12;
+          --surface: #181d24;
+          --text: #f3f5f7;
+          --muted: #a4adbb;
+          --line: #2a3039;
+          --accent: #63adff;
+        }
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        padding: 20px 14px 40px;
+        background: var(--page);
+        color: var(--text);
+        font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+
+      main {
+        width: min(100%, 720px);
+        margin: 0 auto;
+      }
+
+      header,
+      section {
+        margin-bottom: 14px;
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--surface);
+      }
+
+      header { padding-block: 22px; }
+      h1 { margin: 2px 0 6px; font-size: clamp(1.7rem, 8vw, 2.2rem); line-height: 1.15; }
+      h2 { margin: 0 0 8px; font-size: 1.12rem; line-height: 1.35; }
+      p { margin: 8px 0; }
+      ul { margin: 8px 0 0; padding-left: 22px; }
+      li + li { margin-top: 5px; }
+      a { color: var(--accent); overflow-wrap: anywhere; }
+      .eyebrow { margin: 0; color: var(--accent); font-size: .82rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+      .muted { color: var(--muted); font-size: .92rem; }
+      .note { padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+      footer { padding: 4px 2px; color: var(--muted); font-size: .9rem; }
+
+      @media (max-width: 360px) {
+        body { padding-inline: 10px; }
+        header, section { padding: 15px; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">ZenSchedule</p>
+        <h1>Privacy Policy</h1>
+        <p>ZenSchedule is provided by Yogam Ventures Pvt Ltd.</p>
+        <p class="muted">Last updated: December 29, 2026</p>
+      </header>
+
+      <section>
+        <h2>Information stored by the app</h2>
+        <p>ZenSchedule saves information you enter, including tasks and notes, profile and emergency-card details, medication schedules and consultation notes, vitals, reminders, finance entries and budgets, goals, habits, and checklists. Photos you choose to scan or attach may contain health or financial information.</p>
+        <p>The main saved records are kept in this browser's local storage. Receipt and scan images are kept in browser IndexedDB. The app does not require Google Drive for local use.</p>
+      </section>
+
+      <section>
+        <h2>Encryption and backups</h2>
+        <p>The optional on-device vault encrypts the main saved records and stored images while at rest, using Web Crypto AES-GCM-256 with a passphrase-derived key. Without the vault, ZenSchedule does not encrypt those records before saving them in browser storage. Some separate preferences and connection settings are stored outside the vault.</p>
+        <p>JSON backups downloaded from the app are not encrypted by ZenSchedule and may include attached images. Turning on or off the on-device vault also downloads a plaintext JSON backup as part of that change. Keep downloaded backups private and delete them separately when no longer needed.</p>
+        <p>Google Drive backup is optional. When connected, ZenSchedule requests Google's <code>drive.appdata</code> scope and stores its backup in the app's hidden app-data folder. Syncable information can include schedule and completion records, health and finance records, and related settings. The app's regular record sync excludes receipt and scan images. A separate pre-sync safety copy may include images when the copy is no larger than 4 MB; images are omitted from that safety copy when it exceeds that limit.</p>
+        <p>Drive backup encryption is a separate optional setting. If enabled, the app encrypts the backup with the passphrase you provide using AES-GCM-256 and PBKDF2-SHA-256. If disabled, the app does not add this encryption layer. Disconnecting Drive stops syncing and attempts to revoke the sign-in token, but does not delete the backup stored in Google Drive.</p>
+      </section>
+
+      <section>
+        <h2>Camera, document scanning, and voice</h2>
+        <p>When you choose Take photo, Upload image, or attach a receipt, the app receives the image you select. Document scanning uses Tesseract.js in the browser. Its worker, core, and English language data are loaded from jsDelivr; the app code does not send the image to a remote OCR service. Saved scan and receipt images remain in local browser storage and may be included in a downloaded JSON backup or the pre-sync safety copy described above.</p>
+        <p>Voice Add uses the browser's Web Speech recognition interface after you choose that feature. The recognized text is used to fill task fields. The app code does not identify the speech-recognition provider or establish whether audio is processed on-device, transmitted, or retained by the browser or its provider.</p>
+      </section>
+
+      <section>
+        <h2>Other services and requests</h2>
+        <ul>
+          <li>Google Identity Services and Google Drive are contacted when you open or use Drive backup. Drive receives the data described above when a backup is created or synced.</li>
+          <li>When you ask for a live exchange rate, the app requests rates from <code>open.er-api.com</code> using the selected currency code.</li>
+          <li>When you choose to share a day's schedule, the app opens WhatsApp with that date, task times and titles, and completion marks in a pre-filled message. You decide whether to send it.</li>
+          <li>Document scanning downloads OCR software and language data from jsDelivr.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Deleting information</h2>
+        <p>Use <strong>Settings → Data → Erase all data</strong> and type <code>DELETE</code> to clear the main saved records, local image database, and local pre-sync recovery data. The current in-app erase action does not remove every separately stored preference, lock setting, Drive setting, or unfinished task draft. For a complete local removal, also clear ZenSchedule's site data in your browser or device settings.</p>
+        <p>Erasing local data or disconnecting Google Drive does not delete a Drive backup. The app does not provide an in-app command to delete that hidden Drive backup. The exact account-side removal steps are not specified by the app. Downloaded JSON backups must also be deleted from wherever you saved them.</p>
+      </section>
+
+      <section>
+        <h2>Details not established by the app code</h2>
+        <p class="note">The code cannot confirm how Google, jsDelivr, WhatsApp, a browser or operating system, or a speech-recognition provider handles its own logs, retention, or backups. It also does not specify the hosting provider's request logs, a general retention period for active records, the account-side process for deleting Drive app data, or the company's postal address and jurisdiction.</p>
+      </section>
+
+      <footer>
+        <p>Privacy questions: <strong>[CONTACT EMAIL]</strong></p>
+        <p><a href="/terms.html">Terms of Service</a> · <a href="/">Return to ZenSchedule</a></p>
+      </footer>
+    </main>
+  </body>
+</html>

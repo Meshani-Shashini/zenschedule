@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { NotificationSettingsCard, ProfilePhotoRemoval, SettingsView } from "./SettingsView";
+import { NotificationSettingsCard, SettingsView } from "./SettingsView";
 import { SettingsValuePill } from "../components/SettingsDesignSystem";
 
 const mount = (Component, props) => {
@@ -97,31 +97,6 @@ describe("NotificationSettingsCard", () => {
     expect(screen.container.textContent).not.toContain("A PWA cannot reliably run");
     act(() => info.click());
     expect(screen.container.textContent).toContain("A PWA cannot reliably run");
-    screen.unmount();
-  });
-});
-
-describe("ProfilePhotoRemoval", () => {
-  it("requires inline confirmation and clears the photo from the profile", () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    const profile = { name: "Ada", photo: "data:image/png;base64,abc" };
-    const setProfile = vi.fn();
-    const screen = mount(ProfilePhotoRemoval, { profile, setProfile });
-    const buttonByText = (text) => Array.from(screen.container.querySelectorAll("button"))
-      .find((button) => button.textContent.trim() === text);
-
-    act(() => buttonByText("Remove photo").click());
-    expect(screen.container.textContent).toContain("Remove this profile photo?");
-    act(() => buttonByText("Keep photo").click());
-    expect(screen.container.textContent).not.toContain("Remove this profile photo?");
-
-    act(() => buttonByText("Remove photo").click());
-    act(() => buttonByText("Remove photo").click());
-    const updateProfile = setProfile.mock.calls[0][0];
-    expect(updateProfile({ ...profile })).toEqual({ name: "Ada" });
-
-    screen.rerender({ profile: { name: "Ada" }, setProfile });
-    expect(buttonByText("Remove photo")).toBeUndefined();
     screen.unmount();
   });
 });

@@ -1,5 +1,4 @@
 import { decryptBackup, encryptBackup, isEncryptedBackup } from "./backupCrypto";
-import { purgeState } from "./purge";
 import { migrate } from "./storage";
 import { fromRecords, mergeRecords, toRecords, validateRecords } from "./syncEngine";
 
@@ -191,10 +190,6 @@ const isRecoveryRequired = (lastSyncedAt, now) =>
 const isConflict = (error) =>
   error?.name === "ConflictError" || error?.code === "CONFLICT" || error?.status === 412;
 
-const calculatePurgeSummary = (purgeResult) => ({
-  counts: purgeResult.purgedCounts,
-  imageIdsToDelete: purgeResult.imageIdsToDelete,
-});
 
 const createError = (error, retries, rejected = [], purged = emptyResult("error").purged, clampedCount = 0) => ({
   status: "error",
@@ -312,12 +307,8 @@ export const recordSync = async ({
         ? { ...currentState, __syncRecords: [] }
         : currentState;
       const nextState = fromRecords(candidateRecords, baseState);
-      const purgeResult = purgeState(nextState, {
-        now: currentTime,
-        lastSyncedAt,
-      });
-      const nextRecords = validateComplete(toRecords(purgeResult.state));
-      const nextRemoteState = purgeResult.state;
+      const nextRecords = validateComplete(toRecords(nextState));
+      const nextRemoteState = nextState;
 
       const lastChanges = recovery === "restore-from-remote"
         ? { pulled: remote.records.length, pushed: 0 }
@@ -340,7 +331,6 @@ export const recordSync = async ({
       }
       await commitState(nextRemoteState);
       currentState = nextRemoteState;
-      committedPurge = calculatePurgeSummary(purgeResult);
 
       if (!remoteNeedsWrite) {
         return {

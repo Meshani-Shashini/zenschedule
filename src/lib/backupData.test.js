@@ -1,12 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getImage, listImageIds } = vi.hoisted(() => ({
-  getImage: vi.fn(),
-  listImageIds: vi.fn(),
-}));
-
-vi.mock("./imageStore", () => ({ getImage, listImageIds }));
-
 import { collectBackup, MAX_BACKUP_SIZE_BYTES, readBackupFile } from "./backupData";
 
 beforeEach(() => {
@@ -14,15 +7,9 @@ beforeEach(() => {
 });
 
 describe("collectBackup", () => {
-  it("adds available IndexedDB images while preserving saved data", async () => {
-    listImageIds.mockResolvedValue(["receipt-1", "receipt-2"]);
-    getImage.mockImplementation(async (id) => (id === "receipt-1" ? "data:image/png;base64,AA==" : null));
+  it("preserves saved data without image payloads", async () => {
     const saved = { extras: [{ id: "task-1", receiptId: "receipt-1" }] };
-
-    await expect(collectBackup(saved)).resolves.toEqual({
-      ...saved,
-      images: { "receipt-1": "data:image/png;base64,AA==" },
-    });
+    await expect(collectBackup(saved)).resolves.toEqual(saved);
   });
 
   describe("readBackupFile", () => {
@@ -46,15 +33,11 @@ describe("collectBackup", () => {
     });
   });
 
-  it("adds an empty image map when the store has no image IDs", async () => {
-    listImageIds.mockResolvedValue([]);
-
-    await expect(collectBackup({ extras: [] })).resolves.toEqual({ extras: [], images: {} });
-    expect(getImage).not.toHaveBeenCalled();
+  it("returns an empty saved state unchanged", async () => {
+    await expect(collectBackup({ extras: [] })).resolves.toEqual({ extras: [] });
   });
 
   it("requires the decrypted in-memory state instead of reading saved data from local storage", async () => {
     await expect(collectBackup()).rejects.toThrow("in-memory saved-state object");
-    expect(listImageIds).not.toHaveBeenCalled();
   });
 });

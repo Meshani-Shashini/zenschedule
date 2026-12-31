@@ -44,7 +44,6 @@ export const ReportsView = ({ data, actions, lockedContent }) => {
   } = data;
   const {
     exportCsv,
-    exportPdf,
     openHistory,
     openVitals,
     setRepF,
@@ -187,7 +186,6 @@ export const ReportsView = ({ data, actions, lockedContent }) => {
       <Button variant="secondary" size="sm" icon={Share2} className="w-full [&>.zs-button__surface]:w-full" onClick={shareToday}>Share this day&apos;s schedule (WhatsApp)</Button>
       <div className="grid grid-cols-2 gap-2">
         <Button variant="secondary" size="sm" icon={Download} className="flex-1 min-w-0 [&>.zs-button__surface]:w-full" onClick={exportCsv}>Export CSV</Button>
-        <Button variant="secondary" size="sm" icon={Download} className="flex-1 min-w-0 [&>.zs-button__surface]:w-full" onClick={exportPdf}>Export PDF</Button>
       </div>
     </div>
   );

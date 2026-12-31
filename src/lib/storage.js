@@ -15,6 +15,16 @@ const RECORD_COLLECTIONS = [
   "notifLog",
 ];
 
+const withoutMediaData = (value) => {
+  if (Array.isArray(value)) return value.map(withoutMediaData);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => !/(image|receipt|scan|photo)/i.test(key))
+      .map(([key, item]) => [key, withoutMediaData(item)]),
+  );
+};
+
 // Legacy key name; "v1" is historical and does not track the schema.
 // STORAGE_SCHEMA_VERSION inside the saved object is the schema version.
 export const LS_KEY = "zs_data_v1";
@@ -44,9 +54,10 @@ export const readJson = (key, fallback = {}) => {
 
 export const migrate = (saved, defaults = {}) => {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
-  const migrated = { ...saved, ...defaults };
+  const cleanSaved = withoutMediaData(saved);
+  const migrated = { ...cleanSaved, ...defaults };
   for (const [key, fallback] of Object.entries(defaults)) {
-    const value = saved[key];
+    const value = cleanSaved[key];
     if (Array.isArray(fallback)) migrated[key] = Array.isArray(value) ? value : fallback;
     else if (typeof fallback === "boolean") migrated[key] = typeof value === "boolean" ? value : fallback;
     else if (typeof fallback === "number") migrated[key] = typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -55,11 +66,11 @@ export const migrate = (saved, defaults = {}) => {
       migrated[key] = value && typeof value === "object" && !Array.isArray(value) ? value : fallback;
     }
   }
-  if (Object.prototype.hasOwnProperty.call(saved, "__syncRecords")) {
-    migrated.__syncRecords = saved.__syncRecords;
+  if (Object.prototype.hasOwnProperty.call(cleanSaved, "__syncRecords")) {
+    migrated.__syncRecords = cleanSaved.__syncRecords;
   }
-  const migrationUpdatedAt = Number.isFinite(saved.savedAt) && saved.savedAt > 0
-    ? saved.savedAt
+  const migrationUpdatedAt = Number.isFinite(cleanSaved.savedAt) && cleanSaved.savedAt > 0
+    ? cleanSaved.savedAt
     : Date.now();
   for (const key of RECORD_COLLECTIONS) {
     if (!Array.isArray(migrated[key])) continue;
@@ -75,22 +86,12 @@ export const migrate = (saved, defaults = {}) => {
         : item,
     );
   }
-  for (const key of ["extras", "backlog"]) {
-    if (Array.isArray(migrated[key])) {
-      migrated[key] = migrated[key].map((item) =>
-        item && typeof item === "object" && !Array.isArray(item)
-          ? { ...item, receiptId: typeof item.receiptId === "string" ? item.receiptId : null }
-          : item,
-      );
-    }
-  }
   if (Array.isArray(migrated.checks)) migrated.checks = migrateShoppingItems(migrated.checks);
   if (Array.isArray(migrated.ledger)) migrated.ledger = migrateShoppingLedger(migrated.ledger);
-  migrated.imagesMigrated = saved.imagesMigrated === true;
   migrated.version = STORAGE_SCHEMA_VERSION;
   delete migrated.autoIds;
   delete migrated.autoComplete;
-  if (saved.skipped && typeof saved.skipped === "object" && !Array.isArray(saved.skipped)) migrated.skipped = saved.skipped;
+  if (cleanSaved.skipped && typeof cleanSaved.skipped === "object" && !Array.isArray(cleanSaved.skipped)) migrated.skipped = cleanSaved.skipped;
   else migrated.skipped = {};
   return migrated;
 };

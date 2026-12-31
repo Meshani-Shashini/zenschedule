@@ -1,9 +1,22 @@
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { createUuid, initDb, insertRow, query, updateRow } from "./lib/db";
+import {
+  applyDoseCompletionAction,
+  applyTaskCompletionAction,
+  completionActionForTimeout,
+  readCompletionPolicy,
+  scheduleCompletionTimeout,
+  writeCompletionPolicy,
+} from "./lib/completionPolicy";
 import { Agenda as AgendaView } from "./views/Agenda";
 import { AreaControls, Areas as AreasView } from "./views/Areas";
-import { Cli as CliView } from "./views/Cli";
-import { Health as HealthView } from "./views/Health";
+import { CalendarView } from "./views/CalendarView";
+import { MeView } from "./views/MeView";
+import { MedsHub } from "./views/MedsHub";
+import { ShoppingView } from "./views/ShoppingView";
 import { SettingsView as SettingsViewComponent } from "./views/SettingsView";
+import { Today } from "./views/Today";
+import { WalletView } from "./views/WalletView";
 import { fmt, maskDate, maskTime, p2, parseTimeS, say12 } from "./lib/time";
 import { addDays, addMon, isoOf, parseDateS, streakOf } from "./lib/dates";
 import { parse, parseNotifArgs } from "./lib/parse";
@@ -21,10 +34,12 @@ import { byPriority } from "./lib/priority";
 import { baseAmt } from "./lib/finance";
 import { LAST_ACTIVE_KEY, LS_KEY, MISSED_PENDING_KEY, STORAGE_SCHEMA_VERSION, lsGet, migrate } from "./lib/storage";
 import { createVaultStorage, VAULT_MIGRATION_BACKUP_KEY } from "./lib/vaultStorage";
-import { isValidShoppingQty, ledgerTotals } from "./lib/shopping";
-import { medicationRefillNeeded, migrateMedications } from "./lib/medications";
+import { isValidShoppingQty, ledgerTotals, parseShoppingInput } from "./lib/shopping";
+import { adjustHouseholdInventory } from "./lib/inventory";
+import { cascadeMealRoutineUpdate, migrateMedications } from "./lib/medications";
 import { removeTaskTargets, taskSeriesTargets } from "./lib/taskDelete";
 import { taskStatus, taskStatusCounts } from "./lib/taskStatus";
+import { findFirstAvailableSlot, getFreeSlots } from "./lib/autoFit";
 import {
   missedRemindersBetween,
   scheduledMedicationReminderCandidates,
@@ -42,16 +57,6 @@ import {
   toNativeEvents,
 } from "./lib/nativeReminders";
 import { reminderNotificationContent } from "./lib/reminderContent";
-import {
-  clearImages,
-  deleteImage,
-  getImage,
-  isImageDataUrl,
-  prepareImageVaultDecryption,
-  prepareImageVaultMigration,
-  putImage,
-} from "./lib/imageStore";
-import { migrateImages } from "./lib/imageMigration";
 import { collectBackup, MAX_BACKUP_SIZE_BYTES, readBackupFile } from "./lib/backupData";
 import {
   PRESYNC_BACKUP_KEY,
@@ -59,15 +64,13 @@ import {
   PRESYNC_PROMPT_DEVICE_KEY,
   PRESYNC_SAFETY_DEVICE_KEY,
 } from "./lib/driveRecordTransport";
-import { purgeState } from "./lib/purge";
-import { persistPurgeResult } from "./lib/purgePersistence";
 import { inWH, whSpan, whStats } from "./lib/workingHours";
 import { parseVoice } from "./lib/voice";
 import { PinPad } from "./components/PinPad";
 import { DeleteSeriesSheet } from "./components/DeleteSeriesSheet";
 import { EditTaskSheet } from "./components/EditTaskSheet";
 import { TaskFormSheet } from "./components/TaskFormSheet";
-import { ScanSheet } from "./components/ScanSheet";
+import { QuickAddSheet } from "./components/QuickAddSheet";
 import { EmergencySheet } from "./components/EmergencySheet";
 import { VitalsSheet } from "./components/VitalsSheet";
 import { HistorySheet } from "./components/HistorySheet";
@@ -80,15 +83,13 @@ import { MissedRemindersSheet } from "./components/MissedRemindersSheet";
 import { MicrophoneHelpSheet } from "./components/MicrophoneHelpSheet";
 import { VoiceTaskConfirmSheet } from "./components/VoiceTaskConfirmSheet";
 import { TaskPrioritySheet } from "./components/TaskPrioritySheet";
-import { loadTesseract } from "./lib/ocr";
 import { useSecurity } from "./hooks/useSecurity";
 import { useHealth } from "./hooks/useHealth";
 import { appendNotificationLogRows, useNotifications } from "./hooks/useNotifications";
 import { toggleHabitDate, useFinance } from "./hooks/useFinance";
 import { useTasks } from "./hooks/useTasks";
 import { useAppUpdate } from "./hooks/useAppUpdate";
-import { useStoredImage } from "./hooks/useStoredImage";
-import { usePdfExport } from "./hooks/usePdfExport";
+import { useDataExport } from "./hooks/useDataExport";
 import { getLastSyncedAt, useDriveSync } from "./hooks/useDriveSync";
 import { useTaskForm } from "./hooks/useTaskForm";
 import { Card } from "./components/Card";
@@ -97,7 +98,6 @@ import { Badge } from "./components/Badge";
 import { Button } from "./components/Button";
 import { Chip } from "./components/Chip";
 import { IconButton } from "./components/IconButton";
-import { OverflowMenu } from "./components/OverflowMenu";
 import { Empty } from "./components/Empty";
 import { Bar } from "./components/Bar";
 import { Err } from "./components/Err";
@@ -107,7 +107,6 @@ import { Dash as DashboardView } from "./views/Dash";
 import { ChartsView as ChartsViewComponent } from "./views/ChartsView";
 import { ReportsView as ReportsViewComponent } from "./views/ReportsView";
 import {
-  ArrowUpDown,
   Briefcase,
   CheckCircle2,
   Clock,
@@ -156,8 +155,8 @@ import {
   Plus,
   Search,
   Settings,
+  ShoppingCart,
   Sun,
-  Terminal,
   WifiOff,
   X,
 } from "./components/icons";
@@ -180,12 +179,22 @@ const TASK_CATEGORIES = [
 ];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MEALS = [["Breakfast", 0], ["Lunch", 300], ["Dinner", 660], ["Bedtime", 900]];
+const DEFAULT_MEAL_ROUTINES = [
+  { meal_slot: "BREAKFAST", base_time: "08:00", default_offset_mins: 30, updated_at: 0 },
+  { meal_slot: "LUNCH", base_time: "13:00", default_offset_mins: 30, updated_at: 0 },
+  { meal_slot: "DINNER", base_time: "19:30", default_offset_mins: 30, updated_at: 0 },
+  { meal_slot: "BEDTIME", base_time: "22:30", default_offset_mins: 0, updated_at: 0 },
+];
+const MEAL_LABELS = { BREAKFAST: "Breakfast", LUNCH: "Lunch", DINNER: "Dinner", BEDTIME: "Bedtime" };
+const clockMinutes = (value) => {
+  const [hours, minutes] = String(value || "08:00").split(":").map(Number);
+  return hours * 60 + minutes;
+};
 const all7 = [1, 1, 1, 1, 1, 1, 1];
 
 let pageMissedReminders = null;
 const choreRe = /\b(clean|water|plant|laundry|trash|garbage|vacuum|mop|dish|sweep|dust|garden|bed)\b/i;
 const CREDIT_LIMIT = 150000;
-const PURGE_LAST_RUN_KEY = "zs_purge_last_run";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const getPurgedRowIds = (before, after) => {
   const retainedIds = new Set((Array.isArray(after) ? after : []).map((row) => String(row?.id)));
@@ -212,30 +221,6 @@ const MON3 = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oc
 const CLI_TPL = { PT: ["Dinner", "withfriends", "21:00", 120, "High"], PS: ["Shopping", "groceries", "18:00", 60, "Medium"], OT: ["ProjectTask", "officeWork", "09:00", 180, "High"], OM: ["TeamMeeting", "discussion", "10:30", 45, "High"], HC: ["DoctorCheckup", "hospital", "15:00", 30, "Medium"], FN: ["GymWorkout", "cardio", "07:00", 60, "Low"], HM: ["HomeCleaning", "livingroom", "16:00", 90, "Low"], FI: ["BillPayment", "onlineBank", "12:00", 15, "High"], MT: ["CarMaintenance", "garage", "11:00", 120, "Medium"], EN: ["MovieNight", "withfamily", "19:30", 120, "Low"] };
 const cliTemplate = (k) => { const t = CLI_TPL[k] || CLI_TPL.PT, d = new Date(); d.setDate(d.getDate() + 1); return "=" + k + t[0] + "," + t[1] + "," + String(d.getDate()).padStart(2, "0") + MON3[d.getMonth()] + String(d.getFullYear()).slice(2) + "," + t[2] + "," + t[3] + "," + t[4]; };
 
-const loadTess = loadTesseract;
-const scale = (file, w) => new Promise((res, rej) => { const r = new FileReader(); r.onerror = rej; r.onload = () => { const im = new Image(); im.onerror = () => rej(new Error("Could not open this image.")); im.onload = () => { const k = Math.min(1, w / im.width); const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL("image/jpeg", 0.85)); }; im.src = r.result; }; r.readAsDataURL(file); });
-function analyze(text, mode) {
-const lines = text.split("\n").map((l) => l.trim()).filter((l) => l.length > 1);
-if (!lines.length) return { code: mode === "rx" ? "HC" : mode === "receipt" ? "FI" : "OT", title: mode === "rx" ? "Doctor consultation note" : mode === "receipt" ? "Scanned receipt" : "Scanned document", summary: "No readable text found in the image" };
-const low = text.toLowerCase();
-const rxR = /\b(rx|prescri\w*|tablets?|capsules?|mg|mcg|dose|daily|twice|doctor|dr\.?|patient|diagnos\w*|follow.?up|refill)\b/g;
-const rcR = /\b(receipt|invoice|total|subtotal|amount|cash|change|tax|vat|qty|bill|paid)\b/g;
-const a = (low.match(rxR) || []).length, b = (low.match(rcR) || []).length;
-const type = mode !== "auto" ? mode : a > b ? "rx" : b > 0 ? "receipt" : "doc";
-const date = (text.match(/\b(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})\b/) || [])[1];
-if (type === "receipt") {
-const tl = lines.filter((l) => /total|amount|due|paid/i.test(l) && !/sub/i.test(l));
-let amt = (tl.map((l) => l.match(/\d[\d,]*\.\d{2}/g)).filter(Boolean).pop() || []).pop();
-if (!amt) amt = (text.match(/\d[\d,]*\.\d{2}/g) || []).sort((x, y) => parseFloat(y.replace(/,/g, "")) - parseFloat(x.replace(/,/g, "")))[0];
-return { code: "FI", title: "Scanned receipt" + (amt ? " \u00b7 " + amt : ""), summary: [lines[0], amt && "Total " + amt, date].filter(Boolean).join(" \u00b7 ") };
-}
-if (type === "rx") {
-const meds = lines.filter((l) => /\d+\s*(mg|mcg|ml|g)\b|\b(tab|cap)/i.test(l)).slice(0, 4);
-const fu = lines.find((l) => /follow.?up|review|next visit/i.test(l));
-return { code: "HC", title: "Doctor consultation note", summary: [...meds, fu, date].filter(Boolean).join(" \u00b7 ") || lines.slice(0, 3).join(" \u00b7 ") };
-}
-return { code: "OT", title: "Scanned document", summary: lines.slice(0, 3).join(" \u00b7 ") };
-}
 const detectPlatform = () => {
 // Native shells first: Capacitor / Cordova use the real OS status bar, so no mock is drawn.
 const cap = window.Capacitor;
@@ -304,7 +289,6 @@ const expandShortcut = (raw) => (/\s$/.test(raw) ? SHORTCUTS[raw.trim().toLowerC
 const readLastActive = () => { try { const value = Number(localStorage.getItem(LAST_ACTIVE_KEY)); return value > 0 ? value : Date.now(); } catch (e) { return Date.now(); } };
 const readPendingMissed = () => { try { const value = JSON.parse(localStorage.getItem(MISSED_PENDING_KEY) || "[]"); return Array.isArray(value) ? value.filter((event) => event && typeof event.key === "string" && Number.isFinite(event.when)) : []; } catch (e) { return []; } };
 const PRI_BG = { High: "#EF444426", Medium: "#F59E0B26", Low: "#10B98126" };
-const newImageId = () => `image-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 const makeMigrationDefaults = (today, existing = false) => ({
   extras: [], backlog: [], done: {}, taken: {},
   medications: [], freq: {},
@@ -317,7 +301,6 @@ const makeMigrationDefaults = (today, existing = false) => ({
   hideTaskNotesOnLockScreen: true,
   checks: [{ id: "c1", text: "Milk", list: "Groceries", qty: 1, unit: "pcs", done: false, doneAt: null }, { id: "c2", text: "Eggs", list: "Groceries", qty: 1, unit: "pcs", done: false, doneAt: null }, { id: "c3", text: "Take out the trash", list: "Tasks", done: false }],
   notifs: [], touched: [], skipped: {}, creditPaid: 0, smallText: false, fontSize: "", profile: {}, emg: {}, vitals: [], savedAt: 0,
-  imagesMigrated: false,
 });
 
 function App() {
@@ -351,7 +334,6 @@ const [clock, setClock] = useState(new Date());
 const todayNow = isoOf(clock);
 const cliRef = useRef(null);
 const cliRef2 = useRef(null);
-const stripRef = useRef(null);
 const [navO, setNavO] = useState(false);
 useEffect(() => {
   if (!navO) return undefined;
@@ -361,16 +343,18 @@ useEffect(() => {
   document.addEventListener("keydown", closeOnEscape);
   return () => document.removeEventListener("keydown", closeOnEscape);
 }, [navO]);
-const [fabHidden, setFabHidden] = useState(false);
 const [gatePin, setGatePin] = useState("");
 const [repF, setRepF] = useState({ p: "month", c: "All" });
 const [workHrs, setWorkHrs] = useState(() => { try { const v = JSON.parse(lsGet("zs_wh", "null")); return v && v.start >= 0 && v.end >= 0 ? v : { ...DEFAULT_WH }; } catch (e) { return { ...DEFAULT_WH }; } });
 const [isOverridden, setIsOverridden] = useState(() => lsGet("zs_whover", "0") === "1");
 const [tab, setTab] = useState("agenda");
+const [quickAddOpen, setQuickAddOpen] = useState(false);
+const [quickAddText, setQuickAddText] = useState("");
+const [quickAddSchedule, setQuickAddSchedule] = useState(null);
+const [mealRoutines, setMealRoutines] = useState(DEFAULT_MEAL_ROUTINES);
 const [settingsProfileFocus, setSettingsProfileFocus] = useState(false);
 const [plat, setPlat] = useState(REAL || "ios");
 const [toast, setToast] = useState("");
-const [scan, setScan] = useState(null);
 const [remDef, setRemDef] = useState(SAVED.remDef || REM_DEF), [baseCur, setBaseCur] = useState(SAVED.baseCur || detectCur()), [autoRead, setAutoRead] = useState(!!SAVED.autoRead);
 const [snack, setSnack] = useState(null), [snackSec, setSnackSec] = useState(5);
 const [initialChecks] = useState(() => SAVED.checks || [
@@ -388,17 +372,15 @@ const [unl, setUnl] = useState(""), [pinIn, setPinIn] = useState("");
 const { needRefresh, update, dismiss } = useAppUpdate();
 useLayoutEffect(() => { applyFontSize(fontSize); }, [fontSize]);
 useEffect(() => { const q = new URLSearchParams(location.search); if (q.get("add")) setManual(true); }, []);
-const [repO, setRepO] = useState(false), [hgO, setHgO] = useState(false), [rcView, setRcView] = useState(null), [mRc, setMRc] = useState("");
-const [mRcId, setMRcId] = useState("");
-const [imagesMigrated, setImagesMigrated] = useState(!!SAVED.imagesMigrated);
-const [imageMigrationComplete, setImageMigrationComplete] = useState(!!SAVED.imagesMigrated);
-const mRcImage = useStoredImage(mRcId, mRc);
-const rcViewImage = useStoredImage(rcView?.receiptId, rcView?.inlineFallback);
+const [repO, setRepO] = useState(false), [hgO, setHgO] = useState(false);
 const [micHelp, setMicHelp] = useState(false), [restS, setRestS] = useState(SAVED.restS ?? 22), [restE, setRestE] = useState(SAVED.restE ?? 6);
 const [selDate, setSelDate] = useState(todayNow);
 const [cal, setCal] = useState(null), [calDay, setCalDay] = useState(todayNow);
 const [theme, setTheme] = useState(() => { try { return localStorage.getItem("zs_theme") || "dark"; } catch (e) { return "dark"; } });
 const [undo, setUndo] = useState(null), [snz, setSnz] = useState(SAVED.snz || {}), [dis, setDis] = useState(SAVED.dis || {}), [exp, setExp] = useState(false);
+const completionTimer = useRef(null);
+const pendingCompletion = useRef(null);
+const [completionPolicy, setCompletionPolicy] = useState("PROMPT");
 useEffect(() => { document.documentElement.dataset.theme = theme; try { localStorage.setItem("zs_theme", theme); } catch (e) {} const m = document.querySelector("meta[name=theme-color]"); if (m) m.content = theme === "dark" ? "#0D0F12" : theme === "oled" ? "#000000" : "#F4F6F9"; }, [theme]);
 const [listen, setListen] = useState(false);
 const {
@@ -437,92 +419,48 @@ const {
   setMRemC, setMRep, setMRepM, setMSched, setMTitle, setMTried, setManual, setOff, setOpenB, setPriSheet,
   setQ, setSecs, setSkipped, setSortBy, setSortPri, setTouched, setVp, cli, setCli,
 } = useTasks({ saved: SAVED, selectedDate: selDate, categories: CATS, formatTime: fmt, parseCommand: parse, defaultCurrency: SAVED.baseCur || detectCur() });
-const snap = useRef({}), savedAt = useRef(0), first = useRef(true), recRef = useRef(null), imageMigrationStarted = useRef(false), imageMigrationToken = useRef(0);
+const snap = useRef({}), savedAt = useRef(0), first = useRef(true), recRef = useRef(null);
 const taskCollectionsRef = useRef({ extras, backlog, rawExtras, rawBacklog });
 useEffect(() => {
   taskCollectionsRef.current = { extras, backlog, rawExtras, rawBacklog };
 }, [extras, backlog, rawExtras, rawBacklog]);
 const flash = useCallback((m) => { setToast(m); setTimeout(() => setToast(""), m.endsWith(" · Google Drive") ? 2500 : 2600); }, []);
+useEffect(() => {
+  let active = true;
+  initDb()
+    .then(async () => {
+      const [policy, routines] = await Promise.all([
+        readCompletionPolicy(),
+        query("SELECT meal_slot, base_time, default_offset_mins, updated_at FROM meal_routines ORDER BY CASE meal_slot WHEN 'BREAKFAST' THEN 1 WHEN 'LUNCH' THEN 2 WHEN 'DINNER' THEN 3 ELSE 4 END"),
+      ]);
+      if (!active) return;
+      setCompletionPolicy(policy);
+      if (routines.length) setMealRoutines(routines);
+    })
+    .catch((error) => flash("Completion settings could not be loaded: " + error.message));
+  return () => { active = false; };
+}, [flash]);
 const startSnack = (text, fn) => setSnack({ text, fn, k: Date.now() });
+const healthMeals = mealRoutines.map((meal) => [MEAL_LABELS[meal.meal_slot] || meal.meal_slot, clockMinutes(meal.base_time) - 480]);
 const {
   adherence: adh, anchors, cForm, consult, consultState, deleteMedication, doses, emg, emgO,
   emptyMedForm, freq, mealCards, medEdit, medForm, medications, rawMedications, medSheet, openMedForm,
   saveMedication, saveConsultation, setCForm, setConsult, setConsultState, setEmg, setEmgO, setFreq,
   setMedicationFrequency, setMedEdit, setMedForm, replaceMedications, setMedSheet,
-  setShift, setTaken, setVf, setVitO, setVitals, replaceVitals, shift, taken, todayDoses, vf, rawVitals, vitals, vitO,
-} = useHealth({ saved: SAVED, selectedDate: selDate, today: todayNow, meals: MEALS, days: all7, flash, startSnack });
+  setShift, setTaken, setSkippedDoses, skippedDoses, skipMedicationDose, setMedications, takeMedicationDose, setVf, setVitO, setVitals, replaceVitals, shift, taken, todayDoses, vf, rawVitals, vitals, vitO,
+} = useHealth({ saved: { ...SAVED, shift: 0 }, selectedDate: selDate, today: todayNow, meals: healthMeals, days: all7, flash, startSnack });
 useEffect(() => {
 if (first.current) { first.current = false; savedAt.current = SAVED.savedAt || 0; }
 else savedAt.current = Date.now();
-const payload = { version:STORAGE_SCHEMA_VERSION, extras: rawExtras, backlog: rawBacklog, done, skipped, taken, medications: rawMedications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger: rawLedger, budget, creditOpen, mCredit, habits: rawHabits, goals: rawGoals, surplus, notifOn, notifLog: rawNotifLog, hideDetailsOnLockScreen, hideTaskNotesOnLockScreen, checks: rawChecks, notifs: rawNotifs, touched, creditPaid, fontSize, profile, emg, vitals: rawVitals, imagesMigrated, savedAt: savedAt.current, __syncRecords: syncRecords };
+const payload = { version:STORAGE_SCHEMA_VERSION, extras: rawExtras, backlog: rawBacklog, done, skipped, taken, skippedDoses, medications: rawMedications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, ledger: rawLedger, budget, creditOpen, mCredit, habits: rawHabits, goals: rawGoals, surplus, notifOn, notifLog: rawNotifLog, hideDetailsOnLockScreen, hideTaskNotesOnLockScreen, checks: rawChecks, notifs: rawNotifs, touched, creditPaid, fontSize, profile, emg, vitals: rawVitals, savedAt: savedAt.current, __syncRecords: syncRecords };
 snap.current = payload;
 vaultStorage.save(payload)
   .catch((error) => flash("Data could not be saved: " + (error.message || "storage unavailable")));
-}, [rawExtras, rawBacklog, done, skipped, taken, rawMedications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn, rawNotifLog, hideDetailsOnLockScreen, hideTaskNotesOnLockScreen, rawChecks, rawNotifs, touched, creditPaid, fontSize, profile, emg, rawVitals, imagesMigrated, syncRecords, vaultStorage]);
-useEffect(() => {
-  if (SAVED.imagesMigrated || imageMigrationStarted.current) return undefined;
-  imageMigrationStarted.current = true;
-  const token = imageMigrationToken.current;
-  let active = true;
-  migrateImages(SAVED).then((migrated) => {
-    if (!active || token !== imageMigrationToken.current) return;
-    const merge = (current, original, result) => {
-      const sourceById = new Map((original || []).map((item) => [item.id, item]));
-      const migratedById = new Map((result || []).map((item) => [item.id, item]));
-      return current.map((item) => {
-        const source = sourceById.get(item.id);
-        const moved = migratedById.get(item.id);
-        if (!source || !moved?.receiptId || item.receiptId) return item;
-        const field = typeof source.rcpt === "string" && source.rcpt ? "rcpt" : "img";
-        if (!source[field] || item[field] !== source[field]) return item;
-        const merged = { ...item, receiptId: moved.receiptId };
-        delete merged[field];
-        return merged;
-      });
-    };
-    replaceExtras((items) => merge(items, SAVED.extras, migrated.extras));
-    replaceBacklog((items) => merge(items, SAVED.backlog, migrated.backlog));
-    setImagesMigrated(migrated.imagesMigrated === true);
-  }).catch((error) => {
-    console.error("Could not migrate saved task images:", error);
-  }).finally(() => {
-    if (active) setImageMigrationComplete(true);
-  });
-  return () => {
-    active = false;
-    if (imageMigrationToken.current === token) imageMigrationStarted.current = false;
-  };
-}, []);
+}, [rawExtras, rawBacklog, done, skipped, taken, skippedDoses, rawMedications, freq, shift, consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE, rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn, rawNotifLog, hideDetailsOnLockScreen, hideTaskNotesOnLockScreen, rawChecks, rawNotifs, touched, creditPaid, fontSize, profile, emg, rawVitals, syncRecords, vaultStorage]);
 const applyData = async (raw) => {
-imageMigrationToken.current++;
-const hasImages = raw && typeof raw === "object" && Object.prototype.hasOwnProperty.call(raw, "images");
-if (hasImages && (!raw.images || typeof raw.images !== "object" || Array.isArray(raw.images))) {
-  throw new Error("The backup contains an invalid images section.");
-}
-const { images, ...savedData } = raw && typeof raw === "object" ? raw : {};
-let d = migrate(savedData, makeMigrationDefaults(todayNow));
-const hasInlineImages = ["extras", "backlog"].some((key) =>
-  Array.isArray(d[key]) && d[key].some((item) => item && (item.rcpt || item.img)),
-);
-if (hasImages || hasInlineImages) {
-  const entries = hasImages ? Object.entries(images) : [];
-  if (entries.some(([, dataUrl]) => !isImageDataUrl(dataUrl))) {
-    throw new Error("The backup contains an invalid image.");
-  }
-  const cleared = await clearImages();
-  if (!cleared && entries.length) throw new Error("Could not restore backup images. Check storage and try again.");
-  for (const [id, dataUrl] of entries) {
-    if (typeof dataUrl !== "string" || !(await putImage(id, dataUrl))) {
-      throw new Error("Could not restore backup images. Check storage and try again.");
-    }
-  }
-}
-if (!hasImages && (!d.imagesMigrated || hasInlineImages)) {
-  if (hasInlineImages) d.imagesMigrated = false;
-  d = await migrateImages(d);
-}
+let d = migrate(raw && typeof raw === "object" ? raw : {}, makeMigrationDefaults(todayNow));
 replaceExtras(d.extras); replaceBacklog(d.backlog); setDone(d.done); setTaken(d.taken);
-setImagesMigrated(d.imagesMigrated === true);
+setSkippedDoses(d.skippedDoses || {});
 replaceMedications(migrateMedications(d.medications, []));
 setFreq(d.freq); setShift(d.shift); setConsultState(d.consultState); setOff(d.off); setCompact(d.compact);
 setSnz(d.snz); setDis(d.dis); setRemDef(d.remDef); setBaseCur(d.baseCur); setAutoRead(d.autoRead);
@@ -530,7 +468,6 @@ setRestS(d.restS); setRestE(d.restE); replaceLedger(d.ledger); setBudget(d.budge
 replaceHabits(d.habits); replaceGoals(d.goals); setSurplus(d.surplus); setNotifOn(d.notifOn); replaceNotifLog(d.notifLog); setHideDetailsOnLockScreen(d.hideDetailsOnLockScreen); setHideTaskNotesOnLockScreen(d.hideTaskNotesOnLockScreen); replaceChecks(d.checks);
 replaceNotifs(d.notifs); setTouched(d.touched); setCreditPaid(d.creditPaid); setFontSize(d.fontSize || (d.smallText ? "small" : "medium")); setProfile(d.profile || {}); setEmg(d.emg); replaceVitals(d.vitals);
 setSyncRecords(d.__syncRecords);
-setImageMigrationComplete(true);
 return d;
 };
 const {
@@ -540,35 +477,20 @@ const {
   setSetup, setup, setupDone, settingsUnlocked, verifyPin,
 } = useSecurity({ savedPin: SAVED.pin, tab, flash });
 const syncStateRef = useRef(false);
-syncStateRef.current = plat === "android" && !locked && imageMigrationComplete;
+syncStateRef.current = (plat === "android" || plat === "ios") && !locked;
 const canSync = useCallback(() => syncStateRef.current && vault.canAccess(), [vault.canAccess]);
 const {
-  open: dOpen, setOpen: setDOpen, connected, status: dStatus, busy: dBusy, error: dErr,
-  lastSyncedAt: driveLastSyncedAt, lastResult: driveLastResult,
-  linked, autoSync, sync, toggleAuto, disconnect: driveOff, driveEncrypt, toggleEncrypt,
-  setPassphrase, clearPassphrase, passphrasePrompt: drivePassphrasePrompt,
+  open: dOpen, setOpen: setDOpen, connected, busy: dBusy, error: dErr,
+  lastSyncedAt: driveLastSyncedAt,
+  linked, autoSync, sync, toggleAuto, disconnect: driveOff,
+  passphrasePrompt: drivePassphrasePrompt, passphraseMode: drivePassphraseMode,
   passphraseError: drivePassphraseError, submitPassphrase: submitDrivePassphrase,
-  cancelPassphrase: cancelDrivePassphrase, modeChangePrompt: driveModeChange,
-  confirmModeChange: confirmDriveModeChange, cancelModeChange, close: closeDriveSheet, runWhenSyncIdle,
-  safetyPrompt, downloadPreSyncBackup, continueAfterSafetyBackup, cancelSafetyBackup,
-  recoveryPrompt, restoreFromDrive, reinitializeDrive,
-  forceFullResyncFromDrive, downloadForceResyncBackup,
+  cancelPassphrase: cancelDrivePassphrase, close: closeDriveSheet,
   waitForIdle: waitForDriveIdle,
   cancelForVaultLock: cancelDriveForVaultLock,
 } = useDriveSync({
-  platform: plat,
-  saved: snap,
-  applyData,
-  commitState: async (state) => {
-    const unchanged = JSON.stringify(snap.current) === JSON.stringify(state);
-    await vaultStorage.save(state);
-    snap.current = state;
-    if (!unchanged) await applyData(state);
-  },
+  platform: window.Capacitor?.getPlatform?.() || "web",
   canSync,
-  collectBackup,
-  storePreSyncBackup: (state) => vault.writeValue(PRESYNC_BACKUP_KEY, state),
-  loadPreSyncBackup: () => vault.readValue(PRESYNC_BACKUP_KEY, null),
   flash,
   clock,
   rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift, consultState, off, compact,
@@ -580,106 +502,41 @@ useEffect(() => vault.registerBeforeLock(async () => {
   await waitForDriveIdle();
   await vaultStorage.flush();
 }), [cancelDriveForVaultLock, vault.registerBeforeLock, vaultStorage, waitForDriveIdle]);
-const purgeStarted = useRef(false);
-useEffect(() => {
-  if (purgeStarted.current || dBusy || !imageMigrationComplete) return undefined;
-  let lastRunAt = 0;
-  try {
-    lastRunAt = Number(localStorage.getItem(PURGE_LAST_RUN_KEY)) || 0;
-  } catch {}
-  const startedAt = Date.now();
-  if (lastRunAt > 0 && startedAt < lastRunAt + DAY_MS) {
-    purgeStarted.current = true;
-    return undefined;
-  }
-
-  let active = true;
-  let retryTimer;
-  const attemptPurge = async () => {
-    if (!active) return;
-    try {
-      const acquired = await runWhenSyncIdle(async () => {
-        const now = Date.now();
-        const current = snap.current;
-        const result = purgeState(current, { now, lastSyncedAt: getLastSyncedAt() });
-        const purgedTotal = Object.values(result.purgedCounts).reduce((total, count) => total + count, 0);
-        if (purgedTotal) {
-          const imageResults = await persistPurgeResult(result, {
-            persist: (state) => vaultStorage.save(state),
-            deleteImage,
-          });
-          snap.current = result.state;
-
-          const taskIds = getPurgedRowIds(
-            [...(current.extras || []), ...(current.backlog || [])],
-            [...(result.state.extras || []), ...(result.state.backlog || [])],
-          );
-          const medicationIds = getPurgedRowIds(current.medications, result.state.medications);
-          const notifLogIds = getPurgedRowIds(current.notifLog, result.state.notifLog);
-          const removePurgedRows = (rows, ids) =>
-            rows.filter((row) => row?.deleted !== true || !ids.has(String(row.id)));
-          if (taskIds.size) {
-            replaceExtras((rows) => removePurgedRows(rows, taskIds));
-            replaceBacklog((rows) => removePurgedRows(rows, taskIds));
-            setDone((value) => removeObjectKeys(value, taskIds));
-            setSkipped((value) => removeObjectKeys(value, taskIds));
-            setTouched((value) => Array.isArray(value) ? value.filter((id) => !taskIds.has(String(id))) : value);
-          }
-          if (medicationIds.size) {
-            replaceMedications((rows) => removePurgedRows(rows, medicationIds));
-            setTaken((value) => {
-              const prefixes = [...medicationIds].map((id) => id + "|");
-              const entries = Object.entries(value || {}).filter(([key]) =>
-                !prefixes.some((prefix) => key.startsWith(prefix)),
-              );
-              return entries.length === Object.keys(value || {}).length ? value : Object.fromEntries(entries);
-            });
-            setFreq((value) => removeObjectKeys(value, medicationIds));
-            setConsultState((value) => removeObjectKeys(value, medicationIds));
-          }
-          if (notifLogIds.size) {
-            replaceNotifLog((rows) => removePurgedRows(rows, notifLogIds));
-          }
-
-          const failedImages = imageResults.filter((item) => !item.deleted).map((item) => item.id);
-          if (failedImages.length) {
-            console.warn("Could not remove purged task images:", failedImages);
-            flash("Some orphaned task images could not be deleted");
-          }
-        }
-        if (plat === "android" && result.fullResyncRequired) {
-          flash("Full Drive resync required before old records can be purged");
-        }
-        try {
-          localStorage.setItem(PURGE_LAST_RUN_KEY, String(now));
-        } catch (error) {
-          console.warn("Could not save the purge run timestamp:", error);
-        }
-      });
-      if (acquired) {
-        purgeStarted.current = true;
-        return;
-      }
-      retryTimer = setTimeout(attemptPurge, 1000);
-    } catch (error) {
-      purgeStarted.current = true;
-      console.error("Could not purge expired records:", error);
-      flash("Expired records could not be purged");
-    }
-  };
-  const timer = setTimeout(attemptPurge, 500);
-  return () => {
-    active = false;
-    clearTimeout(timer);
-    if (retryTimer) clearTimeout(retryTimer);
-  };
-}, [
-  dBusy, imageMigrationComplete, plat, runWhenSyncIdle, vaultStorage,
-  replaceExtras, replaceBacklog, replaceMedications, replaceNotifLog,
-  setDone, setSkipped, setTouched, setTaken, setFreq, setConsultState, flash,
-]);
 const startVoice = () => { const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) { flash("Voice input isn't supported in this browser. Try Chrome or Safari."); return; } if (listen) { recRef.current && recRef.current.stop(); return; } const r = new SR(); r.lang = navigator.language || "en-US"; r.interimResults = true; r.continuous = false; r.onstart = () => setListen(true); r.onresult = (e) => { const t = Array.from(e.results).map((x) => x[0].transcript).join(" ").trim(); setMTitle((t.charAt(0).toUpperCase() + t.slice(1)).slice(0, LIM.title)); if (e.results[e.results.length - 1].isFinal) { const pv = parseVoice(t, { baseCur, today: todayNow, weekday: clock.getDay() }); setMTitle(pv.title.slice(0, LIM.title)); setMNotes(pv.notes.slice(0, LIM.notes)); setMCode(pv.code); if (pv.amt != null) { setMAmt(String(pv.amt)); setMCur(pv.cur); if (pv.cur === baseCur) setMRate(""); } if (pv.date) setMDate(pv.date); if (pv.time != null) { setMSched(true); setMHH(p2(Math.floor(pv.time / 60))); setMMM(p2(pv.time % 60)); } setVp({ heard: t, ...pv }); } }; r.onerror = (e) => { setListen(false); if (e.error === "not-allowed" || e.error === "service-not-allowed") setMicHelp(true); else flash(e.error === "no-speech" ? "I didn't hear anything. Tap Voice Add and try again." : "Didn't catch that. Please try again."); }; r.onend = () => setListen(false); recRef.current = r; try { r.start(); } catch (e) { setListen(false); } };
-useEffect(() => { if (!undo) return; const i = setTimeout(() => setUndo(null), 5000); return () => clearTimeout(i); }, [undo]);
+const startQuickAddVoice = () => {
+  setQuickAddOpen(true);
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    flash("Voice input isn't supported in this browser. Try Chrome or Safari.");
+    return;
+  }
+  if (listen) {
+    recRef.current?.stop();
+    return;
+  }
+  const recognition = new SpeechRecognition();
+  recognition.lang = navigator.language || "en-US";
+  recognition.interimResults = true;
+  recognition.continuous = false;
+  recognition.onstart = () => setListen(true);
+  recognition.onresult = (event) => {
+    const text = Array.from(event.results).map((result) => result[0].transcript).join(" ").trim();
+    setQuickAddText(text);
+  };
+  recognition.onerror = (event) => {
+    setListen(false);
+    if (event.error === "not-allowed" || event.error === "service-not-allowed") setMicHelp(true);
+    else flash(event.error === "no-speech" ? "I didn't hear anything. Try again." : "Didn't catch that. Please try again.");
+  };
+  recognition.onend = () => setListen(false);
+  recRef.current = recognition;
+  try {
+    recognition.start();
+  } catch (error) {
+    setListen(false);
+    flash("Voice input couldn't start: " + error.message);
+  }
+};
 useEffect(() => { const i = setInterval(() => setClock(new Date()), 5000); return () => clearInterval(i); }, []);
 const secCats = CATS.map((c) => [c, allItems.filter((t) => t.cat === c).length + (c === "Health" ? medications.length : 0)]).filter((x) => x[1]);
 const sectionCategories = secCats.map(([category]) => category);
@@ -726,25 +583,89 @@ if (moveTaskBetween(item.id, "extras", scheduled)) {
 }
 };
 const isLocked = (id) => !!done[id] && done[id] !== todayNow;
+const finalizeCompletion = async (action, record = pendingCompletion.current) => {
+  if (!record) return;
+  if (completionTimer.current) completionTimer.current();
+  completionTimer.current = null;
+  pendingCompletion.current = null;
+  setUndo(null);
+  if (record.type === "dose") {
+    if (action === "UNDO") {
+      setTaken((current) => {
+        const next = { ...current };
+        delete next[record.id + "|" + record.date];
+        return next;
+      });
+      setMedications((items) => items.map((item) => item.id === record.medicationId
+        ? { ...item, day: Math.max(0, item.day - 1), updatedAt: Date.now() }
+        : item));
+    }
+    try {
+      await applyDoseCompletionAction(record.id, action);
+    } catch (error) {
+      flash("Dose completion could not be saved: " + error.message);
+    }
+    return;
+  }
+  if (action === "UNDO") {
+    setDone((current) => { const next = { ...current }; delete next[record.id]; return next; });
+  } else if (action === "DELETE") {
+    setExtras((items) => items.filter((item) => item.id !== record.id));
+    setBacklog((items) => items.filter((item) => item.id !== record.id));
+    setDone((current) => { const next = { ...current }; delete next[record.id]; return next; });
+  } else {
+    setExtras((items) => items.map((item) => item.id === record.id ? { ...item, deleted: true } : item));
+    setBacklog((items) => items.map((item) => item.id === record.id ? { ...item, deleted: true } : item));
+  }
+  try {
+    await applyTaskCompletionAction(record.id, action);
+  } catch (error) {
+    flash("Task completion could not be saved: " + error.message);
+  }
+};
+const showCompletionToast = (record) => {
+  const previous = pendingCompletion.current;
+  if (previous) void finalizeCompletion(completionActionForTimeout(previous.policy), previous);
+  const pending = { ...record, policy: completionPolicy, k: Date.now() };
+  pendingCompletion.current = pending;
+  setUndo(pending);
+  completionTimer.current = scheduleCompletionTimeout(() => {
+    void finalizeCompletion(completionActionForTimeout(pending.policy), pending);
+  });
+};
+useEffect(() => () => {
+  if (completionTimer.current) completionTimer.current();
+}, []);
+const markTaskCompleted = (task) => {
+  const completedAt = Date.now();
+  setSkipped((current) => { const next = { ...current }; delete next[task.id]; return next; });
+  setDone((current) => ({ ...current, [task.id]: todayNow }));
+  updateRow("dynamic_tasks", "id", task.id, {
+    is_completed: 1,
+    completed_at: completedAt,
+  }).catch((error) => flash("Task completion could not be saved: " + error.message));
+  showCompletionToast({ type: "task", id: task.id, title: task.title, completedAt });
+};
 const toggleDone = (t) => {
 setTouched((x) => (x.includes(t.id) ? x : [...x, t.id]));
 if (done[t.id]) {
   if (isLocked(t.id) && !confirm("Unlock this past completed item and correct it?")) return;
+  if (pendingCompletion.current?.type === "task" && pendingCompletion.current.id === t.id) {
+    void finalizeCompletion("UNDO");
+    setSkipped((s) => { const n = { ...s }; delete n[t.id]; return n; });
+    return;
+  }
   setDone((d) => { const n = { ...d }; delete n[t.id]; return n; });
   setSkipped((s) => { const n = { ...s }; delete n[t.id]; return n; });
   setUndo(null);
   return;
 }
 setSkipped((s) => { const n = { ...s }; delete n[t.id]; return n; });
-setDone((d) => ({ ...d, [t.id]: todayNow }));
-setUndo({ id: t.id, title: t.title, k: Date.now() });
+markTaskCompleted(t);
 };
-const undoDone = () => { setDone((d) => { const n = { ...d }; delete n[undo.id]; return n; }); setUndo(null); };
 const completeTask = (task) => {
   if (isLocked(task.id) && !confirm("Unlock this past completed item and mark it completed again?")) return;
-  setSkipped((s) => { const n = { ...s }; delete n[task.id]; return n; });
-  setDone((d) => ({ ...d, [task.id]: todayNow }));
-  setUndo({ id: task.id, title: task.title, k: Date.now() });
+  markTaskCompleted(task);
 };
 const skipTask = (task) => {
   if (isLocked(task.id) && !confirm("Unlock this past completed item and mark it skipped?")) return;
@@ -778,11 +699,11 @@ const {
   fmt, flash, today: todayNow, dateFormat: dfmt,
   mCode, mTitle, mNotes, mDate, mDateS, mHH, mMM, mNum, mSched, mHeavy,
   mTried, mAlreadyDid, mPri, mAmt, mCur, mRate, mRem, mRemC, mRep, mRepM, mPay, mCredit,
-  mRc, mRcId, baseCurrency: baseCur, restS, restE, preview, cli, selectedDate: selDate, toMin,
+  baseCurrency: baseCur, restS, restE, preview, cli, selectedDate: selDate, toMin,
   choreRe, isLocked, done, ed, extras, backlog, touched, create,
   setMTitle, setMCode, setMHeavy, setMPri, setMNotes, setMDate,
   setMHH, setMMM, setMNum, setCli, setBadge, setManual, setMTried, setMRem, setMRemC, setMPay,
-  setMCredit, setMRepM, setMRc, setMRcId, setMRep, setMAmt, setMRate, setMSched,
+  setMCredit, setMRepM, setMRep, setMAmt, setMRate, setMSched,
   setMAlreadyDid, setMKeys, setExtras, setBacklog, setDone, setTouched, setEd,
 });
 const mPastWarning = mSched && !mAlreadyDid && isPastSchedule(mDate, mTime);
@@ -803,7 +724,7 @@ useEffect(() => {
 }, [tab, settingsProfileFocus, hasSettingsAccess]);
 useEffect(() => { try { localStorage.setItem("zs_wh", JSON.stringify(workHrs)); localStorage.setItem("zs_whover", isOverridden ? "1" : "0"); } catch (e) {} }, [workHrs, isOverridden]);
 const effWH = getWH(isOverridden, workHrs), effSpan = whSpan(effWH);
-const setWhPart = (k, part, val) => { const cur = workHrs[k], h = part === "h" ? +val : Math.floor(cur / 60), mi = part === "m" ? +val : cur % 60, nx = { ...workHrs, [k]: h * 60 + mi }; if (nx.start === nx.end) { flash("Start and end times can't be the same"); return; } setWorkHrs(nx); };
+const setWhPart = (k, part, val) => { const cur = workHrs[k], h = part === "h" ? +val : Math.floor(cur / 60), mi = part === "m" ? +val : cur % 60, nx = { ...workHrs, [k]: h * 60 + mi }; if (nx.end <= nx.start) { flash("End time must be later than start time."); return; } setWorkHrs(nx); };
 const recentTitles = [...new Set([...extras].reverse().map((t) => t.title))].slice(0, 40);
 const PRI_COL = { High: C.red, Medium: C.am, Low: C.em };
 const openPri = (t) => { if (isLocked(t.id) && !confirm("Unlock this past completed item and change its priority?")) return; setDone((d) => isLocked(t.id) ? (() => { const n = { ...d }; delete n[t.id]; return n; })() : d); setPriSheet(t.id); };
@@ -843,7 +764,7 @@ const finItems = todayTasks.filter((t) => t.amt != null), sumOf = (a) => a.reduc
 const finTotal = { n: finItems.length, sum: sumOf(finItems), paid: sumOf(finItems.filter(isPaid)), pend: sumOf(finItems.filter((t) => !isPaid(t))) }, finAllPend = sumOf(tasks.filter((t) => t.amt != null && !isPaid(t)));
 const monthKey = todayNow.slice(0, 7);
 const shoppingRows = ledger.filter((row) => row.kind === "shopping");
-const fRows = [...ledger.filter((row) => row.kind !== "shopping" && (row.date || "").startsWith(monthKey)).map((l) => ({ k: l.id, name: l.name, amt: l.amt, inc: l.inc, credit: l.credit, led: true })), ...tasks.filter((t) => t.amt != null && (t.date || "").startsWith(monthKey)).map((t) => ({ k: t.id, name: t.title, amt: baseAmt(t, baseCur), inc: false, credit: !!t.credit, receiptId: t.receiptId, rcpt: t.rcpt }))];
+const fRows = [...ledger.filter((row) => row.kind !== "shopping" && (row.date || "").startsWith(monthKey)).map((l) => ({ k: l.id, name: l.name, amt: l.amt, inc: l.inc, credit: l.credit, led: true })), ...tasks.filter((t) => t.amt != null && (t.date || "").startsWith(monthKey)).map((t) => ({ k: t.id, name: t.title, amt: baseAmt(t, baseCur), inc: false, credit: !!t.credit }))];
 const { income: totInc, expenses: totExp, creditUsed: txCreditUsed } = ledgerTotals(fRows);
 const net = totInc - totExp;
 const credUsed = Math.max(0, creditOpen + txCreditUsed - creditPaid);
@@ -967,11 +888,10 @@ const enableDeviceEncryption = async (passphrase) => {
       snap.current,
       passphrase,
       vault.activateVault,
-      ({ dek, storage }) => prepareImageVaultMigration(dek, storage),
     );
     flash(result.cleanupWarning
-      ? "Encryption enabled; image cleanup is pending: " + result.cleanupWarning
-      : "On-device data and images encrypted");
+      ? "Encryption enabled"
+      : "On-device data encrypted");
   } finally {
     vaultMigrationRunning.current = false;
   }
@@ -986,10 +906,9 @@ const disableDeviceEncryption = async (passphrase) => {
     const result = await vaultStorage.migrateFromVault(
       passphrase,
       ({ state }) => vault.disableVault(state),
-      ({ dek, storage }) => prepareImageVaultDecryption(dek, storage),
     );
     if (result.cleanupWarning) {
-      flash("Encryption turned off; image cleanup is pending: " + result.cleanupWarning);
+      flash("Encryption turned off; local cleanup is pending: " + result.cleanupWarning);
     } else {
       flash("Encryption turned off");
     }
@@ -1008,9 +927,7 @@ const restoreJson = (e) => {
     await vaultStorage.save(d);
     flash("Backup restored");
   }).catch((error) => {
-    if (error.message && error.message.startsWith("Could not restore backup images")) {
-      flash(error.message);
-    } else if (error === 0 || error instanceof SyntaxError) {
+    if (error === 0 || error instanceof SyntaxError) {
       flash("That isn't a valid ZenSchedule backup");
     } else {
       flash("Backup could not be restored: " + (error.message || "unknown error"));
@@ -1022,7 +939,7 @@ const clearAll = () => {
     flash("Wait for on-device encryption to finish before clearing data.");
     return;
   }
-  clearImages().then(async () => {
+  (async () => {
     for (const key of [
       LS_KEY,
       LAST_ACTIVE_KEY,
@@ -1036,27 +953,12 @@ const clearAll = () => {
       await vaultStorage.removeKey(key);
     }
     location.reload();
-  }).catch((error) => flash("Data could not be cleared: " + (error.message || "storage unavailable")));
+  })().catch((error) => flash("Data could not be cleared: " + (error.message || "storage unavailable")));
 };
 const toggleHabit = (id) => setHabits((hs) => toggleHabitDate(hs, id, todayNow));
 const addHabit = () => { if (!hName.trim()) return; setHabits((h) => [...h, { id: createDeviceScopedId("h"), name: hName.trim().slice(0, 30), log: [] }]); setHName(""); };
 const addGoal = () => { if (!gForm.name.trim() || !(+gForm.target > 0)) { flash("Enter a goal name and target amount"); return; } const target = +gForm.target, take = Math.min(surplus, target); setGoals((g) => [...g, { id: createDeviceScopedId("g"), name: gForm.name.trim().slice(0, 30), target, saved: take }]); if (take > 0) { setSurplus((x) => x - take); flash(fm(take) + " allocated from Unallocated Surplus"); } setGForm({ name: "", target: "" }); };
 const allocGoal = (id) => { const v = +gAdd[id]; if (!(v > 0)) { flash("Enter an amount to save"); return; } const i0 = goals.findIndex((g) => g.id === id), order = [...goals.slice(i0), ...goals.slice(0, i0)], add = {}; let left = v; for (const g of order) { if (left <= 0) break; const put = Math.min(Math.max(0, g.target - g.saved), left); if (put > 0) { add[g.id] = put; left -= put; } } setGoals((gs) => gs.map((g) => (add[g.id] ? { ...g, saved: Math.min(g.target, g.saved + add[g.id]) } : g))); if (left > 0.005) setSurplus((x) => x + left); setGAdd((a) => ({ ...a, [id]: "" })); const moved = order.filter((g) => add[g.id] && g.id !== id).map((g) => g.name); flash(left > 0.005 ? "All goals are full. " + fm(left) + " added to Unallocated Surplus" : moved.length ? "Overflow moved to: " + moved.join(", ") : "Savings added"); };
-const compressImg = (file) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, 800 / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL("image/jpeg", 0.6)); }; im.onerror = () => res(""); im.src = fr.result; }; fr.onerror = () => res(""); fr.readAsDataURL(file); });
-const discardDraftReceipt = () => { if (mRcId) deleteImage(mRcId); setMRc(""); setMRcId(""); };
-const pickRc = async (e) => {
-  const f = e.target.files && e.target.files[0];
-  e.target.value = "";
-  if (!f) return;
-  const dataUrl = await compressImg(f);
-  if (!dataUrl) { flash("Couldn't read that image"); return; }
-  const receiptId = newImageId();
-  const stored = await putImage(receiptId, dataUrl);
-  if (!stored) await deleteImage(receiptId);
-  if (mRcId) await deleteImage(mRcId);
-  setMRc(dataUrl);
-  setMRcId(stored ? receiptId : "");
-};
 const enableNotif = () => { if (!("Notification" in window)) { flash("Notifications aren't supported in this browser."); return; } Notification.requestPermission().then((r) => { setNotifOn(r === "granted"); flash(r === "granted" ? "Notifications enabled" : "Notifications blocked. Allow them in site settings."); }); };
 const setBrowserNotifications = async (enabled) => {
   if (!enabled) {
@@ -1325,35 +1227,18 @@ useEffect(() => {
   show();
 }, [alarm && alarm.key, clock.getMinutes(), hideDetailsOnLockScreen, hideTaskNotesOnLockScreen, notifOn]);
 useEffect(() => { if (!alarm || logSeen.current[alarm.key]) return; logSeen.current[alarm.key] = 1; setNotifLog((rows) => appendNotificationLogRows(rows, [{ id: createDeviceScopedId(), key: alarm.key, d: todayNow, title: alarm.title, kind: alarm.kind, at: fmt(alarm.at) }], rawNotifLog)); }, [alarm && alarm.key, rawNotifLog, setNotifLog]);
-const { exportCsv, exportPdf } = usePdfExport({
+const { exportCsv } = useDataExport({
   tasks, backlog, done, skipped, todayNow, nowMin, fmt, baseCur, isPaid, fRows,
   totInc, totExp, monthKey, net, budget, doses, DAYS, freq, taken, consultState,
   taskStatus, flash, setExp,
 });
 const QUICK = [["Take Vitamins", "HC"], ["Lunch", "PT"], ["Pay Bill", "FI"], ["Call Doctor", "HC"], ["Water Plants", "HM"], ["Workout", "FN"]];
-const onFile = async (e) => {
-const f = e.target.files[0]; e.target.value = "";
-if (!f) return;
-setScan({ stage: "busy", mode: scan.mode, progress: 0 });
-try {
-const big = await scale(f, 1600), small = await scale(f, 160);
-const T = await loadTess();
-const { data } = await T.recognize(big, "eng", { logger: (m) => { if (m.status === "recognizing text") setScan((s) => ({ ...s, progress: Math.round(m.progress * 100) })); } });
-const text = data.text.trim();
-setScan((s) => ({ ...s, stage: "done", img: small, text, res: analyze(text, s.mode) }));
-} catch (err) { setScan((s) => ({ ...s, stage: "error", err: err.message || "Could not read this image." })); }
+const quickAdd = () => {
+  setQuickAddText("");
+  setQuickAddSchedule(null);
+  setQuickAddOpen(true);
 };
-const saveScan = async () => {
-const receiptId = newImageId();
-const stored = await putImage(receiptId, scan.img);
-if (!stored) await deleteImage(receiptId);
-create({ code: scan.res.code, title: scan.res.title, notes: scan.res.summary, extra: { text: scan.text, ...(stored ? { receiptId } : { img: scan.img }) } });
-setScan(null); setTab("agenda"); setDrawer(true);
-};
-const quickAdd = () => { const n = new Date(); setMDate(isoOf(n)); { let h = n.getHours(), mi = Math.ceil(n.getMinutes() / 15) * 15; if (mi >= 60) { mi = 0; h = (h + 1) % 24; if (h === 0) setMDate(addDays(isoOf(n), 1)); } setMHH(p2(h)); setMMM(p2(mi)); } setMSched(true); setMAlreadyDid(false); setMMode("form"); setMTried(false); setManual(true); };
-const anySheetOpen = Boolean(locked || navO || cal || secs || ed || deleteChoice || scan || consult || manual || dOpen || medSheet || emgO || vitO || histO || chkO || missedOpen || notifO || priSheet || rcView || hgO || micHelp || vp);
-const areaFinanceFormOpen = tab === "areas" && !off.Finance;
-
+const anySheetOpen = Boolean(locked || navO || quickAddOpen || cal || secs || ed || deleteChoice || consult || manual || dOpen || medSheet || emgO || vitO || histO || chkO || missedOpen || notifO || priSheet || hgO || micHelp || vp);
 const ios = plat === "ios";
 const frame = !REAL;
 useLayoutEffect(() => {
@@ -1363,14 +1248,9 @@ const topBar = { background: C.bg, zIndex: 25, borderBottom: ios ? "0.5px solid 
 const navBar = { zIndex: 25, height: "calc(var(--nh) + var(--sab))", borderTop: ios ? "0.5px solid var(--hair)" : "none", boxShadow: ios ? "none" : "0 -2px 8px rgba(0,0,0,.5)" };
 const vars = { "--sb": frame ? (ios ? "54px" : "30px") : "env(safe-area-inset-top, 0px)", "--hh": "52px", "--nh": ios ? "50px" : "64px", "--sab": frame ? (ios ? "24px" : "14px") : "env(safe-area-inset-bottom, 0px)", "--top": "calc(var(--sb) + var(--hh))" };
 const rootStyle = frame ? { ...vars, width: "var(--app-width)", height: 784, background: C.bg, borderRadius: ios ? 48 : 30, border: (ios ? 8 : 6) + "px solid var(--frame)" } : { ...vars, position: "fixed", inset: 0, background: C.bg };
-const navs = [["agenda", "Agenda", CalendarClock], ["cli", "CLI Add", Terminal], ["health", "Health", HeartPulse], ["areas", "Areas", LayoutGrid]];
+const navs = [["agenda", "Today", CalendarClock], ["calendar", "Calendar", CalendarDays], ["health", "Meds", HeartPulse], ["me", "Me", User]];
 const hh = String(clock.getHours()).padStart(2, "0") + ":" + String(clock.getMinutes()).padStart(2, "0");
 
-const stripDays = Array.from({ length: 15 }, (_, index) => addDays(selDate, index - 7));
-const selectedDay = new Date(selDate + "T00:00:00");
-const selectedDateLabel = selDate === todayNow
-  ? "Today"
-  : `${selectedDay.toLocaleDateString("en-GB", { weekday: "short" })}, ${selectedDay.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
 const stripTasksByDate = useMemo(() => {
   const grouped = {};
   tasks.forEach((task) => {
@@ -1389,96 +1269,6 @@ const dots = (date, selected, byDate = stripTasksByDate) => {
     </span>
   );
 };
-useEffect(() => {
-  const selectedTile = stripRef.current?.querySelector(`[data-date="${selDate}"]`);
-  if (!selectedTile) return;
-  const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-  selectedTile.scrollIntoView({ behavior, block: "nearest", inline: "center" });
-}, [selDate]);
-const hiddenSections = Object.values(off).some(Boolean);
-const dateBar = (
-<div className="space-y-1">
-  <div className="flex h-11 items-center justify-between gap-2">
-    <div className="min-w-0">
-      <p className="truncate" style={{ fontSize: "var(--fs-lg)", fontWeight: 700 }}>
-        {selectedDateLabel}
-      </p>
-      <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>{selDate.slice(0, 4)}</p>
-    </div>
-    <div className="flex shrink-0 items-center gap-0.5">
-      <IconButton
-        icon={CalendarDays}
-        label="Open calendar"
-        onClick={() => { setCal({ y: +selDate.slice(0, 4), m: +selDate.slice(5, 7) - 1, view: "month", pick: "sel", wk: selDate }); setCalDay(selDate); }}
-      />
-      {tab === "agenda" && <IconButton icon={hiddenSections ? EyeOff : Eye} label="Show or hide sections" onClick={() => setSecs(true)} />}
-      {selDate !== todayNow && <Button variant="secondary" size="sm" onClick={() => setSelDate(todayNow)}>Today</Button>}
-    </div>
-  </div>
-  <div
-    ref={stripRef}
-    className="flex min-w-0 gap-1.5 overflow-x-auto px-3"
-    style={{
-      scrollSnapType: "x mandatory",
-      scrollPaddingInline: 12,
-      scrollbarWidth: "none",
-      WebkitOverflowScrolling: "touch",
-      maskImage: "linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent)",
-      WebkitMaskImage: "linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent)",
-    }}
-  >
-    {stripDays.map((date) => {
-      const selected = date === selDate;
-      const isToday = date === todayNow;
-      return (
-        <button
-          key={date}
-          data-date={date}
-          onClick={() => setSelDate(date)}
-          aria-label={date}
-          aria-pressed={selected}
-          className="flex shrink-0 flex-col items-center justify-center"
-          style={{
-            width: 48,
-            minWidth: 48,
-            height: 60,
-            minHeight: 60,
-            borderRadius: 14,
-            scrollSnapAlign: "center",
-            background: selected ? "var(--blue)" : "var(--card)",
-            color: selected ? "#fff" : "var(--t1)",
-            boxShadow: isToday && !selected ? "inset 0 0 0 1.5px var(--blue)" : "none",
-          }}
-        >
-          <span style={{ color: selected ? "rgba(255,255,255,.8)" : "var(--t2)", fontSize: "var(--fs-xs)" }}>
-            {DAYS[(new Date(date + "T00:00:00").getDay() + 6) % 7]}
-          </span>
-          <span className="tabular-nums" style={{ color: selected ? "#fff" : "var(--t1)", fontSize: "var(--fs-md)", fontWeight: 700 }}>
-            {date.slice(8)}
-          </span>
-          {dots(date, selected)}
-        </button>
-      );
-    })}
-  </div>
-</div>
-);
-const agendaChips = (
-<div className="flex items-center gap-2 pb-2">
-<div className="flex-1 min-w-0 flex gap-2 overflow-x-auto">
-{agendaCats.length > 0 && <Chip size="sm" on={!selCat} onClick={() => setACat(null)}>All {todayTasks.filter((t) => !done[t.id] && !skipped[t.id]).length || "\u2713"}</Chip>}
-{agendaCats.map(([c, n]) => <Chip key={c} size="sm" on={selCat === c} onClick={() => setACat(selCat === c ? null : c)}>{c} {n || "\u2713"}</Chip>)}
-</div>
-<OverflowMenu
-  icon={ArrowUpDown}
-  label={`Sort: ${sortPri ? "Priority" : "Time"}`}
-  items={[
-    { label: "Time", icon: sortPri ? undefined : Check, onClick: () => setSortPri(false) },
-    { label: "Priority", icon: sortPri ? Check : undefined, onClick: () => setSortPri(true) },
-  ]}
-/>
-</div>
-);
 const pinPad = (len, onDone, bioHandler) => (
   <PinPad
     len={len}
@@ -1504,7 +1294,7 @@ const bestStreak = Math.max(0, ...habits.map((h) => streakOf(h.log, todayNow)));
 const dashItems = tasks.filter((t) => t.date === todayNow && !done[t.id] && !skipped[t.id] && t.t != null).sort(byPriority).slice(0, 5);
 const wst = whStats(tasks.filter((t) => t.date === todayNow && t.cat === "Official"), effWH);
 const repCats = ["All", ...new Set(tasks.map((t) => t.cat))], repRows = tasks.filter((t) => (repF.p === "all" || (t.date || "").startsWith(monthKey)) && (repF.c === "All" || t.cat === repF.c)).sort((a, b) => (b.date || "").localeCompare(a.date || "") || a.t - b.t).slice(0, 60);
-const ReportsView = <ReportsViewComponent data={{ C, PRI_COL, adh, baseCur, done, fmt, fm, isoToFmt, monthCounts, monthKey, net, nowMin, repCats, repF, repRows, skipped, taskStatus, todayNow, totExp, totInc }} actions={{ setRepF, openHistory: () => setHistO(true), openVitals: () => setVitO(true), shareToday, exportCsv, exportPdf }} lockedContent={!hasReportAccess ? unlockPanel("reports") : null} />;
+const ReportsView = <ReportsViewComponent data={{ C, PRI_COL, adh, baseCur, done, fmt, fm, isoToFmt, monthCounts, monthKey, net, nowMin, repCats, repF, repRows, skipped, taskStatus, todayNow, totExp, totInc }} actions={{ setRepF, openHistory: () => setHistO(true), openVitals: () => setVitO(true), shareToday, exportCsv }} lockedContent={!hasReportAccess ? unlockPanel("reports") : null} />;
 const SettingsView = (
   <SettingsViewComponent
     expandProfileSection={settingsProfileFocus}
@@ -1524,20 +1314,6 @@ const Agenda = (
   />
 );
 
-const Cli = (
-  <CliView
-    data={{ C, CODES, CODE_NAMES, cli, cliErrs, preview }}
-    actions={{ cliRef, fillCli, runCli, setCli }}
-  />
-);
-
-const Health = (
-  <HealthView
-    data={{ C, DAYS, anchors, consultState, doses, freq, mealCards, medications, medicationRefillNeeded, off, selDate, taken, todayDoses, todayNow, fmt }}
-    actions={{ Bell, Droplet, Minus, Plus, deleteMedication, openMedForm, setCForm, setConsult, setMedicationFrequency, setOff, setShift, setTaken }}
-  />
-);
-
 const areaControls = (
   <AreaControls
     data={{ C, areaTiles, compact, q, selArea, sortBy }}
@@ -1547,7 +1323,406 @@ const areaControls = (
 const Areas = (
   <AreasView
     data={{ C, CREDIT_LIMIT, areaList, areaTiles, baseCur, bPct, budget, budEdit, cPct, compact, cpAmt, credUsed, done, fRows, fm, isLocked, ledger, net, nowMin, off, priBadge, q, selArea, shoppingRows, skipped, todayNow, totExp, totInc, txf, fmt }}
-    actions={{ CalendarClock, Check, Pencil, addTx, carryTaskToToday, completeTask, openDeleteChoice, openEd, payCredit, setArea, setBudget, setBudEdit, setCompact, setCpAmt, setLedger, setRcView, setSecs, setTxf, skipTask, startSnack, toggleDone }}
+    actions={{ CalendarClock, Check, Pencil, addTx, carryTaskToToday, completeTask, openDeleteChoice, openEd, payCredit, setArea, setBudget, setBudEdit, setCompact, setCpAmt, setLedger, setSecs, setTxf, skipTask, startSnack, toggleDone }}
+  />
+);
+const autoFitOptions = {
+  workHoursStart: fmt(effWH.start),
+  workHoursEnd: fmt(effWH.end),
+  fixedTasks: tasks
+    .filter((task) => task.date === todayNow && task.t != null && task.flex !== true && !done[task.id] && !skipped[task.id])
+    .map((task) => {
+      const start = Math.floor(new Date(`${todayNow}T00:00:00`).getTime() / 1000) + task.t * 60;
+      return { is_fixed_time: 1, start_epoch: start, end_epoch: start + (Number(task.dur) || 30) * 60 };
+    }),
+  medEvents: (selDate === todayNow ? todayDoses : []).map((medication) => ({
+    epoch: Math.floor(new Date(`${todayNow}T00:00:00`).getTime() / 1000) + medication.at * 60,
+  })),
+};
+const todayFreeSlots = effWH.end > effWH.start
+  ? getFreeSlots(todayNow, autoFitOptions).filter((slot) => slot.duration_seconds >= 30 * 60).map((slot) => {
+    const start = new Date(slot.start_epoch * 1000);
+    return { ...slot, startMinute: start.getHours() * 60 + start.getMinutes() };
+  })
+  : [];
+const todayTimelineTasks = tasks
+  .filter((task) => task.date === todayNow && !off[task.cat])
+  .map((task) => ({ ...task, isDone: !!done[task.id] }))
+  .sort((left, right) => (left.t ?? 1500) - (right.t ?? 1500));
+const todayTimelineMeds = (selDate === todayNow ? todayDoses : []).map((medication) => ({
+  ...medication,
+  mealRelation: medication.off < 0 ? `Before ${medication.meal}` : medication.off > 0 ? `After ${medication.meal}` : `With ${medication.meal}`,
+  taken: !!taken[`${medication.id}|${todayNow}`],
+  skipped: !!skippedDoses[`${medication.id}|${todayNow}`],
+}));
+const openQuickAddAt = (date, minute) => {
+  setQuickAddSchedule({ date, time: minute });
+  setQuickAddText("");
+  setQuickAddOpen(true);
+};
+const saveQuickAdd = ({ text, parsed, details }) => {
+  const medicationToken = parsed.tokens.medication;
+  if (medicationToken) {
+    const mealSlot = parsed.tokens.meal?.meal_slot || "BREAKFAST";
+    const meal = MEAL_LABELS[mealSlot] || "Breakfast";
+    const relation = parsed.tokens.meal?.meal_relation || "WITH_MEAL";
+    const frequency = Math.min(7, Math.max(1, Number(details.frequency) || 7));
+    const days = Array.from({ length: 7 }, (_, index) => index < frequency ? 1 : 0);
+    openMedForm();
+    setMedForm({
+      name: medicationToken.medicine_name,
+      dose: medicationToken.dose_amount,
+      meal,
+      off: relation === "BEFORE_MEAL" ? "-30" : relation === "AFTER_MEAL" ? "30" : "0",
+      days,
+      total: String(Math.max(0, Number(details.pillsLeft) || 0)),
+      day: "0",
+      fasting: relation === "BEFORE_MEAL",
+    });
+    setQuickAddOpen(false);
+    setQuickAddText("");
+    return;
+  }
+
+  const slot = parsed.tokens.meal && mealRoutines.find((item) => item.meal_slot === parsed.tokens.meal.meal_slot);
+  const relation = parsed.tokens.meal?.meal_relation;
+  const mealMinute = slot
+    ? clockMinutes(slot.base_time) + (relation === "BEFORE_MEAL" ? -slot.default_offset_mins : relation === "AFTER_MEAL" ? slot.default_offset_mins : 0)
+    : null;
+  const targetDate = quickAddSchedule?.date || parsed.tokens.dateTime?.date || slot && todayNow || parsed.fallbackWindow?.date || todayNow;
+  const targetTime = quickAddSchedule?.time ?? (parsed.tokens.dateTime
+    ? parsed.tokens.dateTime.minutes
+    : mealMinute != null
+      ? mealMinute
+      : parsed.fallbackWindow
+        ? parsed.fallbackWindow.minutes
+        : undefined);
+  const duration = Number(details.duration) || parsed.tokens.duration?.minutes || 30;
+  const contacts = [details.phone && `Phone: ${details.phone}`, details.email && `Email: ${details.email}`].filter(Boolean).join(" · ");
+  const notes = contacts ? `Reminder contact: ${contacts}` : "";
+  create({
+    code: "PT",
+    title: parsed.title || text.trim(),
+    notes,
+    date: targetDate,
+    time: targetTime,
+    extra: { dur: duration },
+  });
+  setQuickAddOpen(false);
+  setQuickAddText("");
+  setQuickAddSchedule(null);
+};
+const autoScheduleTask = (taskToSchedule) => {
+  const nextTask = taskToSchedule?.id
+    ? taskToSchedule
+    : backlog.find((item) => !done[item.id] && !skipped[item.id]);
+  const duration = Math.max(1, Number(nextTask?.dur) || 30);
+  const slot = findFirstAvailableSlot(duration, todayNow, autoFitOptions);
+  if (!slot) {
+    flash("No work-hour opening fits this task.");
+    return;
+  }
+  const start = new Date(slot.start_epoch * 1000);
+  const minute = start.getHours() * 60 + start.getMinutes();
+  if (nextTask) {
+    const scheduled = { ...nextTask, date: todayNow, t: minute, dur: duration, flex: true };
+    if (moveTaskBetween(nextTask.id, "extras", scheduled)) {
+      flash(`Auto-scheduled ${nextTask.title} at ${fmt(minute)}.`);
+      return;
+    }
+  }
+  openQuickAddAt(todayNow, minute);
+};
+const saveMealRoutine = async (slot, baseTime, offset) => {
+  try {
+    await cascadeMealRoutineUpdate(slot, baseTime, offset);
+    setMealRoutines((current) => current.map((meal) => meal.meal_slot === slot
+      ? { ...meal, base_time: baseTime, default_offset_mins: offset, updated_at: Date.now() }
+      : meal));
+    setShift(0);
+    flash("Meal time updated.");
+  } catch (error) {
+    flash("Meal routine could not be saved: " + error.message);
+    return false;
+  }
+};
+const onTakeMedication = async (medication) => {
+  try {
+    const result = await takeMedicationDose(medication, todayNow);
+    if (result.refillTaskId) {
+      create({
+        code: "HC",
+        title: `Refill ${medication.name} (${result.remaining} doses remaining)`,
+        extra: { id: result.refillTaskId },
+      });
+    }
+    showCompletionToast({
+      type: "dose",
+      id: result.logId,
+      medicationId: medication.id,
+      date: todayNow,
+      title: medication.name,
+    });
+  } catch (error) {
+    flash("Medication dose could not be saved: " + error.message);
+  }
+};
+const onSkipMedication = async (medication) => {
+  try {
+    await skipMedicationDose(medication, todayNow);
+    flash(`${medication.name} dose skipped.`);
+  } catch (error) {
+    flash("Medication skip could not be saved: " + error.message);
+  }
+};
+const saveWalletEntry = async ({ title, amount, type, dueDate, remindDaysEarly }) => {
+  const id = createUuid();
+  const dueEpoch = dueDate ? Math.floor(new Date(`${dueDate}T00:00:00`).getTime() / 1000) : null;
+  try {
+    await insertRow("financial_ledger", "id", {
+      id,
+      title,
+      amount,
+      flow_type: type,
+      due_epoch: dueEpoch,
+      remind_days_early: remindDaysEarly,
+      is_paid: type === "INCOME" ? 1 : 0,
+      is_archived: 0,
+      updated_at: Date.now(),
+    });
+  } catch (error) {
+    flash("Payment could not be saved: " + error.message);
+    return false;
+  }
+  setLedger((rows) => [...rows, {
+    id,
+    name: title,
+    title,
+    amt: amount,
+    amount,
+    inc: type === "INCOME",
+    credit: type === "CREDIT_PAYMENT",
+    flowType: type,
+    dueDate,
+    due_epoch: dueEpoch,
+    remindDaysEarly,
+    paid: type === "INCOME",
+    date: todayNow,
+  }]);
+  flash("Payment saved.");
+  return true;
+};
+const markBillPaid = async (bill) => {
+  try {
+    await updateRow("financial_ledger", "id", bill.id, { is_paid: 1, updated_at: Date.now() });
+    setLedger((rows) => rows.map((row) => row.id === bill.id ? { ...row, paid: true } : row));
+    flash("Bill marked paid.");
+  } catch (error) {
+    flash("Bill could not be updated: " + error.message);
+  }
+};
+const remindBill = (bill) => {
+  const dueDate = bill.dueDate || todayNow;
+  const reminder = new Date(`${dueDate}T09:00:00`);
+  reminder.setDate(reminder.getDate() - (Number(bill.remindDaysEarly) || 0));
+  if (reminder.getTime() <= Date.now()) reminder.setTime(Date.now() + 5 * 60 * 1000);
+  const date = isoOf(reminder);
+  const minutes = reminder.getHours() * 60 + reminder.getMinutes();
+  const error = saveNotif(`Bill due: ${bill.title || bill.name}`, date, minutes);
+  if (error) flash(error);
+  else flash("Bill reminder set.");
+};
+const addShoppingItem = (item) => {
+  if (!item.name || !isValidShoppingQty(item.qty)) return;
+  setLedger((rows) => [...rows, {
+    id: createDeviceScopedId("S"),
+    kind: "shopping",
+    name: item.name,
+    qty: item.qty,
+    unit: item.unit,
+    category: item.category,
+    status_tag: item.statusTag,
+    bought: false,
+    boughtAt: null,
+    amount: null,
+    date: todayNow,
+  }]);
+  flash(`${item.name} added to shopping list.`);
+};
+const syncInventoryQuantity = adjustHouseholdInventory;
+const toggleShoppingItem = (item) => {
+  if (item.bought) {
+    setLedger((rows) => rows.map((row) => row.id === item.id ? { ...row, bought: false, boughtAt: null, status_tag: item.previousStatusTag || "IN_STOCK" } : row));
+    syncInventoryQuantity(item, -1).catch((error) => flash("Home inventory could not be updated: " + error.message));
+    startSnack(`Moved ${item.name} back to To Buy`, () => {
+      setLedger((rows) => rows.map((row) => row.id === item.id ? { ...row, bought: true, boughtAt: Date.now(), status_tag: "PURCHASED" } : row));
+      syncInventoryQuantity(item, 1).catch((error) => flash("Home inventory could not be updated: " + error.message));
+    });
+    return;
+  }
+  const boughtAt = Date.now();
+  setLedger((rows) => rows.map((row) => row.id === item.id ? { ...row, bought: true, boughtAt, previousStatusTag: row.status_tag || "IN_STOCK", status_tag: "PURCHASED" } : row));
+  syncInventoryQuantity(item, 1).catch((error) => flash("Home inventory could not be updated: " + error.message));
+  startSnack("Moved to Home Inventory · Tag updated to In Stock", () => {
+    setLedger((rows) => rows.map((row) => row.id === item.id ? { ...row, bought: false, boughtAt: null, status_tag: item.status_tag || "IN_STOCK" } : row));
+    syncInventoryQuantity(item, -1).catch((error) => flash("Home inventory could not be updated: " + error.message));
+  });
+};
+const deleteShoppingItemById = (item) => {
+  setLedger((rows) => rows.filter((row) => row.id !== item.id && row.sourceId !== item.id));
+  startSnack(`Deleted ${item.name}`, () => setLedger((rows) => [...rows, item]));
+};
+const updateShoppingQuantity = (item, quantity) => {
+  if (!isValidShoppingQty(quantity)) return;
+  setLedger((rows) => rows.map((row) => row.id === item.id ? { ...row, qty: quantity, updatedAt: Date.now() } : row));
+};
+const saveCompletionPreference = async (policy) => {
+  try {
+    await writeCompletionPolicy(policy);
+    setCompletionPolicy(policy);
+    flash("Completion preference saved.");
+  } catch (error) {
+    flash("Completion preference could not be saved: " + error.message);
+  }
+};
+const updateWorkingHours = (key, value) => {
+  const minutes = parseTimeS(value);
+  if (minutes == null) return;
+  const next = { ...workHrs, [key]: minutes };
+  if (next.end <= next.start) {
+    flash("End time must be later than start time.");
+    return;
+  }
+  setWorkHrs(next);
+  setIsOverridden(true);
+};
+const mealRoutineCards = mealRoutines.map((meal) => ({
+  slot: meal.meal_slot,
+  label: MEAL_LABELS[meal.meal_slot] || meal.meal_slot,
+  baseTime: meal.base_time,
+  offset: meal.default_offset_mins,
+  minutes: clockMinutes(meal.base_time),
+}));
+const medicationCards = medications.map((medicine) => {
+  const dose = doses.find((item) => item.id === medicine.id);
+  const relation = medicine.off < 0 ? "Before" : medicine.off > 0 ? "After" : "With";
+  return {
+    ...medicine,
+    at: dose?.at ?? anchors[medicine.meal] ?? 480,
+    calculatedTime: fmt(dose?.at ?? anchors[medicine.meal] ?? 480),
+    mealRelation: `${relation} ${medicine.meal}`,
+    pillsLeft: Math.max(0, Number(medicine.total) - Number(medicine.day)),
+    refillThreshold: 5,
+    taken: !!taken[`${medicine.id}|${todayNow}`],
+    skipped: !!skippedDoses[`${medicine.id}|${todayNow}`],
+  };
+});
+const dailyMedicationProgress = {
+  total: selDate === todayNow ? todayDoses.length : 0,
+  taken: selDate === todayNow ? todayDoses.filter((medicine) => taken[`${medicine.id}|${todayNow}`]).length : 0,
+};
+const financeTotals = ledgerTotals(ledger);
+const walletCreditDue = Math.max(0, creditOpen + financeTotals.creditUsed - creditPaid);
+const walletCashBalance = financeTotals.income - financeTotals.expenses;
+const walletBills = ledger
+  .filter((row) => row.flowType === "BILL" && row.dueDate && !row.paid)
+  .map((row) => ({ ...row, title: row.title || row.name, amount: row.amount ?? row.amt }))
+  .sort((left, right) => left.dueDate.localeCompare(right.dueDate));
+const shoppingItems = shoppingRows.map((row) => ({
+  ...row,
+  category: row.category || "Groceries",
+  status_tag: row.status_tag || (row.bought ? "PURCHASED" : "IN_STOCK"),
+}));
+const meWorkHours = { start: fmt(effWH.start), end: fmt(effWH.end) };
+const syncPill = dBusy ? "Syncing..." : connected ? "Saved to Drive" : "Offline";
+const TodayScreen = (
+  <Today
+    data={{
+      date: todayNow,
+      tasks: todayTimelineTasks,
+      medications: todayTimelineMeds,
+      backlog: backlog.filter((item) => !off[item.cat] && !done[item.id] && !skipped[item.id]),
+      mealRoutines: mealRoutineCards,
+      freeSlots: todayFreeSlots,
+      completion: { done: dDone, total: dTot },
+      syncState: syncPill,
+    }}
+    actions={{
+      onQuickAdd: quickAdd,
+      onVoice: startQuickAddVoice,
+      onSettings: () => setTab("settings"),
+      onTake: onTakeMedication,
+      onSkip: onSkipMedication,
+      onComplete: completeTask,
+      onOpenTask: (task) => openEd(task, "edit"),
+      onAutoSchedule: autoScheduleTask,
+    }}
+  />
+);
+const CalendarScreen = (
+  <CalendarView
+    data={{ date: todayNow, tasks }}
+    actions={{
+      formatTime: fmt,
+      onSelectDate: setSelDate,
+      onOpenTask: (task) => openEd(task, "edit"),
+      onReschedule: (task) => openEd(task, "resched"),
+    }}
+  />
+);
+const MedsScreen = (
+  <MedsHub
+    data={{
+      mealRoutines: mealRoutineCards,
+      medications: medicationCards,
+      adherence: adh,
+      dailyProgress: dailyMedicationProgress,
+    }}
+    actions={{
+      onSaveMeal: saveMealRoutine,
+      onAddMedication: () => openMedForm(),
+      onEditMedication: (medicine) => openMedForm(medications.find((item) => item.id === medicine.id)),
+      onTake: onTakeMedication,
+      onSkip: onSkipMedication,
+    }}
+  />
+);
+const WalletScreen = (
+  <WalletView
+    data={{
+      baseCurrency: baseCur,
+      cashBalance: walletCashBalance,
+      netWorth: walletCashBalance - walletCreditDue,
+      creditDue: walletCreditDue,
+      bills: walletBills,
+      today: todayNow,
+    }}
+    actions={{ onAdd: saveWalletEntry, onMarkPaid: markBillPaid, onRemind: remindBill }}
+  />
+);
+const MeScreen = (
+  <MeView
+    data={{
+      profile,
+      completionPolicy,
+      workHours: meWorkHours,
+      driveAutoSync: autoSync,
+      driveStatus: syncPill,
+    }}
+    actions={{
+      onHistory: () => setHistO(true),
+      onSettings: () => setTab("settings"),
+      onShopping: () => setTab("shopping"),
+      onWallet: () => setTab("wallet"),
+      onMeds: () => setTab("health"),
+      onCalendar: () => setTab("calendar"),
+      onReports: () => setTab("reports"),
+      onCharts: () => setTab("charts"),
+      onDriveToggle: toggleAuto,
+      onDriveOpen: () => setDOpen(true),
+      onPolicyChange: saveCompletionPreference,
+      onWorkHoursChange: updateWorkingHours,
+    }}
   />
 );
 
@@ -1558,12 +1733,6 @@ return (
 <div
   className="zs relative overflow-hidden flex flex-col"
   style={rootStyle}
-  onFocusCapture={(event) => {
-    if (event.target.matches("input, textarea")) setFabHidden(true);
-  }}
-  onBlurCapture={(event) => {
-    if (!event.relatedTarget?.matches?.("input, textarea")) setFabHidden(false);
-  }}
 >
 {needRefresh && <div className="absolute top-2 left-1/2 -translate-x-1/2 z-[80] flex items-center rounded-full" style={{ background: C.blue, color: "#fff" }}><button onClick={update} className="rounded-full px-4 py-2 text-xs font-semibold">Update available, tap to reload</button><button onClick={dismiss} aria-label="Dismiss update banner" className="rounded-full px-3 py-2 text-sm font-semibold">{"\u00d7"}</button></div>}
 <div className="shrink-0" style={topBar}>
@@ -1576,14 +1745,11 @@ return (
 <div className="flex items-center gap-1 shrink-0">
 <IconButton icon={theme === "light" ? Sun : Moon} label={"Theme: " + theme + ". Tap to change (Dark, Light, OLED Black)"} size={44} onClick={() => setTheme(theme === "dark" ? "light" : theme === "light" ? "oled" : "dark")} />
 <span className="relative inline-flex">
-<IconButton icon={Cloud} label={plat === "ios" ? "iCloud Drive backup" : connected ? "Google Drive backup connected" : "Google Drive backup"} size={44} onClick={() => setDOpen(true)} />
+<IconButton icon={Cloud} label={connected ? "Google Drive Backup connected" : "Google Drive Backup"} size={44} onClick={() => setDOpen(true)} />
 {plat === "android" && connected && <span aria-hidden="true" className="absolute top-1 right-1 w-2 h-2 rounded-full border-2" style={{ background: C.em, borderColor: C.bg }} />}
 </span>
-<IconButton icon={Camera} label="Scan document" size={44} onClick={() => setScan({ stage: "pick", mode: "auto" })} />
 </div>
 </header>
-{(tab === "agenda" || tab === "health") && <div className="px-4">{dateBar}</div>}
-{tab === "agenda" && <div className="px-4">{agendaChips}</div>}
 {tab === "areas" && <div className="px-4 pt-1">{areaControls}</div>}
 </div>
 <main
@@ -1646,18 +1812,45 @@ return (
     </div>
   </div>
 )}
-{tab === "dash" ? <DashboardView data={{ C, baseCur, dDone, dTot, dSkipped, dOverdue, net, fm, finAllPend, monthDone, monthSkipped, monthOverdue, effWH, isOverridden, wst, effSpan, hm, dashItems, fmt, priBadge, profile }} actions={{ openHabits: () => setHgO(true), openChecklist: () => setChkO(true), openProfileSettings }} /> : tab === "charts" ? <ChartsViewComponent data={{ C, PAL, doneRate, budget, totExp, bestStreak, monthKey, pie, expBy, catBy, habits, todayNow, goals }} /> : tab === "reports" ? ReportsView : tab === "settings" ? SettingsView : tab === "agenda" ? Agenda : tab === "cli" ? Cli : tab === "health" ? Health : Areas}
+{tab === "agenda" ? TodayScreen
+  : tab === "calendar" ? CalendarScreen
+    : tab === "health" ? MedsScreen
+      : tab === "me" ? MeScreen
+        : tab === "shopping" ? <ShoppingView data={{ items: shoppingItems }} actions={{ onAdd: addShoppingItem, onToggle: toggleShoppingItem, onQuantity: updateShoppingQuantity, onDelete: deleteShoppingItemById }} />
+          : tab === "wallet" ? WalletScreen
+            : tab === "dash" ? <DashboardView data={{ C, baseCur, dDone, dTot, dSkipped, dOverdue, net, fm, finAllPend, monthDone, monthSkipped, monthOverdue, effWH, isOverridden, wst, effSpan, hm, dashItems, fmt, priBadge, profile }} actions={{ openHabits: () => setHgO(true), openChecklist: () => setChkO(true), openProfileSettings }} />
+              : tab === "charts" ? <ChartsViewComponent data={{ C, PAL, doneRate, budget, totExp, bestStreak, monthKey, pie, expBy, catBy, habits, todayNow, goals }} />
+                : tab === "reports" ? ReportsView
+                  : tab === "settings" ? SettingsView
+                    : tab === "areas" ? Areas
+                      : Agenda}
 </main>
 <nav className="glass absolute bottom-0 left-0 right-0 flex items-start px-2" style={navBar}>
-{navs.map(([k, l, I]) => { const on = tab === k; return (
-<button key={k} onClick={() => setTab(k)} className="flex-1 flex flex-col items-center gap-0.5 pt-2 font-medium" style={{ color: on ? C.blue : C.t3, fontSize: `calc(${ios ? 10 : 12}px * var(--fs-scale))` }}>
+{navs.slice(0, 2).map(([k, l, I]) => { const on = tab === k; return (
+<button key={k} onClick={() => { if (k === "agenda") setSelDate(todayNow); setTab(k); }} className="flex-1 flex flex-col items-center gap-0.5 pt-2 font-medium" style={{ color: on ? C.blue : C.t3, fontSize: `calc(${ios ? 10 : 12}px * var(--fs-scale))` }}>
+<span className="flex items-center justify-center" style={ios ? {} : { width: 56, height: 28, borderRadius: 14, background: on ? "var(--blue-tint)" : "transparent", color: on ? C.t1 : C.t3 }}><I size={ios ? 24 : 22} /></span>{l}
+</button>
+); })}
+<button type="button" aria-label="Quick Add" onClick={quickAdd} className="relative -mt-5 flex flex-1 flex-col items-center gap-0.5 font-medium" style={{ color: C.blue, fontSize: `calc(${ios ? 10 : 12}px * var(--fs-scale))` }}>
+  <span className="flex h-12 w-12 items-center justify-center rounded-full shadow-lg" style={{ background: C.blue, color: "#fff" }}><Plus size={24} /></span>
+  <span>Quick Add</span>
+</button>
+{navs.slice(2).map(([k, l, I]) => { const on = tab === k; return (
+<button key={k} onClick={() => { if (k === "agenda") setSelDate(todayNow); setTab(k); }} className="flex-1 flex flex-col items-center gap-0.5 pt-2 font-medium" style={{ color: on ? C.blue : C.t3, fontSize: `calc(${ios ? 10 : 12}px * var(--fs-scale))` }}>
 <span className="flex items-center justify-center" style={ios ? {} : { width: 56, height: 28, borderRadius: 14, background: on ? "var(--blue-tint)" : "transparent", color: on ? C.t1 : C.t3 }}><I size={ios ? 24 : 22} /></span>{l}
 </button>
 ); })}
 </nav>
-{(tab === "agenda" || tab === "cli" || tab === "areas") && !anySheetOpen && !fabHidden && !areaFinanceFormOpen && !alarm && <div className="absolute right-4 z-[26]" style={{ bottom: "calc(var(--nh) + var(--sab) + 12px)" }}>
-<IconButton icon={Plus} label="Quick add task" size={56} className="zs-fab" onClick={quickAdd} />
-</div>}
+<QuickAddSheet
+  open={quickAddOpen}
+  text={quickAddText}
+  setText={setQuickAddText}
+  workHoursStart={fmt(effWH.start)}
+  workHoursEnd={fmt(effWH.end)}
+  onClose={() => { setQuickAddOpen(false); setQuickAddSchedule(null); }}
+  onSave={saveQuickAdd}
+  onVoice={startQuickAddVoice}
+/>
 {frame && <span className="absolute left-1/2 -translate-x-1/2 rounded-full" style={{ zIndex: 26, bottom: ios ? 8 : 6, width: ios ? 134 : 108, height: ios ? 5 : 4, background: "var(--t1)", opacity: 0.6 }} />}
 
 {cal && (() => {
@@ -1708,7 +1901,6 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 )}
 <EditTaskSheet data={{ C, CATS, TASK_CATEGORIES, CODES, ed, edErrs, fmt, LIM, theme, todayNow }} actions={{ openDeleteChoice, saveEdit, setEd }} />
 <DeleteSeriesSheet item={deleteChoice} onClose={() => setDeleteChoice(null)} onDelete={deleteTaskItems} />
-<ScanSheet scan={scan} colors={C} codes={CODES} codeNames={CODE_NAMES} onFile={onFile} onRetry={setScan} onSave={saveScan} onClose={() => setScan(null)} />
 {consult && (
 <Sheet title={`${consult.name}: doctor consultation`} onClose={() => setConsult(null)}>
 <p className="text-sm" style={{ color: C.t2 }}>Is a follow-up appointment needed?</p>
@@ -1724,52 +1916,31 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
     mAlreadyDid, mNotes, mRem, mRemC, remLabel, remDef, grpOf, mDateS, dfmt, dfErr, mDate,
     badge, mPastWarning, mPri, PRI_COL, mHeavy,
     burnout, effWH, mTime, mHomeWarn, choreSug, mRep, mAmt, mCur, CURS, mRate, baseCur,
-    mRepM, mPay, mCredit, mRc, mRcImage, mNum, toMin, isPastSchedule, choreRe,
+    mRepM, mPay, mCredit, mNum, toMin, isPastSchedule, choreRe,
   }}
   actions={{
-    setManual, runCli, confirmManual, discardDraftReceipt, setMMode, setCli, cliRef2, fillCli,
+    setManual, runCli, confirmManual, setMMode, setCli, cliRef2, fillCli,
     setMCode, setMTitle, expandShortcut, startVoice, applyTemplate, pickRecent, setMKeys,
     setMSched, setMAlreadyDid, setMRepM, setMRep, setMNotes, setMRem, setMRemC,
     setMDate, setMHH, setMMM,
     setMPri, setMHeavy, setMAmt, setMCur, setMRate, getRate,
-    setMPay, setMCredit, pickRc, press,
+    setMPay, setMCredit, press,
   }}
 /><DriveBackupSheet
   open={dOpen}
   connected={connected}
-  status={dStatus}
   busy={dBusy}
   error={dErr}
   lastSyncedAt={driveLastSyncedAt}
-  lastResult={driveLastResult}
   linked={linked}
   autoSync={autoSync}
   onSync={() => sync()}
   onToggleAuto={toggleAuto}
-  driveEncrypt={driveEncrypt}
-  onToggleEncrypt={toggleEncrypt}
-  onSetPassphrase={setPassphrase}
-  onClearPassphrase={clearPassphrase}
   passphrasePrompt={drivePassphrasePrompt}
+  passphraseMode={drivePassphraseMode}
   passphraseError={drivePassphraseError}
   onPassphraseSubmit={submitDrivePassphrase}
   onCancelPassphrase={cancelDrivePassphrase}
-  modeChangePrompt={driveModeChange}
-  onConfirmModeChange={confirmDriveModeChange}
-  onCancelModeChange={cancelModeChange}
-  safetyPrompt={safetyPrompt}
-  onDownloadPreSyncBackup={downloadPreSyncBackup}
-  onContinueAfterSafetyBackup={continueAfterSafetyBackup}
-  onCancelSafetyBackup={cancelSafetyBackup}
-  recoveryPrompt={recoveryPrompt}
-  onRestoreFromDrive={restoreFromDrive}
-  onReinitializeDrive={reinitializeDrive}
-  onDownloadForceResyncBackup={downloadForceResyncBackup}
-  onForceFullResyncFromDrive={forceFullResyncFromDrive}
-  plat={plat}
-  saved={snap.current}
-  restoreJson={restoreJson}
-  flash={flash}
   onDisconnect={driveOff}
   onClose={closeDriveSheet}
 />
@@ -1866,7 +2037,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
       <div className="min-h-0 flex-1 overflow-y-auto">
         {[
           ["OVERVIEW", [["dash", "Dashboard", LayoutDashboard]]],
-          ["PLAN", [["agenda", "Agenda", CalendarClock], ["health", "Health", HeartPulse], ["areas", "Areas", LayoutGrid], ["cli", "Command", Terminal]]],
+          ["PLAN", [["agenda", "Today", CalendarClock], ["calendar", "Calendar", CalendarDays], ["health", "Meds", HeartPulse], ["me", "Me", User], ["shopping", "Shopping", ShoppingCart], ["wallet", "Wallet", Wallet], ["areas", "Areas", LayoutGrid]]],
           ["INSIGHTS", [["charts", "Charts", BarChart3], ["reports", "Reports", FileText]]],
           ["SYSTEM", [["settings", "Settings", Settings]]],
         ].map(([group, items]) => (
@@ -1917,7 +2088,6 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
     />
   </div>
 )}
-{rcView && <Sheet title="Receipt" onClose={() => setRcView(null)}>{rcViewImage ? <img src={rcViewImage} alt="Receipt" className="w-full rounded-xl" /> : <p className="text-sm" style={{ color: C.t2 }}>Loading receipt…</p>}</Sheet>}
 {hgO && <HabitsGoalsSheet
   data={{ baseCur, gAdd, gForm, habits, hName, goals, today: todayNow, formatAmount: fm, surplus }}
   actions={{
@@ -1933,7 +2103,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
 <span className="flex items-center justify-center gap-2"><CheckCircle2 aria-hidden="true" size={20} strokeWidth={1.75} />{toast}</span>
 </div>
 ) : <div className="absolute left-4 right-4 z-40 rounded-xl px-3 py-2 text-sm text-center" style={{ background: C.em, color: "#fff", bottom: "calc(var(--nh) + var(--sab) + " + (undo ? 68 : 12) + "px)" }}>{toast}</div>)}
-{undo && <div key={undo.k} className="absolute left-4 right-4 z-40 rounded-xl overflow-hidden" style={{ background: "#1F2937", color: "#fff", bottom: "calc(var(--nh) + var(--sab) + 12px)" }}><div className="flex items-center gap-3 px-3 py-2.5"><span className="flex-1 min-w-0 truncate text-sm">{"\u201c"}{undo.title}{"\u201d"} completed</span><button onClick={undoDone} className="text-sm font-bold px-2 py-1" style={{ color: "#7CC0FF" }}>UNDO</button></div><div className="h-1" style={{ background: "#7CC0FF", animation: "zsShrink 5s linear forwards" }} /></div>}
+{undo && <div key={undo.k} role="status" className="absolute left-4 right-4 z-40 rounded-xl overflow-hidden" style={{ background: "#1F2937", color: "#fff", bottom: "calc(var(--nh) + var(--sab) + 12px)" }}><div className="flex min-h-12 items-center gap-1 px-2"><span className="min-w-0 flex-1 truncate px-1 text-sm">Marked done {"\u2022"} {undo.title}</span><button onClick={() => void finalizeCompletion("UNDO")} className="min-h-11 rounded-lg px-2 text-sm font-bold" style={{ color: "#7CC0FF" }}>Undo</button><button onClick={() => void finalizeCompletion("DELETE")} className="min-h-11 rounded-lg px-2 text-sm font-bold" style={{ color: "#FDA4AF" }}>Delete</button><button onClick={() => void finalizeCompletion("KEEP")} className="min-h-11 rounded-lg px-2 text-sm font-bold" style={{ color: "#86EFAC" }}>Keep</button></div><div className="h-1" style={{ background: "#7CC0FF", animation: "zsShrink 4s linear forwards" }} /></div>}
 </div>
 </div>
 );

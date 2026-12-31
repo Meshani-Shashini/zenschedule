@@ -1,11 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const { getImage, listImageIds } = vi.hoisted(() => ({
-  getImage: vi.fn(),
-  listImageIds: vi.fn(),
-}));
-
-vi.mock("./imageStore", () => ({ getImage, listImageIds }));
+import { describe, expect, it } from "vitest";
 
 import { collectBackup } from "./backupData";
 import { fromRecords, toRecords } from "./syncEngine";
@@ -36,16 +29,11 @@ const defaults = {
 
 const stripExcluded = (state) => Object.fromEntries(
   Object.entries(state).filter(([key]) =>
-    !["snz", "dis", "version", "savedAt", "imagesMigrated"].includes(key),
+    !["snz", "dis", "version", "savedAt"].includes(key),
   ),
 );
 
 describe("saved-state sync round trip", () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    listImageIds.mockResolvedValue([]);
-  });
-
   it("preserves all raw tombstone arrays and opaque sync records through backup and sync conversion", async () => {
     const extensionRecord = {
       collection: "futureCollection",
@@ -96,17 +84,17 @@ describe("saved-state sync round trip", () => {
       dis: initial.dis,
       version: initial.version,
       savedAt: initial.savedAt,
-      imagesMigrated: initial.imagesMigrated,
     };
     const completeSidecar = fromRecords(toRecords(initial), reservedBase).__syncRecords;
     const persisted = { ...initial, __syncRecords: completeSidecar };
     const reloaded = migrate(JSON.parse(JSON.stringify(persisted)), defaults);
     const backup = await collectBackup(reloaded);
-    const { images, ...backupState } = backup;
-    const restored = migrate(JSON.parse(JSON.stringify(backupState)), defaults);
+    const restored = migrate(JSON.parse(JSON.stringify(backup)), defaults);
 
-    expect(images).toEqual({});
     expect(restored).toEqual(reloaded);
+    expect(restored).not.toHaveProperty("imagesMigrated");
+    expect(restored.extras[0]).not.toHaveProperty("receiptId");
+    expect(restored.extras[1]).not.toHaveProperty("receiptId");
     expect(restored.__syncRecords).toEqual(persisted.__syncRecords);
     for (const key of [
       "extras", "backlog", "medications", "ledger", "habits",

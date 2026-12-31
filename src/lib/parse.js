@@ -1,5 +1,6 @@
 import { addDays } from "./dates";
 import { getDeviceId } from "./deviceIds";
+import { tokenizeQuickAdd } from "./quickAddParser";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 export const CATEGORY_CODES = { PT: "Personal", PS: "Personal", OT: "Official", OM: "Official", HC: "Health", FN: "Fitness", HM: "Home", FI: "Finance", MT: "Maintenance", EN: "Entertainment" };
@@ -27,7 +28,30 @@ export const parseDMMMY = (value) => {
 };
 
 export const parse = (text, existing = []) => {
-  const match = String(text).trim().match(/^=([A-Za-z]{2})\s*(.*)$/s);
+  const source = String(text || "").trim();
+  if (!source) return null;
+  if (!source.startsWith("=")) {
+    const parsed = tokenizeQuickAdd(source);
+    const categoryCode = parsed.tokens.medication || parsed.tokens.meal ? "HC" : "PT";
+    const id = nextId(categoryCode, existing);
+    return {
+      code: categoryCode,
+      cat: CATEGORY_CODES[categoryCode],
+      title: parsed.title || source,
+      notes: "",
+      date: parsed.tokens.dateTime?.date,
+      time: parsed.tokens.dateTime
+        ? `${String(Math.floor(parsed.tokens.dateTime.minutes / 60)).padStart(2, "0")}:${String(parsed.tokens.dateTime.minutes % 60).padStart(2, "0")}`
+        : undefined,
+      dur: parsed.tokens.duration?.minutes,
+      medication: parsed.tokens.medication,
+      meal: parsed.tokens.meal,
+      scheduled: parsed.scheduled,
+      fallbackWindow: parsed.fallbackWindow,
+      id,
+    };
+  }
+  const match = source.match(/^=([A-Za-z]{2})\s*(.*)$/s);
   if (!match) return null;
   const code = match[1].toUpperCase();
   if (!CATEGORY_CODES[code]) return null;

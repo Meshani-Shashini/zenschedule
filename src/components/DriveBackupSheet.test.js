@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe("DriveBackupSheet platform preview", () => {
-  it("shows only the iCloud backup UI on iOS", () => {
+  it("uses Google Drive Backup on iOS", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const screen = mount("ios", {
       connected: true,
@@ -46,21 +46,9 @@ describe("DriveBackupSheet platform preview", () => {
     const content = screen.container.querySelector(".zs-drive-backup-content");
 
     expect(screen.container.querySelector(".zs-drive-backup-header h3").textContent)
-      .toBe("iCloud Drive backup");
-    expect(screen.container.querySelector(".zs-drive-connection-badge")).toBeNull();
-    expect(content.textContent).toContain("iCloud Drive (manual backup)");
-    expect(content.textContent).toContain("Save to Files > iCloud Drive");
-    expect(content.textContent).toContain("not encrypted");
-    expect(content.textContent).not.toMatch(/Google|Not connected|Sync failed|Connect|Pulled|Pushed|Rejected|Last successful sync|Receipt\/scan images|Encrypt backup|Advanced|Terms|Privacy Policy/);
-
-    const backupButton = [...content.querySelectorAll("button")]
-      .find((button) => button.textContent.trim() === "Back up to iCloud Drive");
-    const restoreButton = [...content.querySelectorAll("button")]
-      .find((button) => button.textContent.trim() === "Restore from iCloud Drive");
-    expect(backupButton.classList.contains("zs-button--primary")).toBe(true);
-    expect(backupButton.classList.contains("w-full")).toBe(true);
-    expect(restoreButton.classList.contains("zs-button--secondary")).toBe(true);
-    expect(restoreButton.classList.contains("w-full")).toBe(true);
+      .toBe("Google Drive backup");
+    expect(content.textContent).not.toContain("iCloud");
+    expect(content.textContent).toContain("Google");
     screen.unmount();
   });
 
@@ -75,8 +63,9 @@ describe("DriveBackupSheet platform preview", () => {
     expect(content.classList.contains("overflow-y-auto")).toBe(true);
     expect(screen.container.textContent).toContain("Connect Google Drive");
     expect(screen.container.querySelector(".zs-drive-connection-badge")).not.toBeNull();
-    expect(content.textContent).toContain("Pulled");
-    expect(content.textContent).toContain("Encrypt backup");
+    expect(content.textContent).toContain("Always encrypted");
+    expect(content.textContent).toContain("recovery secret");
+    expect(content.textContent).not.toContain("Pulled");
     screen.unmount();
   });
 

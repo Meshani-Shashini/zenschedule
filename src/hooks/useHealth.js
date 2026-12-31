@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { addDays } from "../lib/dates";
-import { createDeviceScopedId } from "../lib/deviceIds";
-import { medicationRefillNeeded, migrateMedications } from "../lib/medications";
+import { medicationRefillNeeded, migrateMedications, recordMedicationSkip, recordMedicationTake } from "../lib/medications";
+import { createUuid, insertRow, updateRow } from "../lib/db";
 import { useTombstoned } from "./useTombstoned";
 
 export const stampMedicationUpdatedAt = (medications, id, updatedAt) =>
@@ -43,6 +43,7 @@ export const useHealth = ({ saved, selectedDate, today, meals, days, flash, star
   const [emgO, setEmgO] = useState(false);
   const [vitO, setVitO] = useState(false);
   const [taken, setTaken] = useState(saved.taken || {});
+  const [skippedDoses, setSkippedDoses] = useState(saved.skippedDoses || {});
   const [medSheet, setMedSheet] = useState(false);
   const [medEdit, setMedEdit] = useState(null);
   const [medForm, setMedForm] = useState({ name: "", dose: "", meal: "Breakfast", off: "0", days, total: "30", day: "0", fasting: false });
@@ -88,6 +89,22 @@ export const useHealth = ({ saved, selectedDate, today, meals, days, flash, star
     setFreq((schedule) => ({ ...schedule, [id]: change.frequency }));
     setMedications(change.medications);
   };
+  const takeMedicationDose = async (medication, date = today) => {
+    const result = await recordMedicationTake(medication.id);
+    setTaken((current) => ({ ...current, [`${medication.id}|${date}`]: 1 }));
+    setMedications((items) => items.map((item) => item.id === medication.id
+      ? { ...item, day: Math.min(item.total, item.day + 1), updatedAt: Date.now() }
+      : item));
+    return result;
+  };
+  const skipMedicationDose = async (medication, date = today) => {
+    const at = new Date(`${date}T00:00:00`);
+    const minutes = (anchors[medication.meal] || 480) + medication.off;
+    at.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
+    const result = await recordMedicationSkip(medication.id, at.getTime());
+    setSkippedDoses((current) => ({ ...current, [`${medication.id}|${date}`]: 1 }));
+    return result;
+  };
   const saveConsultation = (id, value) => {
     const medication = medications.find((item) => item.id === id);
     if (!medication) return;
@@ -110,12 +127,12 @@ export const useHealth = ({ saved, selectedDate, today, meals, days, flash, star
     } : emptyMedForm());
     setMedSheet(true);
   };
-  const saveMedication = () => {
+  const saveMedication = async () => {
     if (!medForm.name.trim()) { flash("Medication name is required"); return; }
     const total = Math.max(0, Math.floor(+medForm.total || 0));
     const day = Math.min(total, Math.max(0, Math.floor(+medForm.day || 0)));
     const medicine = {
-      id: medEdit || createDeviceScopedId("med-"),
+      id: medEdit || createUuid(),
       name: medForm.name.trim().slice(0, 60),
       dose: medForm.dose.trim().slice(0, 30),
       meal: medForm.meal,
@@ -125,6 +142,34 @@ export const useHealth = ({ saved, selectedDate, today, meals, days, flash, star
       day,
       fasting: !!medForm.fasting,
     };
+    const mealSlot = medicine.meal.toUpperCase();
+    const calculatedTime = (() => {
+      const minutes = (anchors[medicine.meal] || 480) + medicine.off;
+      return `${String(Math.floor(((minutes % 1440) + 1440) % 1440 / 60)).padStart(2, "0")}:${String(((minutes % 1440) + 1440) % 60).padStart(2, "0")}`;
+    })();
+    const row = {
+      medicine_name: medicine.name,
+      form_type: "TABLET",
+      dose_amount: medicine.dose,
+      meal_slot: mealSlot,
+      meal_relation: medicine.off < 0 ? "BEFORE_MEAL" : medicine.off > 0 ? "AFTER_MEAL" : medicine.fasting ? "BEFORE_MEAL" : "WITH_MEAL",
+      calculated_time: calculatedTime,
+      current_stock: Math.max(0, medicine.total - medicine.day),
+      refill_threshold: 5,
+      is_active: 1,
+      updated_at: Date.now(),
+    };
+    try {
+      if (medEdit) await updateRow("medication_schedules", "id", medicine.id, row);
+      else await insertRow("medication_schedules", "id", {
+        ...row,
+        id: medicine.id,
+        created_at: Date.now(),
+      });
+    } catch (error) {
+      flash("Medication could not be saved: " + error.message);
+      return;
+    }
     if (medEdit) setMedications((items) => items.map((item) => item.id === medEdit ? medicine : item));
     else setMedications((items) => [...items, medicine]);
     setFreq((schedule) => ({ ...schedule, [medicine.id]: medicine.days }));
@@ -143,8 +188,8 @@ export const useHealth = ({ saved, selectedDate, today, meals, days, flash, star
   return {
     adherence, anchors, cForm, consult, consultState, deleteMedication, doses, emg, emgO, emptyMedForm,
     freq, mealCards, medEdit, medForm, medications, rawMedications, medSheet, openMedForm, saveMedication, saveConsultation,
-    setCForm, setConsult, setConsultState, setEmg, setEmgO, setFreq, setMedicationFrequency, setMedEdit, setMedForm,
+    setCForm, setConsult, setConsultState, setEmg, setEmgO, setFreq, setMedicationFrequency, takeMedicationDose, setMedEdit, setMedForm,
     setMedications, replaceMedications, setMedSheet, setShift,
-    setTaken, setVf, setVitO, setVitals, replaceVitals, shift, taken, todayDoses, vf, rawVitals, vitals, vitO,
+    setTaken, skippedDoses, setSkippedDoses, skipMedicationDose, setVf, setVitO, setVitals, replaceVitals, shift, taken, todayDoses, vf, rawVitals, vitals, vitO,
   };
 };

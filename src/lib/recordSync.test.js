@@ -369,23 +369,6 @@ describe("recordSync", () => {
     expect(fake.remote).toMatchObject({ format: "zs-records", v: 1 });
   });
 
-  it("purges an expired remote tombstone instead of restoring it locally", async () => {
-    const oldTombstone = task("old-deleted", "Deleted", NOW - 100 * DAY, true);
-    const fake = makeTransport(envelope([
-      record("tasks", oldTombstone.id, { ...oldTombstone, state: "scheduled" }),
-    ]));
-
-    const { result, state } = await runSync(fake, localState([]));
-
-    expect(result.status).toBe("synced");
-    expect(result.purged.counts.extras).toBe(1);
-    expect(state.extras).toEqual([]);
-    expect(fake.remote.records).not.toContainEqual(expect.objectContaining({
-      collection: "tasks",
-      id: "old-deleted",
-    }));
-  });
-
   it("blocks sync while canSync is false", async () => {
     const fake = makeTransport();
     const commitState = vi.fn();

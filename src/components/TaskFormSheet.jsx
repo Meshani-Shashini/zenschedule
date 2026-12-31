@@ -13,6 +13,7 @@ import { fmt, p2 } from "../lib/time";
 import { inWH } from "../lib/workingHours";
 import { ChevronDown, Clock3, History, Info, Zap } from "lucide-react";
 import { Bell, CalendarDays, Delete, Mic } from "./icons";
+import { generateContextualChips, predictGhostMask } from "../lib/quickAddParser";
 
 const CATEGORY_ACCENTS = {
   PT: "var(--task-cat-personal)",
@@ -28,37 +29,38 @@ const CATEGORY_ACCENTS = {
 };
 
 export const TaskFormSheet = ({ data, actions }) => {
-  const [mTitleFocused, setMTitleFocused] = useState(false);
-  const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
   const {
     manual, C, CODES, TASK_CATEGORIES, cli, mMode, mBlocked, mSched, mHH, mMM, preview, selDate,
     cliErrs, mCode, mTitle, LIM, QUICK, listen, SHORTCUTS, recentTitles, mErrs, mKeys,
     mAlreadyDid, mNotes, mRem, mRemC, remLabel, remDef, grpOf, mDateS, dfErr, mDate,
     badge, mPastWarning, mPri, PRI_COL, mHeavy,
     burnout, effWH, mTime, mHomeWarn, choreSug, mRep, mAmt, mCur, CURS, mRate, baseCur,
-    mRepM, mPay, mCredit, mRc, mRcImage, mNum, toMin, isPastSchedule, choreRe,
+    mRepM, mPay, mCredit, mNum, toMin, isPastSchedule, choreRe,
   } = data;
+  const [mTitleFocused, setMTitleFocused] = useState(false);
+  const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
+  const [titleCursor, setTitleCursor] = useState(mTitle.length);
   const {
-    setManual, runCli, confirmManual, discardDraftReceipt, setMMode, setCli, cliRef2, fillCli,
+    setManual, runCli, confirmManual, setMMode, setCli, cliRef2, fillCli,
     setMCode, setMTitle, expandShortcut, startVoice, applyTemplate, pickRecent, setMKeys,
     setMSched, setMAlreadyDid, setMRepM, setMRep, setMNotes, setMRem, setMRemC,
     setMDate, setMHH, setMMM,
     setMPri, setMHeavy, setMAmt, setMCur, setMRate, getRate,
-    setMPay, setMCredit, pickRc, press,
+    setMPay, setMCredit, press,
   } = actions;
 
   return manual ? (
     <Sheet
       title="Add entry"
       dragHandle
-      onClose={() => { discardDraftReceipt(); setManual(false); }}
+      onClose={() => setManual(false)}
       footer={
         <Button
           className="w-full"
           disabled={mMode === "cmd" ? !cli.trim() : mBlocked}
           onClick={() => {
             if (mMode === "cmd") {
-              if (runCli()) { discardDraftReceipt(); setManual(false); }
+              if (runCli()) setManual(false);
             } else {
               confirmManual();
             }
@@ -74,7 +76,7 @@ export const TaskFormSheet = ({ data, actions }) => {
         onChange={setMMode}
       />
       {mMode === "cmd" && <>
-        <input ref={cliRef2} autoFocus value={cli} onChange={(e) => setCli(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && runCli()) { discardDraftReceipt(); setManual(false); } }} placeholder="=PT Call bank, 2026-10-01 10:00, High Priority" className="w-full rounded-xl px-3 py-2.5 text-sm outline-none font-mono" style={{ background: C.deep, color: C.em }} />
+        <input ref={cliRef2} autoFocus value={cli} onChange={(e) => setCli(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && runCli()) setManual(false); }} placeholder="=PT Call bank, 2026-10-01 10:00, High Priority" className="w-full rounded-xl px-3 py-2.5 text-sm outline-none font-mono" style={{ background: C.deep, color: C.em }} />
         <div className="flex flex-wrap gap-1.5">{Object.keys(CODES).map((k) => <button key={k} onClick={() => fillCli(k, cliRef2)} className="rounded-lg px-2.5 py-1.5 text-xs font-mono font-semibold" style={{ background: C.card, color: C.blue }}>={k}</button>)}</div>
         {preview ? (
           <Card className="space-y-1 text-xs">
@@ -106,20 +108,39 @@ export const TaskFormSheet = ({ data, actions }) => {
           }}
         >
           <div className="relative">
+            {predictGhostMask(mTitle, titleCursor) && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-2.5 z-10 overflow-hidden pr-14 text-sm"
+                style={{ color: C.t1, whiteSpace: "pre" }}
+              >
+                {mTitle.slice(0, titleCursor)}
+                <span style={{ color: "#94A3B8" }}>{predictGhostMask(mTitle, titleCursor)}</span>
+                {mTitle.slice(titleCursor)}
+              </span>
+            )}
             <input
               id="task-form-title"
               maxLength={LIM.title}
               value={mTitle}
               onFocus={() => setMTitleFocused(true)}
+              onSelect={(event) => setTitleCursor(event.target.selectionStart)}
               onChange={(event) => {
                 const value = event.target.value, shortcut = expandShortcut(value);
+                setTitleCursor(event.target.selectionStart);
                 if (shortcut) applyTemplate(shortcut);
                 else setMTitle(value);
               }}
               placeholder="Task title or shortcut (e.g. gym)"
               aria-label="Task title"
               className="w-full rounded-2xl border px-3 pr-14 pb-5 pt-2.5 text-sm outline-none transition-all duration-150"
-              style={{ height: 72, background: C.card, borderColor: "var(--line)", color: C.t1 }}
+              style={{
+                height: 72,
+                background: C.card,
+                borderColor: "var(--line)",
+                color: predictGhostMask(mTitle, titleCursor) ? "transparent" : C.t1,
+                caretColor: C.t1,
+              }}
             />
             <IconButton
               icon={Mic}
@@ -135,6 +156,21 @@ export const TaskFormSheet = ({ data, actions }) => {
             >
               {mTitle.length}/{LIM.title}
             </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5" aria-label="Quick Add suggestions">
+            {generateContextualChips().map((chip) => (
+              <Chip
+                key={chip}
+                on={false}
+                onClick={() => {
+                  const prefix = mTitle.trimEnd();
+                  setMTitle(prefix ? `${prefix} ${chip}` : chip);
+                  setTitleCursor((prefix ? prefix.length + 1 : 0) + chip.length);
+                }}
+              >
+                {chip}
+              </Chip>
+            ))}
           </div>
           {mTitleFocused && (() => {
             const query = mTitle.trim().toLowerCase();
@@ -373,7 +409,7 @@ export const TaskFormSheet = ({ data, actions }) => {
         {mCode === "OM" && mSched && !inWH(mTime, effWH) && <p className="text-xs rounded-lg px-3 py-2" style={{ background: "#F59E0B22", color: C.am }}>{"\u26a0"} Outside your working hours ({fmt(effWH.start)}{"\u2013"}{fmt(effWH.end)}). This counts as overtime. You can still save it.</p>}
         {mCode === "HM" && <div className="space-y-2">{mHomeWarn.map((m) => <p key={m} className="text-xs rounded-lg px-3 py-2" style={{ background: "#F59E0B22", color: C.am }}>{"\u26a0"} {m}</p>)}{!mAlreadyDid && choreRe.test(mTitle) && mSched && <div className="space-y-1"><p className="text-xs" style={{ color: C.t2 }}>Looks like a routine chore. Suggested: repeat {choreSug}</p><div className="flex gap-2 flex-wrap">{[["once", "Just once"], ["daily", "Daily \u00b7 7 days"], ["weekly", "Weekly \u00b7 4 weeks"]].map(([v, l]) => <Chip key={v} on={mRep === v} onClick={() => setMRep(v)}>{l}{v === choreSug ? " \u2605" : ""}</Chip>)}</div></div>}</div>}
         {mCode === "FI" && <div className="space-y-2"><div className="flex gap-2"><input type="number" min="0" inputMode="decimal" value={mAmt} onChange={(e) => setMAmt(e.target.value)} placeholder="Amount" className="flex-1 min-w-0 rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} /><OptionPicker label="Currency" ariaLabel="Currency" value={mCur} onChange={setMCur} options={CURS.map((currency) => ({ value: currency, label: currency }))} /></div>{mCur !== baseCur && <input type="number" min="0" inputMode="decimal" value={mRate} onChange={(e) => setMRate(e.target.value)} placeholder={"Exchange rate: 1 " + mCur + " = ? " + baseCur} className="w-full rounded-xl px-3 py-2.5 text-sm outline-none" style={{ background: C.card, color: C.t1 }} />}{mCur !== baseCur && <button onClick={getRate} className="w-full rounded-xl py-2 text-sm font-semibold" style={{ background: C.card, color: C.blue }}>{"\ud83c\udf10"} Get live rate (1 {mCur} {"\u2192"} {baseCur})</button>}<Chip on={mRepM} onClick={() => setMRepM(!mRepM)}>{"\ud83d\udd01"} Repeat monthly (6 months)</Chip>
-          <div className="flex gap-2 items-center"><span className="text-xs" style={{ color: C.t2 }}>Payment</span>{["Pending", "Paid"].map((v) => <Chip key={v} on={mPay === v} onClick={() => setMPay(v)}>{v}</Chip>)}</div><Chip on={mCredit} onClick={() => setMCredit(!mCredit)}>{"\ud83d\udcb3"} Credit card</Chip><div className="grid grid-cols-2 gap-2"><label className="rounded-xl py-2.5 text-sm font-semibold text-center cursor-pointer" style={{ background: C.card, color: C.t1 }}>{"\ud83d\udcf7"} Take receipt photo<input type="file" accept="image/*" capture="environment" hidden onChange={pickRc} /></label><label className="rounded-xl py-2.5 text-sm font-semibold text-center cursor-pointer" style={{ background: C.card, color: C.t1 }}>{"\ud83e\uddfe"} Choose image<input type="file" accept="image/*" hidden onChange={pickRc} /></label></div>{mRc && <div className="flex items-center gap-3"><img src={mRcImage || mRc} alt="Receipt preview" className="h-16 rounded-lg" /><button onClick={discardDraftReceipt} className="text-xs" style={{ color: C.red }}>Remove receipt</button></div>}{+mAmt > 0 && +mRate > 0 && mCur !== baseCur && <p className="text-xs" style={{ color: C.t2 }}>{"\u2248"} {baseCur} {Math.round(+mAmt * +mRate).toLocaleString()}</p>}</div>}
+          <div className="flex gap-2 items-center"><span className="text-xs" style={{ color: C.t2 }}>Payment</span>{["Pending", "Paid"].map((v) => <Chip key={v} on={mPay === v} onClick={() => setMPay(v)}>{v}</Chip>)}</div><Chip on={mCredit} onClick={() => setMCredit(!mCredit)}>{"\ud83d\udcb3"} Credit card</Chip>{+mAmt > 0 && +mRate > 0 && mCur !== baseCur && <p className="text-xs" style={{ color: C.t2 }}>{"\u2248"} {baseCur} {Math.round(+mAmt * +mRate).toLocaleString()}</p>}</div>}
         {mKeys && <>
           <div className="rounded-xl px-3 py-2 text-right text-xl font-semibold tabular-nums" style={{ background: C.card, color: mNum ? C.t1 : C.t3 }}>{mNum || "0"}</div>
           <Err m={mErrs.qty} />

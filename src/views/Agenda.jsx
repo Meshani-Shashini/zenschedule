@@ -4,13 +4,8 @@ import { Card } from "../components/Card";
 import { NowLine } from "../components/NowLine";
 import { Empty } from "../components/Empty";
 import { TaskRow } from "../components/TaskRow";
-import { useStoredImage } from "../hooks/useStoredImage";
 import { CalendarPlus, ChevronDown, Trash2 } from "lucide-react";
 
-const BacklogImage = ({ item }) => {
-  const image = useStoredImage(item.receiptId, item.img);
-  return image ? <img src={image} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" /> : null;
-};
 
 export const Agenda = ({ data, actions }) => {
   const {
@@ -115,7 +110,6 @@ export const Agenda = ({ data, actions }) => {
             <div className="zs-agenda-backlog-collapse__inner">
               {vBacklog.map((item) => (
                 <div key={item.id} className="zs-agenda-backlog-row" data-category={item.cat}>
-                  <BacklogImage item={item} />
                   <div className="zs-agenda-backlog-copy" onClick={() => item.text && setOpenB(openB === item.id ? null : item.id)}>
                     <div className="zs-agenda-backlog-row-meta">
                       <span className="zs-agenda-backlog-id">{item.id}</span>

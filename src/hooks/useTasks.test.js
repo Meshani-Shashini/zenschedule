@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HistorySheet } from "../components/HistorySheet";
 import { parse } from "../lib/parse";
 import { scheduledTaskReminderCandidates } from "../lib/reminders";
-import { usePdfExport } from "./usePdfExport";
+import { useDataExport } from "./useDataExport";
 import { useTasks } from "./useTasks";
 
 const renderTasks = (saved) => {
@@ -109,7 +109,7 @@ describe("useTasks tombstone boundary", () => {
     };
     let exporter;
     const ExportProbe = () => {
-      exporter = usePdfExport(exportProps);
+      exporter = useDataExport(exportProps);
       return null;
     };
     renderToStaticMarkup(createElement(ExportProbe));

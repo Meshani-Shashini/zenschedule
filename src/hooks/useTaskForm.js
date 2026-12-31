@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { isoOf, parseDateS } from "../lib/dates";
-import { deleteImage } from "../lib/imageStore";
 import { p2 } from "../lib/time";
 import { validate } from "../lib/validate";
 import { repeatDates } from "../lib/repeat";
@@ -11,9 +10,9 @@ export const useTaskForm = ({
   restS, restE, setMTitle, setMCode, setMHeavy, setMPri, setMNotes,
   setMDate, setMHH, setMMM, setMNum, setCli, setBadge, preview, cli, selectedDate,
   toMin, mTitle, mNotes, mNum, mTried, mAlreadyDid, mPri, mAmt, mCur, mRate, mRem, mRemC,
-  mRep, mRepM, mPay, mCredit, mRc, mRcId, baseCurrency, choreRe, isLocked, done, ed, extras,
+  mRep, mRepM, mPay, mCredit, baseCurrency, choreRe, isLocked, done, ed, extras,
   backlog, touched, create, setManual, setMTried, setMRem, setMRemC, setMPay, setMCredit,
-  setMRepM, setMRc, setMRcId, setMRep, setMAmt, setMRate, setMSched,
+  setMRepM, setMRep, setMAmt, setMRate, setMSched,
   setMAlreadyDid, setMKeys, setExtras, setBacklog, setDone, setTouched, setEd,
 }) => {
   const draftInit = useRef(false);
@@ -57,12 +56,10 @@ export const useTaskForm = ({
     if (mCode === "FI" && +mAmt > 0 && mCur !== baseCurrency && !(+mRate > 0)) { flash("Enter the exchange rate for " + mCur); return; }
     const remV = mRem === "default" ? undefined : mRem === "custom" ? +mRemC || undefined : +mRem;
     const repN = !mAlreadyDid && mCode === "HM" && mSched && choreRe.test(mTitle) ? (mRep === "daily" ? 7 : mRep === "weekly" ? 4 : 1) : 1;
-    const receiptWillBeSaved = mCode === "FI" && +mAmt > 0 && !(mRepM && mSched && !mAlreadyDid);
     if (burnout) setTimeout(() => flash("Consider adding a rest day to avoid over-exertion"), 1800);
     if (mCode === "FI" && mRepM && mSched && !mAlreadyDid) { const dates = repeatDates(mDate, "monthly", 6), ex = { ...(remV ? { rem: remV } : {}), ...(+mAmt > 0 ? { amt: +mAmt, cur: mCur, rate: mCur === baseCurrency ? 1 : +mRate, pay: "Pending", credit: mCredit } : {}) }; const seriesId = "SR-" + Date.now().toString(36); setExtras((e) => { const created = []; for (let k = 0; k < 6; k++) { const id = nextTaskId("FI", created); created.push({ id, cat: "Finance", title: mTitle.trim(), notes: mNotes.trim(), t: mTime, flex: false, date: dates[k], pri: mPri, seriesId, ...ex }); } return [...e, ...created]; }); flash("6 monthly bills scheduled"); } else if (repN > 1) { const dates = repeatDates(mDate, mRep, repN), seriesId = "SR-" + Date.now().toString(36); setExtras((e) => { const created = []; for (let k = 0; k < repN; k++) { const id = nextTaskId("HM", created); created.push({ id, cat: "Home", title: mTitle.trim(), notes: mNotes.trim(), t: mTime, flex: false, date: dates[k], pri: mPri, seriesId, ...(remV ? { rem: remV } : {}) }); } return [...e, ...created]; }); flash(repN + " " + mRep + " chores scheduled"); } else
-    create({ code: mCode, title: mTitle.trim(), notes: [mNotes.trim(), mNum && "Qty " + mNum].filter(Boolean).join(" \u00b7 "), date: mDate, time: mSched ? +mHH * 60 + +mMM : null, pri: mPri, completed: mAlreadyDid, extra: { ...(remV ? { rem: remV } : {}), ...(mCode === "FN" ? { dur: 30, heavy: mHeavy } : mSched ? { dur: 30 } : {}), ...(mCode === "FI" && +mAmt > 0 ? { amt: +mAmt, cur: mCur, rate: mCur === baseCurrency ? 1 : +mRate, pay: mPay, credit: mCredit, ...(mRcId ? { receiptId: mRcId } : mRc ? { rcpt: mRc } : {}) } : {}) } });
-    if (!receiptWillBeSaved && mRcId) deleteImage(mRcId);
-    setManual(false); setMRem("default"); setMRemC(""); setMPay("Pending"); setMCredit(false); setMRepM(false); setMRc(""); setMRcId(""); setMRep("once"); try { localStorage.removeItem("zs_draft"); } catch (e) {} setMHeavy(true); setMAmt(""); setMRate(""); setMTitle(""); setMNotes(""); setMNum(""); setMCode("PT"); setMPri("Medium"); setMSched(true); setMAlreadyDid(false); setMKeys(false); setMDate(today); setMTried(false);
+    create({ code: mCode, title: mTitle.trim(), notes: [mNotes.trim(), mNum && "Qty " + mNum].filter(Boolean).join(" \u00b7 "), date: mDate, time: mSched ? +mHH * 60 + +mMM : null, pri: mPri, completed: mAlreadyDid, extra: { ...(remV ? { rem: remV } : {}), ...(mCode === "FN" ? { dur: 30, heavy: mHeavy } : mSched ? { dur: 30 } : {}), ...(mCode === "FI" && +mAmt > 0 ? { amt: +mAmt, cur: mCur, rate: mCur === baseCurrency ? 1 : +mRate, pay: mPay, credit: mCredit } : {}) } });
+    setManual(false); setMRem("default"); setMRemC(""); setMPay("Pending"); setMCredit(false); setMRepM(false); setMRep("once"); try { localStorage.removeItem("zs_draft"); } catch (e) {} setMHeavy(true); setMAmt(""); setMRate(""); setMTitle(""); setMNotes(""); setMNum(""); setMCode("PT"); setMPri("Medium"); setMSched(true); setMAlreadyDid(false); setMKeys(false); setMDate(today); setMTried(false);
   };
   const openEd = (item, mode) => {
     if (isLocked(item.id) && !confirm("Unlock this past completed item and edit it?")) return;

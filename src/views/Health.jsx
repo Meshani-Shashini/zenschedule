@@ -31,7 +31,7 @@ export const Health = ({ data, actions }) => {
     setMedicationFrequency,
     setOff,
     setShift,
-    setTaken,
+    takeMedicationDose,
   } = actions;
 
   return (
@@ -84,7 +84,7 @@ export const Health = ({ data, actions }) => {
             <button onClick={() => openMedForm(medication)} aria-label={"Edit " + medication.name} className="h-11 rounded-xl text-sm font-semibold" style={{ background: C.card, color: C.blue }}>Edit</button>
             <button onClick={() => deleteMedication(medication)} aria-label={"Delete " + medication.name} className="h-11 rounded-xl text-sm font-semibold" style={{ background: C.card, color: C.red }}>Delete</button>
           </div>
-          {selDate === todayNow && <button onClick={() => setTaken((current) => { const next = { ...current }, key = medication.id + "|" + todayNow; if (next[key]) delete next[key]; else next[key] = 1; return next; })} className="w-full rounded-xl py-2 text-sm font-semibold" style={{ background: taken[medication.id + "|" + todayNow] ? C.em : C.line, color: taken[medication.id + "|" + todayNow] ? "#fff" : C.t1 }}>{taken[medication.id + "|" + todayNow] ? "Taken today ✓ (tap to undo)" : "Mark as taken"}</button>}
+          {selDate === todayNow && <button disabled={!!taken[medication.id + "|" + todayNow]} onClick={() => takeMedicationDose(medication)} className="w-full rounded-xl py-2 text-sm font-semibold disabled:opacity-80" style={{ background: taken[medication.id + "|" + todayNow] ? C.em : C.line, color: taken[medication.id + "|" + todayNow] ? "#fff" : C.t1 }}>{taken[medication.id + "|" + todayNow] ? "Taken today ✓" : "Mark as taken"}</button>}
           {medicationRefillNeeded(medication) && <button onClick={() => { setConsult(medication); setCForm({ follow: null, note: "" }); }} className="w-full rounded-xl py-2.5 text-sm font-semibold border" style={{ borderColor: C.am, color: C.am }}>Simulate prescription refill</button>}
         </Card>
       ))}

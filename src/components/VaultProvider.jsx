@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Eye, EyeOff, LoaderCircle, LockKeyhole } from "lucide-react";
 import { LS_KEY } from "../lib/storage";
-import { clearImages, setImageKeyProvider } from "../lib/imageStore";
 import { readBackupFile } from "../lib/backupData";
 import { changeSecret, isSealed, sealJson, unsealJson } from "../lib/vault";
 import {
@@ -107,11 +106,9 @@ export const restoreVaultBackupFile = async (
 };
 
 export const eraseVaultDeviceData = async (
-  clearImagesImpl = clearImages,
   storage = globalThis.localStorage,
   reload = () => globalThis.location.reload(),
 ) => {
-  await clearImagesImpl();
   storage.clear();
   reload();
 };
@@ -508,10 +505,6 @@ export const VaultProvider = ({ children }) => {
   const statusRef = useRef(status);
   statusRef.current = status;
   const beforeLockRef = useRef(null);
-  const imageKeyProvider = useCallback(() => ({
-    enabled: sessionRef.current.enabled,
-    key: sessionRef.current.dek,
-  }), []);
 
   useEffect(() => {
     const media = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
@@ -521,10 +514,6 @@ export const VaultProvider = ({ children }) => {
     return () => media.removeEventListener("change", update);
   }, []);
 
-  useEffect(() => {
-    setImageKeyProvider(imageKeyProvider);
-    return () => setImageKeyProvider(null);
-  }, [imageKeyProvider]);
 
   useEffect(() => {
     let active = true;
@@ -572,20 +561,18 @@ export const VaultProvider = ({ children }) => {
           }
         } else if (active) {
           sessionRef.current = { dek: null, meta: stored.meta, enabled: true };
-          setImageKeyProvider(imageKeyProvider);
           setRecord(stored);
           setStatus("locked");
         }
       } else if (active) {
         sessionRef.current = { dek: null, meta: null, enabled: false };
-        setImageKeyProvider(imageKeyProvider);
         setInitialData(stored || null);
         setStatus("ready");
       }
     };
     void load();
     return () => { active = false; };
-  }, [imageKeyProvider]);
+  }, []);
 
   const readValue = useCallback((key, fallback) => {
     const session = sessionRef.current;
@@ -646,7 +633,6 @@ export const VaultProvider = ({ children }) => {
         setStatus("ready");
         return false;
       }
-      setImageKeyProvider(imageKeyProvider);
       setRecord(activeRecord);
       setDek(null);
       setMeta(activeRecord.meta);
@@ -663,7 +649,7 @@ export const VaultProvider = ({ children }) => {
       setStatus("ready");
       return false;
     }
-  }, [imageKeyProvider]);
+  }, []);
   useEffect(() => {
     if (!sessionRef.current.enabled || !dek) return undefined;
     const controller = createVisibilityAutoLockController({
@@ -682,7 +668,6 @@ export const VaultProvider = ({ children }) => {
   }, [autoLockMinutes, dek, lockVault]);
   const activateVault = useCallback(({ dek: activeDek, meta: activeMeta, record: activeRecord, state }) => {
     sessionRef.current = { dek: activeDek, meta: activeMeta, enabled: true };
-    setImageKeyProvider(imageKeyProvider);
     setDek(activeDek);
     setMeta(activeMeta);
     setRecord(activeRecord);
@@ -690,7 +675,7 @@ export const VaultProvider = ({ children }) => {
     setError("");
     statusRef.current = "ready";
     setStatus("ready");
-  }, [imageKeyProvider]);
+  }, []);
   const changePassphrase = useCallback(async (oldPassphrase, newPassphrase) => {
     if (!sessionRef.current.enabled || !sessionRef.current.dek || !record) {
       throw new Error("The vault is not active.");
@@ -722,7 +707,6 @@ export const VaultProvider = ({ children }) => {
   }, [initialData, record]);
   const disableVault = useCallback((state) => {
     clearVaultSession(sessionRef);
-    setImageKeyProvider(imageKeyProvider);
     setDek(null);
     setMeta(null);
     setRecord(null);
@@ -730,7 +714,7 @@ export const VaultProvider = ({ children }) => {
     setError("");
     statusRef.current = "ready";
     setStatus("ready");
-  }, [imageKeyProvider]);
+  }, []);
   const context = useMemo(() => ({
     active: !!dek,
     enabled: sessionRef.current.enabled,
@@ -758,7 +742,6 @@ export const VaultProvider = ({ children }) => {
     setError("");
     const { dek: openedDek, state: data } = await unlockVaultRecord(record, secret);
     sessionRef.current = { dek: openedDek, meta: record.meta, enabled: true };
-    setImageKeyProvider(imageKeyProvider);
     setDek(openedDek);
     setMeta(record.meta);
     setInitialData(data);

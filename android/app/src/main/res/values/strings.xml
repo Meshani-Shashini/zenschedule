@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ZenSchedule</string>
+    <string name="title_activity_main">ZenSchedule</string>
+    <string name="package_name">com.yourname.zenschedule</string>
+    <string name="custom_url_scheme">com.yourname.zenschedule</string>
+</resources>

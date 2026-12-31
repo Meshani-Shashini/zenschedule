@@ -1,5 +1,33 @@
 export const SHOPPING_UNITS = ["pcs", "kg", "g", "L", "ml"];
 
+export const parseShoppingInput = (input) => {
+  const source = String(input || "").trim();
+  const lowStock = /\blow\s+stock\b/i.test(source);
+  const categoryMatch = source.match(/\b(produce|household|groceries)\b/i);
+  const category = categoryMatch
+    ? categoryMatch[1].toLowerCase() === "produce"
+      ? "Produce"
+      : categoryMatch[1].toLowerCase() === "household"
+        ? "Household"
+        : "Groceries"
+    : "Groceries";
+  const quantityMatch = source.match(/\s+(\d+(?:\.\d+)?)\s*(kg|g|l|ml|pcs?|units?)\b/i);
+  const unitMap = { pc: "pcs", pcs: "pcs", unit: "pcs", units: "pcs", kg: "kg", g: "g", l: "L", ml: "ml" };
+  const name = source
+    .replace(/\blow\s+stock\b/i, "")
+    .replace(/\b(produce|household|groceries)\b/i, "")
+    .replace(quantityMatch?.[0] || /$^/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return {
+    name,
+    qty: quantityMatch ? Number(quantityMatch[1]) : 1,
+    unit: quantityMatch ? unitMap[quantityMatch[2].toLowerCase()] : "pcs",
+    category,
+    statusTag: lowStock ? "LOW_STOCK" : "IN_STOCK",
+  };
+};
+
 export const isValidQty = (qty) => {
   const value = Number(qty);
   return Number.isFinite(value) && value >= 0.01;

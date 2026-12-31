@@ -6,7 +6,7 @@ import { scheduledMedicationReminderCandidates } from "../lib/reminders";
 import { migrate } from "../lib/storage";
 import { createTombstonedCollection } from "../lib/tombstones";
 import { prepareMedicationScheduleUpdate, useHealth } from "./useHealth";
-import { usePdfExport } from "./usePdfExport";
+import { useDataExport } from "./useDataExport";
 
 const renderHealth = (saved) => {
   let state;
@@ -124,7 +124,7 @@ describe("useHealth medication tombstones", () => {
 
     let exporter;
     const ExportProbe = () => {
-      exporter = usePdfExport({
+      exporter = useDataExport({
         tasks: [], backlog: [], done: {}, skipped: {}, todayNow: "2026-12-14", nowMin: 540,
         fmt: String, baseCur: "USD", isPaid: () => false, fRows: [], totInc: 0, totExp: 0,
         monthKey: "2026-12", net: 0, budget: 0, doses: state.doses,

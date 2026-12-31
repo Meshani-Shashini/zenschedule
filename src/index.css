@@ -379,19 +379,6 @@ button svg { min-width:22px; min-height:22px; }
   color:var(--t2);
   font-size:calc(13px * var(--fs-scale));
 }
-.zs-drive-image-note {
-  display:flex;
-  align-items:center;
-  gap:7px;
-  padding:8px 10px;
-  border-radius:var(--radius-md);
-  background:color-mix(in srgb,var(--blue) 8%,var(--card));
-  color:var(--t2);
-}
-.zs-drive-image-note svg {
-  flex:0 0 15px;
-  color:var(--blue);
-}
 .zs-drive-settings-group {
   overflow:hidden;
   border:1px solid var(--line);

@@ -1,6 +1,5 @@
 import { LS_KEY, MISSED_PENDING_KEY } from "./storage";
 import { createVault, isSealed, openVault, sealJson, unsealJson } from "./vault";
-import { recoverImageVaultMigration } from "./imageStore";
 
 export const VAULT_MIGRATION_BACKUP_KEY = "zs_data_v1_vault_migration";
 
@@ -59,7 +58,6 @@ export const recoverInterruptedVaultMigration = async (storage = globalThis.loca
     } catch {
       committed = false;
     }
-    await recoverImageVaultMigration(storage, committed);
     return false;
   }
   const marker = JSON.parse(rawMarker);
@@ -72,12 +70,10 @@ export const recoverInterruptedVaultMigration = async (storage = globalThis.loca
     throw new Error("The interrupted vault migration backup is invalid.");
   }
   if (marker.phase === "committed") {
-    await recoverImageVaultMigration(storage, true);
     storage.removeItem(VAULT_MIGRATION_BACKUP_KEY);
     return true;
   }
   if (marker.direction === "disable") {
-    await recoverImageVaultMigration(storage, false);
     if (typeof marker.raw !== "string") {
       throw new Error("The interrupted vault disable backup is invalid.");
     }
@@ -85,7 +81,6 @@ export const recoverInterruptedVaultMigration = async (storage = globalThis.loca
     storage.removeItem(VAULT_MIGRATION_BACKUP_KEY);
     return true;
   }
-  await recoverImageVaultMigration(storage, false);
   if (marker.raw === null) storage.removeItem(LS_KEY);
   else storage.setItem(LS_KEY, marker.raw);
   if (marker.missedRaw === null) storage.removeItem(MISSED_PENDING_KEY);
@@ -183,7 +178,7 @@ export const createVaultStorage = ({
     pendingSave = null;
     while (waiters.length) waiters.shift().resolve();
   };
-  const migrateToVault = (state, passphrase, onVerified, beforeCommit) => {
+  const migrateToVault = (state, passphrase, onVerified) => {
     const migration = async () => {
       const originalRaw = storage.getItem(LS_KEY);
       if (originalRaw != null) {
@@ -210,15 +205,11 @@ export const createVaultStorage = ({
 
       const candidateRaw = stringifyState(candidate);
       const marker = { raw: originalRaw, missedRaw: originalMissedRaw, phase: "preparing" };
-      let imageMigration = null;
       let committed = false;
       let storedRecord;
       let verified;
       try {
         storage.setItem(VAULT_MIGRATION_BACKUP_KEY, JSON.stringify(marker));
-        if (typeof beforeCommit === "function") {
-          imageMigration = await beforeCommit({ dek, meta, storage });
-        }
         storage.setItem(LS_KEY, candidateRaw);
         const storedRaw = storage.getItem(LS_KEY);
         if (storedRaw !== candidateRaw) {
@@ -254,21 +245,12 @@ export const createVaultStorage = ({
           markerIsCommitted = false;
         }
         if (!markerIsCommitted) {
-          try {
-            await recoverInterruptedVaultMigration(storage);
-          } finally {
-            imageMigration?.release?.();
-          }
+          await recoverInterruptedVaultMigration(storage);
           throw error;
         }
       }
 
       let cleanupWarning = null;
-      try {
-        if (imageMigration) await imageMigration.finalize();
-      } catch (error) {
-        cleanupWarning = error.message || "Image backup cleanup is pending.";
-      }
       try {
         storage.removeItem(VAULT_MIGRATION_BACKUP_KEY);
       } catch (error) {
@@ -276,18 +258,14 @@ export const createVaultStorage = ({
       }
       migratedVaultActive = true;
       const result = { dek, meta, record: storedRecord, state: verified, cleanupWarning };
-      try {
-        if (typeof onVerified === "function") onVerified(result);
-      } finally {
-        imageMigration?.release?.();
-      }
+      if (typeof onVerified === "function") onVerified(result);
       return result;
     };
 
     return flushPendingSave().then(() => enqueue(migration));
   };
 
-    const migrateFromVault = (passphrase, onVerified, beforeCommit) => {
+    const migrateFromVault = (passphrase, onVerified) => {
       const migration = async () => {
         const originalRaw = storage.getItem(LS_KEY);
         if (originalRaw == null) throw new Error("The encrypted saved data is missing.");
@@ -312,13 +290,9 @@ export const createVaultStorage = ({
           direction: "disable",
           phase: "preparing",
         };
-        let imageMigration = null;
         let committed = false;
         try {
           storage.setItem(VAULT_MIGRATION_BACKUP_KEY, JSON.stringify(marker));
-          if (typeof beforeCommit === "function") {
-            imageMigration = await beforeCommit({ dek, meta: original.meta, storage });
-          }
           storage.setItem(LS_KEY, candidateRaw);
           const storedRaw = storage.getItem(LS_KEY);
           if (storedRaw !== candidateRaw) {
@@ -340,21 +314,12 @@ export const createVaultStorage = ({
             markerIsCommitted = false;
           }
           if (!markerIsCommitted) {
-            try {
-              await recoverInterruptedVaultMigration(storage);
-            } finally {
-              imageMigration?.release?.();
-            }
+            await recoverInterruptedVaultMigration(storage);
             throw error;
           }
         }
 
         let cleanupWarning = null;
-        try {
-          if (imageMigration) await imageMigration.finalize();
-        } catch (error) {
-          cleanupWarning = error.message || "Image decryption cleanup is pending.";
-        }
         try {
           storage.removeItem(VAULT_MIGRATION_BACKUP_KEY);
         } catch (error) {
@@ -362,11 +327,7 @@ export const createVaultStorage = ({
         }
         migratedVaultActive = false;
         const result = { state, cleanupWarning };
-        try {
-          if (typeof onVerified === "function") onVerified(result);
-        } finally {
-          imageMigration?.release?.();
-        }
+        if (typeof onVerified === "function") onVerified(result);
         return result;
       };
 

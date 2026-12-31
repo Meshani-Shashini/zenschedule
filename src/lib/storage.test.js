@@ -11,7 +11,6 @@ const defaults = {
   extras: [],
   backlog: [],
   skipped: {},
-  imagesMigrated: false,
 };
 const recordCollectionDefaults = Object.fromEntries([
   "extras",
@@ -62,7 +61,6 @@ describe("migrate", () => {
     expect(Array.isArray(migrated.extras)).toBe(true);
     expect(Array.isArray(migrated.backlog)).toBe(true);
     expect(migrated.skipped).toEqual({});
-    expect(migrated.imagesMigrated).toBe(false);
   });
 
   it("preserves valid saved tasks, notes, and settings instead of defaults", () => {
@@ -105,8 +103,8 @@ describe("migrate", () => {
     const backup = JSON.parse(JSON.stringify({
       version,
       savedAt: 500,
-      extras: [{ id: "PT001", receiptId: null }],
-      backlog: [{ id: "BK001", receiptId: null }],
+      extras: [{ id: "PT001" }],
+      backlog: [{ id: "BK001" }],
       medications: [{ id: "med-1", name: "Medicine" }],
       ledger: [{ id: "L1", name: "Bus", amt: 10 }],
       habits: [{ id: "h1", name: "Walk" }],
@@ -140,8 +138,8 @@ describe("migrate", () => {
 
   it("preserves tombstoned rows through task and collection migration", () => {
     const collections = {
-      extras: [{ id: "PT001", receiptId: null, updatedAt: 10, deleted: true, title: "Removed task" }],
-      backlog: [{ id: "BK001", receiptId: null, updatedAt: 11, deleted: true, title: "Removed backlog task" }],
+      extras: [{ id: "PT001", updatedAt: 10, deleted: true, title: "Removed task" }],
+      backlog: [{ id: "BK001", updatedAt: 11, deleted: true, title: "Removed backlog task" }],
       medications: [{ id: "med-1", updatedAt: 12, deleted: true }],
       ledger: [{ id: "L1", updatedAt: 13, deleted: true, amount: 10 }],
       habits: [{ id: "h1", updatedAt: 14, deleted: true }],
@@ -214,10 +212,23 @@ describe("migrate", () => {
 
     expect(saved).toEqual(original);
     expect(migrate(migrated, defaults)).toEqual(migrated);
-    expect(migrated.extras[0].receiptId).toBeNull();
-    expect(migrated.backlog[0].receiptId).toBeNull();
+    expect(migrated.extras[0]).not.toHaveProperty("receiptId");
+    expect(migrated.backlog[0]).not.toHaveProperty("receiptId");
     expect(migrated).not.toHaveProperty("autoIds");
     expect(migrated).not.toHaveProperty("autoComplete");
+  });
+
+  it("strips legacy media payloads and references from nested saved data", () => {
+    const migrated = migrate({
+      extras: [{ id: "PT001", title: "Work", receipt: "data:image/jpeg;base64,abc" }],
+      ledger: [{ id: "L1", imageData: "data:image/png;base64,abc" }],
+      __syncRecords: { tasks: [{ id: "PT001", scanText: "old OCR", photo: "payload" }] },
+    }, defaults);
+
+    expect(migrated.extras[0]).toEqual(expect.objectContaining({ id: "PT001", title: "Work" }));
+    expect(migrated.extras[0]).not.toHaveProperty("receipt");
+    expect(migrated.ledger[0]).not.toHaveProperty("imageData");
+    expect(migrated.__syncRecords.tasks[0]).toEqual({ id: "PT001" });
   });
 });
 

@@ -42,7 +42,6 @@ const reportProps = (overrides = {}) => ({
   },
   actions: {
     exportCsv: vi.fn(),
-    exportPdf: vi.fn(),
     openHistory: vi.fn(),
     openVitals: vi.fn(),
     setRepF: vi.fn(),
@@ -58,6 +57,16 @@ afterEach(() => {
 });
 
 describe("ReportsView", () => {
+  it("offers CSV export without a PDF export action", () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const screen = mount(reportProps());
+
+    expect(screen.container.textContent).toContain("Export CSV");
+    expect(screen.container.textContent).not.toContain("Export PDF");
+
+    screen.unmount();
+  });
+
   it("keeps the existing period filter behavior and renders grouped task details", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     const props = reportProps();

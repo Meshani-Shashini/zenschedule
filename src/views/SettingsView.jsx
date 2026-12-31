@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Bell,
-  Camera,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -27,7 +26,6 @@ import { PinPad } from "../components/PinPad";
 import { Sheet } from "../components/Sheet";
 import { OptionPicker } from "../components/PickerSheet";
 import { Badge } from "../components/Badge";
-import { isImageDataUrl } from "../lib/imageStore";
 import {
   SettingsGroup,
   SettingsCheckbox,
@@ -86,42 +84,6 @@ const TAB_ACCENTS = {
   Maintenance: "var(--red)",
 };
 
-export const ProfilePhotoRemoval = ({ profile, setProfile }) => {
-  const [confirmingPhoto, setConfirmingPhoto] = useState(null);
-  if (!isImageDataUrl(profile?.photo)) return null;
-  const confirming = confirmingPhoto === profile.photo;
-
-  const removePhoto = () => {
-    setProfile((current) => {
-      const next = { ...(current || {}) };
-      delete next.photo;
-      return next;
-    });
-    setConfirmingPhoto(null);
-  };
-
-  return (
-    <div className="zs-settings-profile__photo-actions">
-      {!confirming ? (
-        <Button variant="secondary" size="sm" onClick={() => setConfirmingPhoto(profile.photo)}>
-          Remove photo
-        </Button>
-      ) : (
-        <div className="zs-settings-profile__photo-confirmation" role="group" aria-label="Confirm profile photo removal">
-          <SettingsHelpText>Remove this profile photo?</SettingsHelpText>
-          <div className="zs-settings-profile__photo-confirmation-actions">
-            <Button variant="secondary" size="sm" onClick={() => setConfirmingPhoto(null)}>
-              Keep photo
-            </Button>
-            <Button variant="danger" size="sm" onClick={removePhoto}>
-              Remove photo
-            </Button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
 
 export const NotificationSettingsCard = ({
   notifOn,
@@ -278,7 +240,6 @@ export const NotificationSettingsCard = ({
 
 export const SettingsView = ({ data, actions, lockedContent, expandProfileSection = false }) => {
   const restoreInput = useRef(null);
-  const profilePhotoInput = useRef(null);
   const pinPadRef = useRef(null);
   const [vaultPassphrase, setVaultPassphrase] = useState("");
   const [vaultConfirmed, setVaultConfirmed] = useState(false);
@@ -455,14 +416,6 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
     setProfileDraft(profile || {});
     setProfileOpen(true);
   };
-  const changeProfilePhoto = (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setProfile({ ...(profile || {}), photo: String(reader.result || "") });
-    reader.readAsDataURL(file);
-  };
   const profileField = (key, label, type = "text", placeholder = "") => (
     <SettingsInput
       label={label}
@@ -539,9 +492,7 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
               aria-label="Manage profile photo"
               onClick={() => setActiveSection("profile")}
             >
-              {isImageDataUrl(profile?.photo)
-                ? <img src={profile.photo} alt="" className="zs-settings-profile__avatar-image" />
-                : <span className="zs-settings-profile-initials">{profileInitials}</span>}
+              <span className="zs-settings-profile-initials">{profileInitials}</span>
             </button>
             <span className="zs-settings-profile-header__name">{profile?.name || "Your profile"}</span>
             <Button
@@ -601,19 +552,11 @@ export const SettingsView = ({ data, actions, lockedContent, expandProfileSectio
           <div className="zs-settings-profile">
             <button
               type="button"
-              aria-label="Change profile photo"
-              onClick={() => profilePhotoInput.current?.click()}
+              aria-label="Profile initials"
               className="zs-settings-profile__avatar"
             >
-              {isImageDataUrl(profile?.photo)
-                ? <img src={profile.photo} alt="" className="zs-settings-profile__avatar-image" />
-                : <span className="zs-settings-profile-initials">{profileInitials}</span>}
-              <span className="zs-settings-profile__camera">
-                <Camera aria-hidden="true" size={15} />
-              </span>
+              <span className="zs-settings-profile-initials">{profileInitials}</span>
             </button>
-            <input ref={profilePhotoInput} type="file" accept="image/*" hidden onChange={changeProfilePhoto} />
-            <ProfilePhotoRemoval profile={profile} setProfile={setProfile} />
             <p className="zs-settings-profile__name">{profile?.name || "Your profile"}</p>
             <p className="zs-settings-profile__subtitle">{profileSubtitle}</p>
             <Button

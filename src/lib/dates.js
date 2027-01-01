@@ -2,6 +2,26 @@ import { p2 } from "./time";
 
 export const isoOf = (date) => `${date.getFullYear()}-${p2(date.getMonth() + 1)}-${p2(date.getDate())}`;
 
+export const isoDateToEpoch = (value) => {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(0);
+  date.setHours(0, 0, 0, 0);
+  date.setFullYear(year, month - 1, day);
+  const epoch = date.getTime();
+  if (
+    date.getFullYear() !== year
+    || date.getMonth() !== month - 1
+    || date.getDate() !== day
+    || !Number.isSafeInteger(epoch)
+    || epoch <= 0
+  ) return null;
+  return Math.floor(epoch / 1000);
+};
+
 export const addDays = (iso, count) => {
   const date = new Date(`${iso}T00:00:00`);
   date.setDate(date.getDate() + count);

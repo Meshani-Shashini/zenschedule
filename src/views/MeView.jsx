@@ -3,7 +3,7 @@ import { SegmentedControl } from "../components/SegmentedControl";
 import { Toggle } from "../components/Toggle";
 import { Button } from "../components/Button";
 import { Badge } from "../components/Badge";
-import { ArrowRight, BarChart3, CalendarClock, Clock3, Cloud, CreditCard, History, Settings, ShoppingCart, Utensils } from "lucide-react";
+import { ArrowRight, BarChart3, CalendarClock, Clock3, Cloud, History, Settings, ShoppingCart, Utensils, Wallet } from "lucide-react";
 
 const POLICY_OPTIONS = [
   { value: "PROMPT", label: "Ask me" },
@@ -12,11 +12,11 @@ const POLICY_OPTIONS = [
 ];
 
 export const MeView = ({ data, actions }) => {
-  const { profile, completionPolicy, workHours, driveAutoSync, driveStatus } = data;
+  const { profile, completionPolicy, workHours, plat, driveAutoSync, driveStatus } = data;
   const { onHistory, onSettings, onShopping, onWallet, onMeds, onCalendar, onReports, onCharts, onDriveToggle, onDriveOpen, onPolicyChange, onWorkHoursChange } = actions;
   const shortcuts = [
     { label: "Shopping List", detail: "To Buy and Purchased Today", icon: ShoppingCart, action: onShopping },
-    { label: "Wallet", detail: "Payments and upcoming bills", icon: CreditCard, action: onWallet },
+    { label: "Wallet", detail: "Payments and upcoming bills", icon: Wallet, action: onWallet },
     { label: "Meal Times", detail: "Edit meal routines and medicines", icon: Utensils, action: onMeds },
     { label: "History", detail: "Completed tasks and past reminders", icon: History, action: onHistory },
     { label: "Reports", detail: "Your recent activity", icon: BarChart3, action: onReports },
@@ -47,14 +47,20 @@ export const MeView = ({ data, actions }) => {
           <div className="flex items-center gap-2">
             <Cloud size={18} style={{ color: "var(--blue)" }} aria-hidden="true" />
             <div>
-              <p className="text-sm font-semibold">Google Drive Backup</p>
+              <p className="text-sm font-semibold">{plat === "ios" ? "iCloud Backup" : "Google Drive Backup"}</p>
               <p className="text-xs" style={{ color: "var(--t2)" }}>{driveStatus}</p>
             </div>
           </div>
-          <Badge tone={driveAutoSync ? "success" : "neutral"}>{driveAutoSync ? "On" : "Off"}</Badge>
+          {plat !== "ios" && (
+            <Badge tone={driveAutoSync ? "success" : "neutral"}>{driveAutoSync ? "On" : "Off"}</Badge>
+          )}
         </div>
-        <Toggle checked={driveAutoSync} onChange={onDriveToggle} label="Automatic backup" />
-        <Button variant="secondary" className="w-full min-h-11" onClick={onDriveOpen}>Backup settings</Button>
+        {plat !== "ios" && (
+          <Toggle checked={driveAutoSync} onChange={onDriveToggle} label="Automatic backup" />
+        )}
+        <Button variant="secondary" className="w-full min-h-11" onClick={onDriveOpen}>
+          {plat === "ios" ? "iCloud backup settings" : "Backup settings"}
+        </Button>
       </Card>
       <Card className="space-y-3">
         <div className="flex items-center gap-2">

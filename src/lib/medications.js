@@ -19,10 +19,16 @@ export const normalizeMedication = (medicine) => {
     dose: typeof medicine.dose === "string" ? medicine.dose : "",
     meal: ["Breakfast", "Lunch", "Dinner", "Bedtime"].includes(medicine.meal) ? medicine.meal : "Breakfast",
     off: Number.isFinite(+medicine.off) ? Math.floor(+medicine.off) : 0,
+    ...( ["BEFORE_MEAL", "AFTER_MEAL", "WITH_MEAL", "INDEPENDENT"].includes(medicine.relation)
+      ? { relation: medicine.relation }
+      : {}),
     days,
     total,
     day: Math.min(day, total),
     fasting: !!medicine.fasting,
+    refillThreshold: Number.isFinite(+medicine.refillThreshold)
+      ? Math.max(0, Math.floor(+medicine.refillThreshold))
+      : 5,
     ...(Number.isFinite(medicine.updatedAt) && medicine.updatedAt > 0
       ? { updatedAt: medicine.updatedAt }
       : {}),
@@ -93,7 +99,9 @@ export const cascadeMealRoutineUpdate = async (mealSlot, newBaseTime, newOffsetM
     updated.push({ ...medication, calculated_time: calculatedTime });
   }
   const activeMeds = await query("SELECT * FROM medication_schedules WHERE is_active = 1");
-  await syncNativeMedicationReminders(activeMeds);
+  void syncNativeMedicationReminders(activeMeds).catch((error) => {
+    console.error("Could not sync native medication reminders", error);
+  });
   return { mealSlot: slot, medications: updated };
 };
 

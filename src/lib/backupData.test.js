@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { collectBackup, MAX_BACKUP_SIZE_BYTES, readBackupFile } from "./backupData";
+import { collectBackup, MAX_BACKUP_SIZE_BYTES, readBackupFile, validateBackupData } from "./backupData";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -9,7 +9,7 @@ beforeEach(() => {
 describe("collectBackup", () => {
   it("preserves saved data without image payloads", async () => {
     const saved = { extras: [{ id: "task-1", receiptId: "receipt-1" }] };
-    await expect(collectBackup(saved)).resolves.toEqual(saved);
+    expect(collectBackup(saved)).toEqual(saved);
   });
 
   describe("readBackupFile", () => {
@@ -34,10 +34,19 @@ describe("collectBackup", () => {
   });
 
   it("returns an empty saved state unchanged", async () => {
-    await expect(collectBackup({ extras: [] })).resolves.toEqual({ extras: [] });
+    expect(collectBackup({ extras: [] })).toEqual({ extras: [] });
   });
 
   it("requires the decrypted in-memory state instead of reading saved data from local storage", async () => {
-    await expect(collectBackup()).rejects.toThrow("in-memory saved-state object");
+    expect(() => collectBackup()).toThrow("in-memory saved-state object");
+  });
+
+  it("accepts a versioned ZenSchedule backup and rejects malformed state", () => {
+    const backup = { version: 10, extras: [], backlog: [], medications: [] };
+    expect(validateBackupData(backup)).toBe(backup);
+    expect(() => validateBackupData({ version: 10, extras: [], backlog: {}, medications: [] }))
+      .toThrow("valid ZenSchedule backup");
+    expect(() => validateBackupData({ extras: [], backlog: [] }))
+      .toThrow("valid ZenSchedule backup");
   });
 });

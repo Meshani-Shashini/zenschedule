@@ -2,7 +2,7 @@ export const SHOPPING_UNITS = ["pcs", "kg", "g", "L", "ml"];
 
 export const parseShoppingInput = (input) => {
   const source = String(input || "").trim();
-  const lowStock = /\blow\s+stock\b/i.test(source);
+  const lowStock = /\blow(?:\s+stock)?\b/i.test(source);
   const categoryMatch = source.match(/\b(produce|household|groceries)\b/i);
   const category = categoryMatch
     ? categoryMatch[1].toLowerCase() === "produce"
@@ -11,18 +11,30 @@ export const parseShoppingInput = (input) => {
         ? "Household"
         : "Groceries"
     : "Groceries";
-  const quantityMatch = source.match(/\s+(\d+(?:\.\d+)?)\s*(kg|g|l|ml|pcs?|units?)\b/i);
-  const unitMap = { pc: "pcs", pcs: "pcs", unit: "pcs", units: "pcs", kg: "kg", g: "g", l: "L", ml: "ml" };
+  const quantityMatch = source.match(/(?:^|\s)(\d+(?:\.\d+)?)\s*(kg|g|l|ml|pk|packs?|pcs?|units?)\b/i);
+  const unitMap = {
+    pc: "pcs",
+    pcs: "pcs",
+    unit: "unit",
+    units: "unit",
+    pk: "pack",
+    pack: "pack",
+    packs: "pack",
+    kg: "kg",
+    g: "g",
+    l: "L",
+    ml: "ml",
+  };
   const name = source
-    .replace(/\blow\s+stock\b/i, "")
+    .replace(/\blow(?:\s+stock)?\b/i, "")
     .replace(/\b(produce|household|groceries)\b/i, "")
-    .replace(quantityMatch?.[0] || /$^/, "")
+    .replace(quantityMatch?.[0].trim() || /$^/, "")
     .replace(/\s+/g, " ")
     .trim();
   return {
     name,
     qty: quantityMatch ? Number(quantityMatch[1]) : 1,
-    unit: quantityMatch ? unitMap[quantityMatch[2].toLowerCase()] : "pcs",
+    unit: quantityMatch ? unitMap[quantityMatch[2].toLowerCase()] : "unit",
     category,
     statusTag: lowStock ? "LOW_STOCK" : "IN_STOCK",
   };

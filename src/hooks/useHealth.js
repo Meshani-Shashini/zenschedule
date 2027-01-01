@@ -178,6 +178,65 @@ export const useHealth = ({ saved, selectedDate, today, meals, days, flash, star
     setMedForm(emptyMedForm());
     flash(medEdit ? "Medication updated" : "Medication added");
   };
+  const addQuickMedication = ({
+    name,
+    dose,
+    meal,
+    off,
+    relation,
+    currentStock,
+    refillThreshold,
+    calculatedTime,
+    frequency,
+  }) => {
+    const medicineName = String(name || "").trim().slice(0, 60);
+    if (!medicineName) throw new TypeError("Medication name is required.");
+    if (!["BEFORE_MEAL", "AFTER_MEAL", "WITH_MEAL", "INDEPENDENT"].includes(relation)) {
+      throw new TypeError("Select a valid medication timing.");
+    }
+    const stock = Number.isSafeInteger(currentStock) && currentStock >= 0 ? currentStock : 30;
+    const threshold = Number.isSafeInteger(refillThreshold) && refillThreshold >= 0 ? refillThreshold : 5;
+    const medicine = {
+      id: createUuid(),
+      name: medicineName,
+      dose: String(dose || "").trim().slice(0, 30),
+      meal,
+      relation,
+      off: relation === "BEFORE_MEAL" ? -Math.abs(off) : relation === "AFTER_MEAL" ? Math.abs(off) : 0,
+      days: frequency === "Weekly"
+        ? [1, 0, 0, 0, 0, 0, 0]
+        : frequency === "Weekdays"
+          ? [1, 1, 1, 1, 1, 0, 0]
+          : Array(7).fill(1),
+      total: stock,
+      day: 0,
+      fasting: relation === "BEFORE_MEAL",
+      refillThreshold: threshold,
+    };
+    const now = Date.now();
+    const row = {
+      id: medicine.id,
+      medicine_name: medicine.name,
+      form_type: /ml\b/i.test(medicine.dose) ? "SYRUP" : "TABLET",
+      dose_amount: medicine.dose,
+      meal_slot: meal.toUpperCase(),
+      meal_relation: relation,
+      calculated_time: calculatedTime,
+      current_stock: stock,
+      refill_threshold: threshold,
+      is_active: 1,
+      created_at: now,
+      updated_at: now,
+    };
+
+    setMedications((items) => [...items, medicine]);
+    setFreq((schedule) => ({ ...schedule, [medicine.id]: medicine.days }));
+    void insertRow("medication_schedules", "id", row).catch((error) => {
+      console.error("Could not persist quick-added medication", error);
+      flash(`Medication was added but could not be saved to the schedule: ${error.message}`);
+    });
+    return true;
+  };
   const deleteMedication = (medicine) => {
     setMedications((items) => items.filter((item) => item.id !== medicine.id));
     startSnack("Deleted " + medicine.name, () => {
@@ -187,7 +246,7 @@ export const useHealth = ({ saved, selectedDate, today, meals, days, flash, star
 
   return {
     adherence, anchors, cForm, consult, consultState, deleteMedication, doses, emg, emgO, emptyMedForm,
-    freq, mealCards, medEdit, medForm, medications, rawMedications, medSheet, openMedForm, saveMedication, saveConsultation,
+    addQuickMedication, freq, mealCards, medEdit, medForm, medications, rawMedications, medSheet, openMedForm, saveMedication, saveConsultation,
     setCForm, setConsult, setConsultState, setEmg, setEmgO, setFreq, setMedicationFrequency, takeMedicationDose, setMedEdit, setMedForm,
     setMedications, replaceMedications, setMedSheet, setShift,
     setTaken, skippedDoses, setSkippedDoses, skipMedicationDose, setVf, setVitO, setVitals, replaceVitals, shift, taken, todayDoses, vf, rawVitals, vitals, vitO,

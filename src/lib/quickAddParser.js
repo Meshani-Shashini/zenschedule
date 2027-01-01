@@ -2,10 +2,13 @@ import { addDays, isoOf } from "./dates";
 
 const TOKEN_PATTERNS = {
   medication: /\b([a-z\s]+?)\s+(\d+(?:\.\d+)?(?:mg|ml|g|mcg|drops|tablets?|pills?|units?))\b/i,
-  meal: /\b(before|after|with)\s+(breakfast|lunch|dinner|bedtime)\b/i,
+  meal: /\b(before|after|with|at)\s+(breakfast|lunch|dinner|bedtime)\b/i,
   dateTime: /(?:\bdue\s+)?\b(today|tomorrow|next\s+\w+|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)\s+(?:at\s+)?(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b/i,
   duration: /\bfor\s+(\d+)\s*(m|min|mins|h|hr|hours?)\b/i,
 };
+
+const DOSE_WITH_UNIT = /\b(\d+(?:\.\d+)?)\s*(mg|ml|g|mcg|iu|drops?|tablets?|tabs?|pills?|capsules?|caps?|units?)\b/i;
+const KNOWN_NUMBERED_COMPOUND = /\b(?:omega\s*[36]|vitamin\s+b\s*(?:6|12))$/i;
 
 const WEEKDAYS = { mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 0 };
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
@@ -47,12 +50,53 @@ const nextWorkingWindow = (now, workHoursStart, workHoursEnd) => {
   return { date: isoOf(date), minutes: start };
 };
 
+const parseMedicationToken = (source) => {
+  const core = source
+    .replace(TOKEN_PATTERNS.meal, " ")
+    .replace(TOKEN_PATTERNS.dateTime, " ")
+    .replace(TOKEN_PATTERNS.duration, " ")
+    .replace(/\b(?:twice\s+(?:a\s+)?day|once\s+daily|every\s+day|daily|weekly|weekdays?)\b/gi, " ")
+    .replace(/\b(?:af|aft|be|bef|wi)\s*$/i, " ")
+    .replace(/^\s*(?:take|start|use)\s+/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!core) return null;
+
+  const explicitDose = core.match(DOSE_WITH_UNIT);
+  if (explicitDose) {
+    const medicineName = core.slice(0, explicitDose.index).trim();
+    if (!medicineName) return null;
+    const unit = explicitDose[2].toLowerCase();
+    const separator = ["mg", "ml", "g", "mcg", "iu"].includes(unit) ? "" : " ";
+    return {
+      medicine_name: medicineName,
+      dose_amount: `${explicitDose[1]}${separator}${unit}`,
+    };
+  }
+
+  const trailingNumber = core.match(/^(.+?)\s+(\d+(?:\.\d+)?)$/);
+  if (trailingNumber && !KNOWN_NUMBERED_COMPOUND.test(core)) {
+    const value = Number(trailingNumber[2]);
+    if (value > 0 && value <= 10) {
+      return {
+        medicine_name: trailingNumber[1].trim(),
+        dose_amount: `${value} ${value === 1 ? "tablet" : "tablets"}`,
+      };
+    }
+    if (value >= 25) {
+      return { medicine_name: trailingNumber[1].trim(), dose_amount: `${value}mg` };
+    }
+  }
+
+  return null;
+};
+
 export const tokenizeQuickAdd = (
   text,
   { now = new Date(), workHoursStart = "09:00", workHoursEnd = "18:00" } = {},
 ) => {
   const source = String(text || "");
-  const medication = source.match(TOKEN_PATTERNS.medication);
+  const medication = parseMedicationToken(source);
   const meal = source.match(TOKEN_PATTERNS.meal);
   const dateTime = source.match(TOKEN_PATTERNS.dateTime);
   const duration = source.match(TOKEN_PATTERNS.duration);
@@ -73,9 +117,9 @@ export const tokenizeQuickAdd = (
       .replace(TOKEN_PATTERNS.dateTime, "").replace(TOKEN_PATTERNS.duration, "")
       .replace(/\s+/g, " ").trim(),
     tokens: {
-      medication: medication ? { medicine_name: medication[1].trim(), dose_amount: medication[2] } : null,
+      medication,
       meal: meal ? {
-        meal_relation: `${meal[1].toUpperCase()}_MEAL`,
+        meal_relation: meal[1].toLowerCase() === "at" ? "WITH_MEAL" : `${meal[1].toUpperCase()}_MEAL`,
         meal_slot: meal[2].toUpperCase(),
       } : null,
       dateTime: dateTime && clock ? {

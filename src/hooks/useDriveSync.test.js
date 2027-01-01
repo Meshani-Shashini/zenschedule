@@ -6,33 +6,20 @@ import SparkMD5 from "spark-md5";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  authenticate: vi.fn(),
-  refreshToken: vi.fn(),
+  loadGoogleIdentity: vi.fn(),
+  initTokenClient: vi.fn(),
+  requestAccessToken: vi.fn(),
+  tokenCallback: null,
+  errorCallback: null,
   exportDbSnapshot: vi.fn(),
   getSyncJournalWatermark: vi.fn(),
   markSnapshotSynced: vi.fn(),
-  createSnapshotSalt: vi.fn(),
-  deriveSnapshotKey: vi.fn(),
-  encryptSnapshot: vi.fn(),
-  decryptSnapshot: vi.fn(),
-  getSnapshotSalt: vi.fn(),
-  snapshotKeyCheck: vi.fn(),
-  snapshotSaltFromString: vi.fn(),
-  snapshotSaltToString: vi.fn(),
-  getActiveSnapshotSalt: vi.fn(),
-  getSecureRefreshToken: vi.fn(),
-  getSecureSnapshotKey: vi.fn(),
-  setSecureRefreshToken: vi.fn(),
-  setSecureSnapshotKey: vi.fn(),
-  clearSecureDriveCredentials: vi.fn(),
+  serializeSnapshot: vi.fn(),
   createDriveSnapshotTransport: vi.fn(),
 }));
 
-vi.mock("@capacitor-community/generic-oauth2", () => ({
-  GenericOAuth2: {
-    authenticate: mocks.authenticate,
-    refreshToken: mocks.refreshToken,
-  },
+vi.mock("../lib/drive", () => ({
+  loadGoogleIdentity: mocks.loadGoogleIdentity,
 }));
 vi.mock("../lib/db", () => ({
   exportDbSnapshot: mocks.exportDbSnapshot,
@@ -40,22 +27,7 @@ vi.mock("../lib/db", () => ({
   markSnapshotSynced: mocks.markSnapshotSynced,
 }));
 vi.mock("../lib/driveSnapshot", () => ({
-  createSnapshotSalt: mocks.createSnapshotSalt,
-  deriveSnapshotKey: mocks.deriveSnapshotKey,
-  encryptSnapshot: mocks.encryptSnapshot,
-  decryptSnapshot: mocks.decryptSnapshot,
-  getSnapshotSalt: mocks.getSnapshotSalt,
-  snapshotKeyCheck: mocks.snapshotKeyCheck,
-  snapshotSaltFromString: mocks.snapshotSaltFromString,
-  snapshotSaltToString: mocks.snapshotSaltToString,
-}));
-vi.mock("../lib/driveSecureStorage", () => ({
-  getSecureRefreshToken: mocks.getSecureRefreshToken,
-  getActiveSnapshotSalt: mocks.getActiveSnapshotSalt,
-  getSecureSnapshotKey: mocks.getSecureSnapshotKey,
-  setSecureRefreshToken: mocks.setSecureRefreshToken,
-  setSecureSnapshotKey: mocks.setSecureSnapshotKey,
-  clearSecureDriveCredentials: mocks.clearSecureDriveCredentials,
+  serializeSnapshot: mocks.serializeSnapshot,
 }));
 vi.mock("../lib/driveSnapshotTransport", () => ({
   createDriveSnapshotTransport: mocks.createDriveSnapshotTransport,
@@ -71,6 +43,8 @@ afterEach(() => {
   document.body.innerHTML = "";
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
   vi.clearAllMocks();
+  mocks.tokenCallback = null;
+  mocks.errorCallback = null;
 });
 
 const mount = (element) => {
@@ -79,7 +53,6 @@ const mount = (element) => {
   const root = createRoot(container);
   act(() => root.render(element));
   return {
-    container,
     unmount: () => {
       act(() => root.unmount());
       container.remove();
@@ -87,45 +60,86 @@ const mount = (element) => {
   };
 };
 
-const loadHook = async () => {
-  vi.stubEnv("VITE_GOOGLE_ANDROID_CLIENT_ID", "android-client-id");
-  vi.stubEnv("VITE_GOOGLE_IOS_CLIENT_ID", "ios-client-id");
+const loadHook = async (clientId = "web-client-id.apps.googleusercontent.com") => {
+  vi.stubEnv("VITE_GOOGLE_CLIENT_ID", clientId);
   vi.resetModules();
   return import("./useDriveSync");
 };
 
 const setupDefaults = () => {
-  mocks.authenticate.mockResolvedValue({
-    access_token: "access",
-    expires_in: 3600,
-    refresh_token: "refresh-token",
+  const google = { accounts: { oauth2: { initTokenClient: mocks.initTokenClient } } };
+  mocks.loadGoogleIdentity.mockResolvedValue(google);
+  mocks.initTokenClient.mockImplementation((options) => {
+    mocks.tokenCallback = options.callback;
+    mocks.errorCallback = options.error_callback;
+    return { requestAccessToken: mocks.requestAccessToken };
   });
-  mocks.getSecureRefreshToken.mockResolvedValue(null);
-  mocks.getActiveSnapshotSalt.mockResolvedValue(null);
-  mocks.getSecureSnapshotKey.mockResolvedValue(null);
-  mocks.setSecureSnapshotKey.mockResolvedValue(undefined);
-  mocks.setSecureRefreshToken.mockResolvedValue(undefined);
+  mocks.getSyncJournalWatermark.mockResolvedValue({ count: 0, maxSeq: 0 });
   mocks.markSnapshotSynced.mockResolvedValue(undefined);
-  mocks.createSnapshotSalt.mockReturnValue(new Uint8Array(16).fill(1));
-  mocks.snapshotSaltFromString.mockReturnValue(new Uint8Array(16).fill(1));
-  mocks.snapshotSaltToString.mockReturnValue("encoded-salt");
-  mocks.snapshotKeyCheck.mockResolvedValue("key-proof");
-  mocks.deriveSnapshotKey.mockResolvedValue(new Uint8Array(32).fill(2));
-  mocks.encryptSnapshot.mockResolvedValue(new Uint8Array([0, 1, 2, 255]));
+  mocks.serializeSnapshot.mockReturnValue(new Uint8Array([0, 1, 2, 255]));
   mocks.exportDbSnapshot.mockResolvedValue({ database: "zenschedule", tables: [] });
   mocks.createDriveSnapshotTransport.mockReturnValue({
     find: vi.fn().mockResolvedValue(null),
-    readBytes: vi.fn(),
     upload: vi.fn().mockResolvedValue({ uploaded: true }),
   });
 };
 
-describe("useDriveSync snapshot pipeline", () => {
-  it("authenticates, then exits without exporting or contacting Drive when the journal is empty", async () => {
+const openDriveSheet = async (drive) => {
+  await act(async () => {
+    drive.setOpen(true);
+    await Promise.resolve();
+  });
+};
+
+describe("useDriveSync Google sign-in and snapshot pipeline", () => {
+  it("preloads GIS and requests a web token synchronously before syncing", async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     setupDefaults();
-    mocks.getSyncJournalWatermark.mockResolvedValue({ count: 0, maxSeq: 0 });
     const { useDriveSync, getLastSyncedAt } = await loadHook();
+    let drive;
+    const Probe = () => {
+      drive = useDriveSync({ platform: "web", canSync: () => true, clock: { getTime: () => Date.now() } });
+      return null;
+    };
+    const view = mount(createElement(Probe));
+
+    await openDriveSheet(drive);
+    expect(drive.identityReady).toBe(true);
+    expect(mocks.initTokenClient).toHaveBeenCalledWith(expect.objectContaining({
+      client_id: "web-client-id.apps.googleusercontent.com",
+      scope: "https://www.googleapis.com/auth/drive.appdata",
+      callback: expect.any(Function),
+      error_callback: expect.any(Function),
+    }));
+
+    await act(async () => {
+      drive.connectOrSync();
+      expect(mocks.requestAccessToken).toHaveBeenCalledOnce();
+      expect(mocks.requestAccessToken).toHaveBeenCalledWith({ prompt: "consent" });
+      mocks.tokenCallback({ access_token: "access", expires_in: 3600 });
+      await drive.waitForIdle();
+    });
+
+    expect(drive.connected).toBe(true);
+    expect(mocks.createDriveSnapshotTransport).not.toHaveBeenCalled();
+    expect(getLastSyncedAt()).toBeNull();
+    view.unmount();
+  });
+
+  it("keeps the account connected and shows the Drive API error after an upload fails", async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    setupDefaults();
+    mocks.getSyncJournalWatermark.mockResolvedValue({ count: 1, maxSeq: 9 });
+    const apiError = Object.assign(new Error("Drive API has not been used in this project."), {
+      code: "SERVICE_DISABLED",
+    });
+    const transport = {
+      find: vi.fn().mockResolvedValue(null),
+      upload: vi.fn().mockRejectedValue(apiError),
+    };
+    mocks.createDriveSnapshotTransport.mockReturnValue(transport);
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { useDriveSync } = await loadHook();
     let drive;
     const Probe = () => {
       drive = useDriveSync({ platform: "android", canSync: () => true, clock: { getTime: () => Date.now() } });
@@ -133,139 +147,115 @@ describe("useDriveSync snapshot pipeline", () => {
     };
     const view = mount(createElement(Probe));
 
+    await openDriveSheet(drive);
     await act(async () => {
-      expect(await drive.sync()).toMatchObject({ status: "idle" });
+      drive.connectOrSync();
+      mocks.tokenCallback({ access_token: "access", expires_in: 3600 });
+      await drive.waitForIdle();
     });
 
-    expect(mocks.authenticate).toHaveBeenCalledOnce();
-    expect(mocks.authenticate).toHaveBeenCalledWith(expect.objectContaining({
-      appId: "android-client-id",
-      scope: "https://www.googleapis.com/auth/drive.appdata",
-      redirectUrl: "com.yourname.zenschedule:/",
-    }));
-    expect(mocks.setSecureRefreshToken).toHaveBeenCalledWith("refresh-token");
-    expect(mocks.createDriveSnapshotTransport).not.toHaveBeenCalled();
-    expect(mocks.exportDbSnapshot).not.toHaveBeenCalled();
-    expect(getLastSyncedAt()).toBeNull();
+    expect(drive.connected).toBe(true);
+    expect(drive.error).toBe("SERVICE_DISABLED: Drive API has not been used in this project.");
+    expect(errorLog).toHaveBeenCalledWith("Google Drive sync failed", apiError);
+    errorLog.mockRestore();
     view.unmount();
   });
 
-  it("requires a recovery secret for first setup and clears the journal only after upload", async () => {
+  it("does not initialize or run Google Drive sign-in on iOS", async () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true;
     setupDefaults();
-    mocks.getSyncJournalWatermark
-      .mockResolvedValueOnce({ count: 2, maxSeq: 12 })
-      .mockResolvedValueOnce({ count: 2, maxSeq: 12 });
+    const { useDriveSync } = await loadHook();
+    let drive;
+    const Probe = () => {
+      drive = useDriveSync({ platform: "ios", canSync: () => true });
+      return null;
+    };
+    const view = mount(createElement(Probe));
+
+    await openDriveSheet(drive);
+    drive.connectOrSync();
+
+    expect(drive.identityReady).toBe(false);
+    expect(mocks.loadGoogleIdentity).not.toHaveBeenCalled();
+    expect(mocks.requestAccessToken).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it("shows a specific configuration error when the Client ID is missing or a placeholder", async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    setupDefaults();
+    const { useDriveSync } = await loadHook(" your-client-id ");
+    let drive;
+    const Probe = () => {
+      drive = useDriveSync({ canSync: () => true });
+      return null;
+    };
+    const view = mount(createElement(Probe));
+
+    await openDriveSheet(drive);
+
+    expect(drive.error).toBe("Missing VITE_GOOGLE_CLIENT_ID in .env.local");
+    expect(mocks.loadGoogleIdentity).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it("surfaces and logs popup errors with their exact code and message", async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    setupDefaults();
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { useDriveSync } = await loadHook();
+    let drive;
+    const Probe = () => {
+      drive = useDriveSync({ canSync: () => true });
+      return null;
+    };
+    const view = mount(createElement(Probe));
+
+    await openDriveSheet(drive);
+    const popupError = { type: "popup_failed_to_open", message: "Popup blocked by browser." };
+    await act(async () => {
+      mocks.errorCallback(popupError);
+    });
+
+    expect(drive.error).toBe("popup_failed_to_open: Popup blocked by browser.");
+    expect(errorLog).toHaveBeenCalledWith("Google Identity Services sign-in failed", popupError);
+    errorLog.mockRestore();
+    view.unmount();
+  });
+
+  it("uploads a snapshot and marks its journal watermark after successful sync", async () => {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    setupDefaults();
+    mocks.getSyncJournalWatermark.mockResolvedValue({ count: 2, maxSeq: 12 });
+    const bytes = new Uint8Array([0, 1, 2, 255]);
+    mocks.serializeSnapshot.mockReturnValue(bytes);
     const transport = {
       find: vi.fn().mockResolvedValue(null),
-      readBytes: vi.fn(),
       upload: vi.fn().mockResolvedValue({ uploaded: true }),
     };
     mocks.createDriveSnapshotTransport.mockReturnValue(transport);
     const { useDriveSync } = await loadHook();
     let drive;
     const Probe = () => {
-      drive = useDriveSync({ platform: "android", canSync: () => true, clock: { getTime: () => Date.now() } });
+      drive = useDriveSync({ canSync: () => true, clock: { getTime: () => Date.now() } });
       return null;
     };
     const view = mount(createElement(Probe));
 
+    await openDriveSheet(drive);
     await act(async () => {
-      expect(await drive.sync()).toBe(false);
-    });
-    expect(drive.passphrasePrompt).toBe(true);
-    expect(drive.passphraseMode).toBe("create");
-    expect(mocks.exportDbSnapshot).not.toHaveBeenCalled();
-
-    await act(async () => {
-      drive.submitPassphrase("a sufficiently long secret");
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      drive.connectOrSync();
+      mocks.tokenCallback({ access_token: "access", expires_in: 3600 });
+      await drive.waitForIdle();
     });
 
-    expect(mocks.deriveSnapshotKey).toHaveBeenCalledWith(
-      "a sufficiently long secret",
-      new Uint8Array(16).fill(1),
-    );
-    expect(mocks.setSecureSnapshotKey).toHaveBeenCalledOnce();
-    expect(mocks.exportDbSnapshot).toHaveBeenCalledOnce();
-    expect(transport.upload).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.serializeSnapshot).toHaveBeenCalledWith({ database: "zenschedule", tables: [] });
+    expect(transport.upload).toHaveBeenCalledWith({
       file: null,
-      bytes: new Uint8Array([0, 1, 2, 255]),
-      md5: SparkMD5.ArrayBuffer.hash(new Uint8Array([0, 1, 2, 255]).buffer),
-      salt: "encoded-salt",
-      keyCheck: "key-proof",
-    }));
+      bytes,
+      md5: SparkMD5.ArrayBuffer.hash(bytes.buffer),
+    });
     expect(mocks.markSnapshotSynced).toHaveBeenCalledWith(12, expect.any(Number));
-    view.unmount();
-  });
-
-  it("does not overwrite a remote snapshot protected by a different recovery key", async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    setupDefaults();
-    mocks.getSyncJournalWatermark.mockResolvedValue({ count: 1, maxSeq: 13 });
-    mocks.getSecureSnapshotKey.mockResolvedValue(new Uint8Array(32).fill(2));
-    const transport = {
-      find: vi.fn().mockResolvedValue({
-        id: "remote",
-        md5Checksum: "remote-checksum",
-        appProperties: { vaultSalt: "encoded-salt", vaultKeyCheck: "different-proof" },
-      }),
-      readBytes: vi.fn(),
-      upload: vi.fn(),
-    };
-    mocks.createDriveSnapshotTransport.mockReturnValue(transport);
-    const { useDriveSync } = await loadHook();
-    let drive;
-    const Probe = () => {
-      drive = useDriveSync({ platform: "android", canSync: () => true, clock: { getTime: () => Date.now() } });
-      return null;
-    };
-    const view = mount(createElement(Probe));
-
-    await act(async () => {
-      expect(await drive.sync()).toBe(false);
-    });
-
-    expect(drive.passphrasePrompt).toBe(true);
-    expect(drive.passphraseMode).toBe("unlock");
-    expect(mocks.exportDbSnapshot).not.toHaveBeenCalled();
-    expect(transport.upload).not.toHaveBeenCalled();
-    expect(mocks.markSnapshotSynced).not.toHaveBeenCalled();
-    view.unmount();
-  });
-
-  it("clears the journal without re-upload when the encrypted snapshot checksum matches", async () => {
-    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-    setupDefaults();
-    const bytes = new Uint8Array([0, 1, 2, 255]);
-    mocks.encryptSnapshot.mockResolvedValue(bytes);
-    mocks.getSecureSnapshotKey.mockResolvedValue(new Uint8Array(32).fill(2));
-    mocks.getSyncJournalWatermark.mockResolvedValue({ count: 1, maxSeq: 14 });
-    const checksum = SparkMD5.ArrayBuffer.hash(bytes.buffer);
-    const transport = {
-      find: vi.fn().mockResolvedValue({
-        id: "remote",
-        md5Checksum: checksum,
-        appProperties: { vaultSalt: "encoded-salt", vaultKeyCheck: "key-proof" },
-      }),
-      readBytes: vi.fn(),
-      upload: vi.fn(),
-    };
-    mocks.createDriveSnapshotTransport.mockReturnValue(transport);
-    const { useDriveSync } = await loadHook();
-    let drive;
-    const Probe = () => {
-      drive = useDriveSync({ platform: "android", canSync: () => true, clock: { getTime: () => Date.now() } });
-      return null;
-    };
-    const view = mount(createElement(Probe));
-
-    await act(async () => {
-      expect(await drive.sync()).toMatchObject({ status: "synced", pushed: 0 });
-    });
-
-    expect(transport.upload).not.toHaveBeenCalled();
-    expect(mocks.markSnapshotSynced).toHaveBeenCalledWith(14, expect.any(Number));
     view.unmount();
   });
 });

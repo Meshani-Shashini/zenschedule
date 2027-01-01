@@ -336,24 +336,20 @@ When the vault is active, `LAST_ACTIVE_KEY` remains a plaintext timestamp, while
 
 | Source signature | Purpose |
 |---|---|
-| `export const deriveSnapshotKey = async (recoverySecret, salt) =>` | Derives a 256-bit AES key using PBKDF2/SHA-256. |
-| `export const encryptSnapshot = async (snapshot, rawKey, salt) =>` | Gzip-compresses and AES-256-GCM encrypts the database export into the versioned binary vault format. |
-| `export const decryptSnapshot = async (encryptedBytes, rawKey) =>` | Authenticates, decrypts, and decompresses a snapshot. |
-| `export const getSnapshotSalt = (encryptedBytes) =>` | Validates the vault header and extracts its recovery salt. |
-| `export const snapshotKeyCheck = async (rawKey) =>` | Creates a deterministic HMAC verifier stored as Drive metadata so devices can reject mismatched recovery keys before overwriting a snapshot. |
+| `export const serializeSnapshot = (snapshot) =>` | Serializes and gzip-compresses a database export into the versioned, unencrypted backup format. |
+| `export const parseSnapshot = (bytes) =>` | Validates and parses a backup produced by `serializeSnapshot`. |
 
 ### `src/lib/driveSecureStorage.js`
 
 | Source signature | Purpose |
 |---|---|
 | `getSecureRefreshToken`, `setSecureRefreshToken`, `clearSecureDriveCredentials` | Stores Google refresh credentials using native Keychain/Keystore-backed storage. |
-| `getSecureSnapshotKey`, `setSecureSnapshotKey` | Caches derived AES keys and their salt in native secure storage; recovery secrets are not persisted. |
 
 ### `src/lib/driveSnapshotTransport.js`
 
 | Source signature | Purpose |
 |---|---|
-| `export const createDriveSnapshotTransport = ({ getToken, fetchImpl, onAuthError } = {}) =>` | Finds `zenschedule_vault.bin` only in `appDataFolder`, reads binary media when needed, and creates or replaces the encrypted multipart snapshot with its checksum metadata. |
+| `export const createDriveSnapshotTransport = ({ getToken, fetchImpl, onAuthError } = {}) =>` | Finds `zenschedule_backup.json.gz` only in `appDataFolder` and creates or replaces the compressed, unencrypted multipart backup. |
 | `DRIVE_SNAPSHOT_NAME` | The single Drive snapshot filename. |
 
 ### `src/lib/driveBackupSync.js`
@@ -388,20 +384,20 @@ The record-based transport and safety-copy helpers in this module are retained f
 | `export const fromRecords = (input, baseState = {}, { onReject } = {}) =>` | Rebuilds collection arrays, splits task states, applies map/settings records, retains extension records in `__syncRecords`, and drops orphaned `done`, `skipped`, and `touched` records. |
 | `SYNC_EXTENSION_KEY`, `MAX_REMOTE_RECORD_BYTES`, `MAX_REMOTE_TOTAL_BYTES`, `MAX_REMOTE_RECORD_COUNT` | Extension sidecar key and input limits: 1 MiB per record, 8 MiB total, and 100,000 records. |
 
-The record mapping and sidecar behavior above document only the retained legacy record-sync helpers. They are not used to create the current Google Drive backup, which contains the exported SQLite database encrypted as a single binary snapshot.
+The record mapping and sidecar behavior above document only the retained legacy record-sync helpers. They are not used to create the current Google Drive backup.
 
 ### `src/lib/recordSync.js`
 
 | Source signature | Purpose |
 |---|---|
-| `export const recordSync = async (options) =>` | Legacy record-level merge and recovery engine; it is not used by the current encrypted SQLite Drive snapshot flow. |
+| `export const recordSync = async (options) =>` | Legacy record-level merge and recovery engine; it is not used by the current SQLite Drive backup flow. |
 | `export class ConflictError` | Identifies a conditional-write or post-write verification conflict for retry. |
 
 ### `src/lib/drivePassphrase.js`
 
 | Source signature | Purpose |
 |---|---|
-| `getDriveBackupPassphrase`, `setDriveBackupPassphrase`, `clearDriveBackupPassphrase` | Holds the optional Drive backup passphrase in memory only. |
+| `getDriveBackupPassphrase`, `setDriveBackupPassphrase`, `clearDriveBackupPassphrase` | Retained legacy helpers; the current Drive backup flow does not use a passphrase. |
 
 ### `src/lib/ocr.js`
 
@@ -416,7 +412,7 @@ The record mapping and sidecar behavior above document only the retained legacy 
 |---|---|
 | `src/hooks/useClock.js` — `export const useClock = (interval = 5000) =>` | Returns current time state and refreshes it at the supplied interval. |
 | `src/hooks/useTombstoned.js` — `export const useTombstoned = (initialItems = [], { clock = Date.now } = {}) =>` | Exposes active `items`, full `rawItems`, tombstone-aware `set`, and metadata-preserving `replace` (including functional hydration merges) for a collection. |
-| `src/hooks/useDriveSync.js` — `export const useDriveSync = (options) =>` | Owns iOS/Android native OAuth and encrypted SQLite snapshot sync, exits without export when the journal is empty, compares the encrypted snapshot MD5 with Drive, and marks only the uploaded journal watermark complete after success. |
+| `src/hooks/useDriveSync.js` — `export const useDriveSync = (options) =>` | Owns iOS/Android native OAuth and compressed SQLite backup sync, exits without export when the journal is empty, compares backup MD5 with Drive, and marks only the uploaded journal watermark complete after success. |
 | `src/hooks/useDriveSync.js` — `export const getLastSyncedAt = () =>` | Reads the last successful Drive sync timestamp from `zs_drive`, or returns `null`. |
 | `src/hooks/useFinance.js` — `export const useFinance = (saved) =>` | Owns budget, credit, and savings state; habits, goals, and ledger expose active rows plus raw rows through tombstone-aware setters and metadata-preserving replacements. Retained default-ID tombstones prevent default re-creation, and startup goal-overflow recovery considers active goals only. |
 | `src/hooks/useFinance.js` — `export const toggleHabitDate = (habits, id, date) =>` | Adds or removes one date from a habit log while preserving the other habit rows. |
@@ -459,9 +455,9 @@ The record mapping and sidecar behavior above document only the retained legacy 
 | `src/components/Toggle.jsx` — `export const Toggle = ({ checked, onChange, label, description, className = "" }) =>` | Renders a labeled switch-style checkbox with optional descriptive text. |
 | `src/components/ChecklistSheet.jsx` — `export const ChecklistSheet = ({ open, checks, list, setList, input, setInput, onAdd, onToggle, onDelete, onEdit, onClearCompleted, onClose }) =>` | Renders the active daily tasks and grocery checklist rows, including shopping quantity and expense controls. |
 | `src/components/DeleteSeriesSheet.jsx` — `export const DeleteSeriesSheet = ({ item, onClose, onDelete }) =>` | Confirms whether one or all future occurrences of a repeating task should be deleted. |
-| `src/components/DriveBackupSheet.jsx` — `export const DriveBackupSheet = (props) =>` | Renders native Google Drive snapshot sync, always-on encryption, the recovery-secret setup/unlock prompt, and a foreground best-effort 24-hour auto-sync control. |
+| `src/components/DriveBackupSheet.jsx` — `export const DriveBackupSheet = (props) =>` | Routes iOS to the local-first iCloud share/restore sheet and non-iOS platforms to Google Drive sync. |
 | `src/components/DriveBackupSheet.jsx` — `export const deriveDriveStatusPresentation = ({ busy = false, connected = false, error = "", lastSyncedAt = null, now = Date.now() } = {}) =>` | Builds the visible Drive syncing, connected, synced, error, or disconnected status presentation. |
-| `src/components/ICloudBackup.jsx` — `export const ICloudBackup = ({ plat, saved, restoreJson, flash }) =>` | In the iOS backup sheet, prepares a size-limited plaintext backup on the first tap, shares or downloads it on the next tap, and delegates restore to the existing restore handler. |
+| `src/components/ICloudBackup.jsx` — `export const ICloudBackup = ({ saved, status, onBackupSaved, restoreJson, flash, onClose }) =>` | Creates a size-limited plaintext JSON backup without image blobs and shares it to Files/iCloud Drive, falling back to download; validates restores through the app restore handler. |
 | `src/components/ICloudBackup.jsx` — `export const shareBackupFile = async (file, { navigatorLike = globalThis.navigator, download = downloadBackupFile } = {}) =>` | Shares a prepared backup when file sharing is supported, otherwise downloads it; ignores user-cancelled sharing. |
 | `src/components/VaultProvider.jsx` — `export const VaultProvider = ({ children }) =>` | Loads plaintext or sealed application data, recovers interrupted encryption migration, and gates App mounting on successful unlock; keeps the data key in memory only. |
 | `src/components/VaultProvider.jsx` — `export const resolveVaultUnlockTheme = (storage = globalThis.localStorage, matchMedia = globalThis.matchMedia) =>` | Resolves the vault unlock theme from persisted preference or system appearance. |
@@ -710,9 +706,10 @@ These are configuration/data values, not callable functions.
 - **Shopping ledger:** Grocery items support quantity and unit values, bought state, purchase amounts, sorting, and linked expense rows.
 - **Budget:** Tracks monthly expenses against an editable monthly budget.
 - **Surplus:** Unallocated savings can be allocated to goals; goal overflow returns to surplus.
-- **Google Drive backup:** Android and iOS use native OAuth with only the `drive.appdata` scope. SQLite exports are checkpointed, gzip-compressed, AES-256-GCM encrypted with a recovery-secret-derived key, and stored as `zenschedule_vault.bin`; the derived key and OAuth refresh token are protected by native secure storage.
-- **Drive auto-sync:** Optional best-effort 24-hour sync runs while the app is active. The current Background Runner APIs do not expose the SQLite database or native secure storage, so this does not promise unattended background uploads.
-- **Google Drive setup:** Provide `VITE_GOOGLE_ANDROID_CLIENT_ID` and `VITE_GOOGLE_IOS_CLIENT_ID` in the build environment and register the `com.yourname.zenschedule:/` redirect with the matching native OAuth clients. The `.env.example` contains placeholders only.
+- **Google Drive backup:** Non-iOS platforms use Google Identity Services with only the `drive.appdata` scope. SQLite exports are checkpointed, gzip-compressed without client-side encryption, and stored as `zenschedule_backup.json.gz` in the hidden app data folder. Protect access to the Google account because backup contents are readable. The former encrypted `zenschedule_vault.bin` file is left untouched and is not used by the current sync.
+- **iCloud backup:** iOS stays local-first. The user manually shares an 8 MB-limited JSON snapshot without image blobs to Files/iCloud Drive and can restore a versioned ZenSchedule JSON backup from Files.
+- **Drive auto-sync:** Optional best-effort 24-hour sync runs while the app is active on non-iOS platforms only. The current Background Runner APIs do not expose the SQLite database or native secure storage, so this does not promise unattended background uploads.
+- **Google Drive setup:** Provide a non-placeholder Google OAuth Web client ID as `VITE_GOOGLE_CLIENT_ID` in the build environment and authorize the app's JavaScript origins in Google Cloud. The `.env.example` contains placeholders only.
 - **Legacy record synchronization:** Record merge utilities remain for compatibility, but are no longer the Google Drive backup path.
 - **Task tombstones:** Scheduled tasks (`extras`) and backlog items use `useTombstoned`; app readers receive active `items`, while persistence, backup, and Drive snapshots include `rawItems`. Moving between the two lists preserves the logical task record, and deleting a task retains its completion/status keys.
 - **PIN lockout:** Five incorrect PIN attempts trigger a 30-second lockout; failure count and expiry are stored in `zs_lock`.

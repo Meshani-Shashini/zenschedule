@@ -76,6 +76,28 @@ export const parse = (text, existing = []) => {
   return { code, cat: CATEGORY_CODES[code], title: parts[0] || "", date, time, pr: priority, id };
 };
 
+export const parseShortcode = (text, existing = []) => {
+  const source = String(text || "").trim();
+  const match = source.match(/^=([A-Za-z]{2})\s*(.*)$/s);
+  if (!match || !CATEGORY_CODES[match[1].toUpperCase()]) return null;
+  const fields = match[2].split(",").map((part) => part.trim());
+  if (fields.length !== 6) return null;
+  const parsed = parse(source, existing);
+  const timeValid = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(fields[3]);
+  const duration = Number(fields[4]);
+  if (
+    !parsed ||
+    !parsed.title ||
+    !parsed.date ||
+    parsed.dateBad ||
+    !timeValid ||
+    !Number.isInteger(duration) ||
+    duration < 1 ||
+    !/^(high|medium|low)$/i.test(fields[5])
+  ) return null;
+  return parsed;
+};
+
 export const parseNotifArgs = (body, today) => {
   let value = ` ${body} `;
   const dateMatch = value.match(/\b\d{2}\/\d{2}\/\d{4}\b/);

@@ -1,40 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Capacitor } from "@capacitor/core";
-import { GenericOAuth2 } from "@capacitor-community/generic-oauth2";
 import SparkMD5 from "spark-md5";
 import { exportDbSnapshot, getSyncJournalWatermark, markSnapshotSynced } from "../lib/db";
-import {
-  createSnapshotSalt,
-  decryptSnapshot,
-  deriveSnapshotKey,
-  encryptSnapshot,
-  getSnapshotSalt,
-  snapshotKeyCheck,
-  snapshotSaltFromString,
-  snapshotSaltToString,
-} from "../lib/driveSnapshot";
-import {
-  clearSecureDriveCredentials,
-  getActiveSnapshotSalt,
-  getSecureRefreshToken,
-  getSecureSnapshotKey,
-  setSecureRefreshToken,
-  setSecureSnapshotKey,
-} from "../lib/driveSecureStorage";
+import { serializeSnapshot } from "../lib/driveSnapshot";
+import { loadGoogleIdentity } from "../lib/drive";
 import { createDriveSnapshotTransport } from "../lib/driveSnapshotTransport";
 import { requestSyncLock } from "../lib/syncLock";
 
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
 const DRIVE_PREFERENCES_KEY = "zs_drive";
 const DRIVE_API = "https://www.googleapis.com/";
-const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
-const AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
-const REDIRECT_URL = "com.yourname.zenschedule:/";
 const AUTO_SYNC_INTERVAL = 24 * 60 * 60 * 1000;
-const CLIENT_IDS = {
-  android: import.meta.env.VITE_GOOGLE_ANDROID_CLIENT_ID,
-  ios: import.meta.env.VITE_GOOGLE_IOS_CLIENT_ID,
-};
+const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID || "").trim();
 
 export const getLastSyncedAt = () => {
   try {
@@ -60,54 +36,22 @@ const hashBytes = (bytes) => SparkMD5.ArrayBuffer.hash(
   bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
 );
 
-const tokenResult = (result) => {
-  if (!result || typeof result.access_token !== "string" || !result.access_token) {
-    throw new Error("Google sign-in did not return an access token.");
-  }
-  const expiresIn = Number(result.expires_in);
-  return {
-    accessToken: result.access_token,
-    expiresAt: Date.now() + (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 3600) * 1000,
-    refreshToken: typeof result.refresh_token === "string" && result.refresh_token
-      ? result.refresh_token
-      : null,
-  };
+const formatDriveError = (error) => {
+  const code = error?.code || error?.error || error?.type;
+  const message = error?.message || error?.error_description;
+  if (code && message) return `${code}: ${message}`;
+  if (message) return message;
+  if (code) return String(code);
+  return typeof error === "string" && error ? error : "Google Drive operation failed.";
 };
 
-const nativeOAuthOptions = (clientId) => ({
-  appId: clientId,
-  authorizationBaseUrl: AUTH_ENDPOINT,
-  accessTokenEndpoint: TOKEN_ENDPOINT,
-  responseType: "code",
-  redirectUrl: REDIRECT_URL,
-  scope: DRIVE_SCOPE,
-  pkceEnabled: true,
-  additionalParameters: { access_type: "offline", prompt: "consent" },
-  android: {
-    appId: clientId,
-    authorizationBaseUrl: AUTH_ENDPOINT,
-    accessTokenEndpoint: TOKEN_ENDPOINT,
-    responseType: "code",
-    redirectUrl: REDIRECT_URL,
-    scope: DRIVE_SCOPE,
-    pkceEnabled: true,
-    additionalParameters: { access_type: "offline", prompt: "consent" },
-  },
-  ios: {
-    appId: clientId,
-    authorizationBaseUrl: AUTH_ENDPOINT,
-    accessTokenEndpoint: TOKEN_ENDPOINT,
-    responseType: "code",
-    redirectUrl: REDIRECT_URL,
-    scope: DRIVE_SCOPE,
-    pkceEnabled: true,
-    additionalParameters: { access_type: "offline", prompt: "consent" },
-  },
-});
+const isPlaceholderClientId = (clientId) =>
+  !clientId || /(?:placeholder|your[-_ ]?client|replace[-_ ]?me|example)/i.test(clientId) ||
+  /[<>]/.test(clientId);
 
 export const useDriveSync = ({
   canSync = () => true,
-  platform = Capacitor.getPlatform(),
+  platform = "web",
   flash = () => {},
   clock = Date,
   rawExtras,
@@ -151,10 +95,13 @@ export const useDriveSync = ({
   const [dOpen, setDOpen] = useState(false);
   const [dBusy, setDBusy] = useState(false);
   const [dErr, setDErr] = useState("");
-  const [drivePassphrasePrompt, setDrivePassphrasePrompt] = useState(false);
-  const [drivePassphraseError, setDrivePassphraseError] = useState("");
-  const [passphraseMode, setPassphraseMode] = useState("create");
+  const [connected, setConnected] = useState(false);
+  const [identityReady, setIdentityReady] = useState(false);
   const tok = useRef(null);
+  const tokenClient = useRef(null);
+  const syncRef = useRef(null);
+  const clockRef = useRef(clock);
+  clockRef.current = clock;
   const syncRunning = useRef(false);
   const maintenanceRunning = useRef(false);
   const idleResolvers = useRef([]);
@@ -168,7 +115,7 @@ export const useDriveSync = ({
     if (!syncRunning.current && !maintenanceRunning.current) return Promise.resolve();
     return new Promise((resolve) => idleResolvers.current.push(resolve));
   }, []);
-  const patchDv = (patch) => setDv((value) => {
+  const patchDv = useCallback((patch) => setDv((value) => {
     const next = { ...value, ...patch };
     try {
       localStorage.setItem(DRIVE_PREFERENCES_KEY, JSON.stringify(next));
@@ -176,7 +123,7 @@ export const useDriveSync = ({
       setDErr("Drive preferences could not be saved: " + (error.message || "storage unavailable"));
     }
     return next;
-  });
+  }), []);
   const saveResult = (result, last = null) => {
     const next = {
       ...readDrivePreferences(),
@@ -187,39 +134,7 @@ export const useDriveSync = ({
     setDv(next);
   };
 
-  const getNativeToken = async () => {
-    if (tok.current && tok.current.expiresAt > clock.getTime() + 60000) return tok.current;
-    const clientId = CLIENT_IDS[platform];
-    if (!clientId) {
-      throw new Error(`Google ${platform} OAuth client ID is missing. Configure VITE_GOOGLE_${platform.toUpperCase()}_CLIENT_ID.`);
-    }
-    const refreshToken = await getSecureRefreshToken();
-    if (refreshToken) {
-      const refreshed = tokenResult(await GenericOAuth2.refreshToken({
-        appId: clientId,
-        accessTokenEndpoint: TOKEN_ENDPOINT,
-        refreshToken,
-        scope: DRIVE_SCOPE,
-      }));
-      if (refreshed.refreshToken) await setSecureRefreshToken(refreshed.refreshToken);
-      tok.current = refreshed;
-      return refreshed;
-    }
-    const authenticated = tokenResult(await GenericOAuth2.authenticate(nativeOAuthOptions(clientId)));
-    if (authenticated.refreshToken) await setSecureRefreshToken(authenticated.refreshToken);
-    tok.current = authenticated;
-    return authenticated;
-  };
-
-  const getToken = async () => {
-    if (platform !== "android" && platform !== "ios") {
-      throw new Error("Encrypted Google Drive backup requires the native Android or iOS app.");
-    }
-    return (await getNativeToken()).accessToken;
-  };
-
-  const runSync = async (options = {}) => {
-    const { recoverySecret = "" } = options && typeof options === "object" ? options : {};
+  const runSync = async () => {
     if (syncRunning.current || maintenanceRunning.current) {
       setDErr("A Drive sync or local cleanup is already in progress.");
       return false;
@@ -228,8 +143,12 @@ export const useDriveSync = ({
       setDErr("Sync is unavailable while the app is locked or hydrating.");
       return false;
     }
-    if (platform !== "android" && platform !== "ios") {
-      setDErr("Encrypted Google Drive backup requires the native Android or iOS app.");
+    if (platform === "ios") {
+      setDErr("Google Drive sync is unavailable on iOS. Use iCloud backup instead.");
+      return false;
+    }
+    if (!tok.current || tok.current.expiresAt <= clock.getTime()) {
+      setDErr("Google sign-in is required before syncing Google Drive.");
       return false;
     }
 
@@ -238,7 +157,7 @@ export const useDriveSync = ({
     setDBusy(true);
     setDErr("");
     try {
-      const token = await getToken();
+      const token = tok.current.accessToken;
       if (canSync() !== true || cancelled.current) throw new Error("Sync was cancelled because the vault is locking.");
       patchDv({ linked: true });
 
@@ -250,85 +169,21 @@ export const useDriveSync = ({
 
       const transport = createDriveSnapshotTransport({
         getToken: async () => token,
-        onAuthError: () => { tok.current = null; },
+        onAuthError: () => {
+          if (tok.current) tok.current.expiresAt = 0;
+        },
       });
       const remote = await transport.find();
-      let salt;
-      let remoteBytes = null;
-      if (remote?.appProperties?.vaultSalt) {
-        salt = snapshotSaltFromString(remote.appProperties.vaultSalt);
-      } else if (remote) {
-        remoteBytes = await transport.readBytes(remote.id);
-        salt = getSnapshotSalt(remoteBytes);
-      } else {
-        salt = await getActiveSnapshotSalt() || createSnapshotSalt();
-      }
-
-      let rawKey = await getSecureSnapshotKey(salt);
-      if (!rawKey && !recoverySecret) {
-        setPassphraseMode(remote ? "unlock" : "create");
-        setDrivePassphrasePrompt(true);
-        setDrivePassphraseError("");
-        setDOpen(true);
-        return false;
-      }
-
-      const requestRecoverySecret = () => {
-        setPassphraseMode("unlock");
-        setDrivePassphrasePrompt(true);
-        setDrivePassphraseError("That recovery secret could not unlock this Drive snapshot. Try again.");
-        setDOpen(true);
-      };
-      if (recoverySecret) {
-        rawKey = await deriveSnapshotKey(recoverySecret, salt);
-        if (remote) {
-          const keyCheck = await snapshotKeyCheck(rawKey);
-          if (remote.appProperties?.vaultKeyCheck) {
-            if (remote.appProperties.vaultKeyCheck !== keyCheck) {
-              requestRecoverySecret();
-              return false;
-            }
-          } else {
-            remoteBytes ||= await transport.readBytes(remote.id);
-            try {
-              await decryptSnapshot(remoteBytes, rawKey);
-            } catch {
-              requestRecoverySecret();
-              return false;
-            }
-          }
-        }
-        await setSecureSnapshotKey(salt, rawKey);
-      } else if (remote) {
-        const keyCheck = await snapshotKeyCheck(rawKey);
-        if (remote.appProperties?.vaultKeyCheck) {
-          if (remote.appProperties.vaultKeyCheck !== keyCheck) {
-            requestRecoverySecret();
-            return false;
-          }
-        } else {
-          remoteBytes ||= await transport.readBytes(remote.id);
-          try {
-            await decryptSnapshot(remoteBytes, rawKey);
-          } catch {
-            requestRecoverySecret();
-            return false;
-          }
-        }
-      }
 
       if (canSync() !== true || cancelled.current) throw new Error("Sync was cancelled because the vault is locking.");
       const snapshot = await exportDbSnapshot();
-      const encrypted = await encryptSnapshot(snapshot, rawKey, salt);
-      const md5 = hashBytes(encrypted);
-      const keyCheck = await snapshotKeyCheck(rawKey);
+      const bytes = serializeSnapshot(snapshot);
+      const md5 = hashBytes(bytes);
       if (!remote || remote.md5Checksum !== md5) {
         await transport.upload({
           file: remote,
-          bytes: encrypted,
+          bytes,
           md5,
-          salt: snapshotSaltToString(salt),
-          keyCheck,
         });
       }
       if (canSync() !== true || cancelled.current) throw new Error("Sync was cancelled because the vault is locking.");
@@ -337,15 +192,14 @@ export const useDriveSync = ({
       await markSnapshotSynced(watermark.maxSeq, syncedAt);
       saveResult({
         status: "synced",
-        message: "Encrypted Drive snapshot updated.",
+        message: "Drive backup updated.",
         pushed: remote?.md5Checksum === md5 ? 0 : 1,
       }, syncedAt);
-      setDrivePassphrasePrompt(false);
-      setDrivePassphraseError("");
-      flash("Saved encrypted backup to Google Drive");
+      flash("Saved backup to Google Drive");
       return { status: "synced", pushed: remote?.md5Checksum === md5 ? 0 : 1 };
     } catch (error) {
-      const message = error?.message || "Drive snapshot sync failed.";
+      console.error("Google Drive sync failed", error);
+      const message = formatDriveError(error);
       setDErr(message);
       try {
         saveResult({ status: "error", message });
@@ -360,16 +214,105 @@ export const useDriveSync = ({
     }
   };
 
-  const sync = async (options = {}) => {
+  const sync = async () => {
     try {
-      return await requestSyncLock(() => runSync(options));
+      return await requestSyncLock(() => runSync());
     } catch (error) {
-      setDErr(error.message || "Could not acquire the sync lock.");
+      console.error("Could not acquire the Google Drive sync lock", error);
+      setDErr(formatDriveError(error));
       return false;
     }
   };
-  const syncRef = useRef(sync);
   syncRef.current = sync;
+
+  const reportSignInError = useCallback((error) => {
+    console.error("Google Identity Services sign-in failed", error);
+    setDErr(formatDriveError(error));
+  }, []);
+
+  useEffect(() => {
+    if (!dOpen || platform === "ios") {
+      tokenClient.current = null;
+      setIdentityReady(false);
+      return undefined;
+    }
+
+    let active = true;
+    tokenClient.current = null;
+    setIdentityReady(false);
+    if (isPlaceholderClientId(CLIENT_ID)) {
+      setDErr("Missing VITE_GOOGLE_CLIENT_ID in .env.local");
+      return undefined;
+    }
+
+    loadGoogleIdentity().then((google) => {
+      if (!active) return;
+      tokenClient.current = google.accounts.oauth2.initTokenClient({
+        client_id: CLIENT_ID,
+        scope: DRIVE_SCOPE,
+        callback: (response) => {
+          if (!active) return;
+          if (response?.error) {
+            reportSignInError({
+              ...response,
+              code: response.error,
+              message: response.error_description || response.error,
+            });
+            return;
+          }
+          if (typeof response?.access_token !== "string" || !response.access_token) {
+            reportSignInError(new Error("Google sign-in did not return an access token."));
+            return;
+          }
+
+          const expiresIn = Number(response.expires_in);
+          tok.current = {
+            accessToken: response.access_token,
+            expiresAt: clockRef.current.getTime() +
+              (Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 3600) * 1000,
+          };
+          setConnected(true);
+          patchDv({ linked: true });
+          setDErr("");
+          syncRef.current();
+        },
+        error_callback: (error) => {
+          if (active) reportSignInError(error);
+        },
+      });
+      setIdentityReady(true);
+    }).catch((error) => {
+      if (!active) return;
+      console.error("Could not load Google Identity Services", error);
+      setDErr(formatDriveError(error));
+    });
+
+    return () => {
+      active = false;
+      tokenClient.current = null;
+    };
+  }, [dOpen, platform, patchDv, reportSignInError]);
+
+  const connectOrSync = () => {
+    if (platform === "ios") return;
+    if (dBusy) return;
+    if (tok.current && tok.current.expiresAt > clock.getTime() + 30000) {
+      syncRef.current();
+      return;
+    }
+    if (!tokenClient.current) {
+      setDErr(identityReady
+        ? "Google sign-in is unavailable. Close and reopen this sheet to retry."
+        : "Google sign-in is still loading. Try again in a moment.");
+      return;
+    }
+    setDErr("");
+    try {
+      tokenClient.current.requestAccessToken({ prompt: "consent" });
+    } catch (error) {
+      reportSignInError(error);
+    }
+  };
 
   const disconnect = async () => {
     if (syncRunning.current || maintenanceRunning.current) {
@@ -381,9 +324,10 @@ export const useDriveSync = ({
     setDErr("");
     let revocationFailed = false;
     try {
-      const token = tok.current?.accessToken || await getSecureRefreshToken();
+      const token = tok.current?.accessToken;
       tok.current = null;
-      await clearSecureDriveCredentials();
+      setConnected(false);
+      patchDv({ linked: false, auto: false });
       if (token) {
         try {
           const response = await fetch(DRIVE_API + "oauth2/revoke?token=" + encodeURIComponent(token), { method: "POST" });
@@ -393,10 +337,10 @@ export const useDriveSync = ({
           setDErr("Disconnected on this device, but Google could not confirm token revocation.");
         }
       }
-      patchDv({ linked: false, auto: false });
       return !revocationFailed;
     } catch (error) {
-      setDErr(error.message || "Google Drive credentials could not be removed.");
+      console.error("Google Drive disconnect failed", error);
+      setDErr(formatDriveError(error));
       return false;
     } finally {
       maintenanceRunning.current = false;
@@ -405,33 +349,25 @@ export const useDriveSync = ({
     }
   };
 
-  const submitDrivePassphrase = (secret) => {
-    setDrivePassphraseError("");
-    sync({ recoverySecret: secret });
-  };
-  const cancelDrivePassphrase = () => {
-    setDrivePassphrasePrompt(false);
-    setDrivePassphraseError("");
-  };
   const cancelForVaultLock = useCallback(() => {
     cancelled.current = true;
     tok.current = null;
-    setDrivePassphrasePrompt(false);
+    setConnected(false);
   }, []);
-  const connected = !!(tok.current && tok.current.expiresAt > clock.getTime());
   const mins = dv.last ? Math.floor((clock.getTime() - dv.last) / 60000) : 0;
   const status = connected
     ? "Connected to Google Drive • Synced " + (dv.last ? (mins < 1 ? "just now" : mins + " min ago") : "not yet")
     : dv.linked ? "Linked to Google Drive • Sign in again to sync" : "Not connected to Google Drive";
 
   useEffect(() => {
-    if ((platform !== "android" && platform !== "ios") || !dv.linked ||
+    if (platform === "ios" || !connected || !dv.linked ||
         dv.auto === false || canSync() !== true || !dv.last) {
       return undefined;
     }
     const syncIfDue = () => {
       if (document.visibilityState !== "hidden" &&
-          Date.now() - dv.last >= AUTO_SYNC_INTERVAL && !syncRunning.current) {
+          Date.now() - dv.last >= AUTO_SYNC_INTERVAL && !syncRunning.current &&
+          tok.current && tok.current.expiresAt > Date.now()) {
         syncRef.current();
       }
     };
@@ -444,7 +380,7 @@ export const useDriveSync = ({
       document.removeEventListener("visibilitychange", syncIfDue);
     };
   }, [
-    platform, dv.linked, dv.auto, dv.last, canSync, syncRecords,
+    platform, connected, dv.linked, dv.auto, dv.last, canSync, syncRecords,
     rawExtras, rawBacklog, rawMedications, done, skipped, taken, freq, shift,
     consultState, off, compact, snz, dis, remDef, baseCur, autoRead, restS, restE,
     rawLedger, budget, creditOpen, mCredit, rawHabits, rawGoals, surplus, notifOn,
@@ -463,13 +399,10 @@ export const useDriveSync = ({
     linked: dv.linked,
     autoSync: dv.auto !== false,
     sync,
+    connectOrSync,
+    identityReady,
     toggleAuto: () => patchDv({ auto: dv.auto === false }),
     disconnect,
-    passphrasePrompt: drivePassphrasePrompt,
-    passphraseMode,
-    passphraseError: drivePassphraseError,
-    submitPassphrase: submitDrivePassphrase,
-    cancelPassphrase: cancelDrivePassphrase,
     close: () => setDOpen(false),
     waitForIdle,
     cancelForVaultLock,

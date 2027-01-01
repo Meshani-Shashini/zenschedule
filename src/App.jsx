@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from "react";
-import { createUuid, initDb, insertRow, query, updateRow } from "./lib/db";
+import { createUuid, deleteRow, initDb, insertRow, query, updateRow } from "./lib/db";
 import {
   applyDoseCompletionAction,
   applyTaskCompletionAction,
@@ -18,7 +18,7 @@ import { SettingsView as SettingsViewComponent } from "./views/SettingsView";
 import { Today } from "./views/Today";
 import { WalletView } from "./views/WalletView";
 import { fmt, maskDate, maskTime, p2, parseTimeS, say12 } from "./lib/time";
-import { addDays, addMon, isoOf, parseDateS, streakOf } from "./lib/dates";
+import { addDays, addMon, isoDateToEpoch, isoOf, parseDateS, streakOf } from "./lib/dates";
 import { parse, parseNotifArgs } from "./lib/parse";
 import { applyFontSize } from "./lib/smallTextMode";
 import {
@@ -35,7 +35,7 @@ import { baseAmt } from "./lib/finance";
 import { LAST_ACTIVE_KEY, LS_KEY, MISSED_PENDING_KEY, STORAGE_SCHEMA_VERSION, lsGet, migrate } from "./lib/storage";
 import { createVaultStorage, VAULT_MIGRATION_BACKUP_KEY } from "./lib/vaultStorage";
 import { isValidShoppingQty, ledgerTotals, parseShoppingInput } from "./lib/shopping";
-import { adjustHouseholdInventory } from "./lib/inventory";
+import { calculateWalletState, walletEntryIsPaid } from "./lib/wallet";
 import { cascadeMealRoutineUpdate, migrateMedications } from "./lib/medications";
 import { removeTaskTargets, taskSeriesTargets } from "./lib/taskDelete";
 import { taskStatus, taskStatusCounts } from "./lib/taskStatus";
@@ -57,7 +57,12 @@ import {
   toNativeEvents,
 } from "./lib/nativeReminders";
 import { reminderNotificationContent } from "./lib/reminderContent";
-import { collectBackup, MAX_BACKUP_SIZE_BYTES, readBackupFile } from "./lib/backupData";
+import {
+  collectBackup,
+  MAX_BACKUP_SIZE_BYTES,
+  readBackupFile,
+  validateBackupData,
+} from "./lib/backupData";
 import {
   PRESYNC_BACKUP_KEY,
   PRESYNC_IMAGES_OMITTED_KEY,
@@ -71,6 +76,8 @@ import { DeleteSeriesSheet } from "./components/DeleteSeriesSheet";
 import { EditTaskSheet } from "./components/EditTaskSheet";
 import { TaskFormSheet } from "./components/TaskFormSheet";
 import { QuickAddSheet } from "./components/QuickAddSheet";
+import { QuickAddCommandSheet } from "./components/QuickAddCommandSheet";
+import { AddActivitySheet } from "./components/AddActivitySheet";
 import { EmergencySheet } from "./components/EmergencySheet";
 import { VitalsSheet } from "./components/VitalsSheet";
 import { HistorySheet } from "./components/HistorySheet";
@@ -115,7 +122,6 @@ import {
   History,
   Home as HomeIcon,
   Info,
-  Menu,
   ShoppingBag,
   User,
   Users,
@@ -288,7 +294,7 @@ const SHORTCUTS = {
 const expandShortcut = (raw) => (/\s$/.test(raw) ? SHORTCUTS[raw.trim().toLowerCase()] || null : null);
 const readLastActive = () => { try { const value = Number(localStorage.getItem(LAST_ACTIVE_KEY)); return value > 0 ? value : Date.now(); } catch (e) { return Date.now(); } };
 const readPendingMissed = () => { try { const value = JSON.parse(localStorage.getItem(MISSED_PENDING_KEY) || "[]"); return Array.isArray(value) ? value.filter((event) => event && typeof event.key === "string" && Number.isFinite(event.when)) : []; } catch (e) { return []; } };
-const PRI_BG = { High: "#EF444426", Medium: "#F59E0B26", Low: "#10B98126" };
+const PRI_BG = { Critical: "#B91C1C26", High: "#EF444426", Medium: "#F59E0B26", Low: "#10B98126" };
 const makeMigrationDefaults = (today, existing = false) => ({
   extras: [], backlog: [], done: {}, taken: {},
   medications: [], freq: {},
@@ -348,12 +354,26 @@ const [repF, setRepF] = useState({ p: "month", c: "All" });
 const [workHrs, setWorkHrs] = useState(() => { try { const v = JSON.parse(lsGet("zs_wh", "null")); return v && v.start >= 0 && v.end >= 0 ? v : { ...DEFAULT_WH }; } catch (e) { return { ...DEFAULT_WH }; } });
 const [isOverridden, setIsOverridden] = useState(() => lsGet("zs_whover", "0") === "1");
 const [tab, setTab] = useState("agenda");
+const [inventoryRows, setInventoryRows] = useState([]);
+const [inventoryLoaded, setInventoryLoaded] = useState(false);
+const inventoryImporting = useRef(new Set());
+const [shoppingFocus, setShoppingFocus] = useState(0);
 const [quickAddOpen, setQuickAddOpen] = useState(false);
 const [quickAddText, setQuickAddText] = useState("");
 const [quickAddSchedule, setQuickAddSchedule] = useState(null);
+const [quickAddCommandOpen, setQuickAddCommandOpen] = useState(false);
+const [addActivityOpen, setAddActivityOpen] = useState(false);
+const [walletFocusAmount, setWalletFocusAmount] = useState(0);
 const [mealRoutines, setMealRoutines] = useState(DEFAULT_MEAL_ROUTINES);
 const [settingsProfileFocus, setSettingsProfileFocus] = useState(false);
 const [plat, setPlat] = useState(REAL || "ios");
+const [iCloudSaved, setICloudSaved] = useState(() => {
+  try {
+    return Number(localStorage.getItem("zs_icloud_backup_last")) > 0;
+  } catch {
+    return false;
+  }
+});
 const [toast, setToast] = useState("");
 const [remDef, setRemDef] = useState(SAVED.remDef || REM_DEF), [baseCur, setBaseCur] = useState(SAVED.baseCur || detectCur()), [autoRead, setAutoRead] = useState(!!SAVED.autoRead);
 const [snack, setSnack] = useState(null), [snackSec, setSnackSec] = useState(5);
@@ -425,6 +445,14 @@ useEffect(() => {
   taskCollectionsRef.current = { extras, backlog, rawExtras, rawBacklog };
 }, [extras, backlog, rawExtras, rawBacklog]);
 const flash = useCallback((m) => { setToast(m); setTimeout(() => setToast(""), m.endsWith(" · Google Drive") ? 2500 : 2600); }, []);
+const markICloudBackupSaved = () => {
+  setICloudSaved(true);
+  try {
+    localStorage.setItem("zs_icloud_backup_last", String(Date.now()));
+  } catch (error) {
+    flash("Backup was saved, but its local status could not be remembered: " + (error.message || "storage unavailable"));
+  }
+};
 useEffect(() => {
   let active = true;
   initDb()
@@ -436,16 +464,68 @@ useEffect(() => {
       if (!active) return;
       setCompletionPolicy(policy);
       if (routines.length) setMealRoutines(routines);
+      const inventory = await query("SELECT id, item_name, category, current_quantity, pack_count, reorder_threshold, unit, notes, status_tag, is_purchased_today, purchased_at, previous_status_tag, updated_at FROM household_inventory ORDER BY is_purchased_today, updated_at DESC");
+      if (!active) return;
+      setInventoryRows(inventory);
+      setInventoryLoaded(true);
     })
-    .catch((error) => flash("Completion settings could not be loaded: " + error.message));
+    .catch((error) => flash("Local app data could not be loaded: " + error.message));
   return () => { active = false; };
 }, [flash]);
+useEffect(() => {
+  if (!inventoryLoaded) return;
+  const knownIds = new Set(inventoryRows.map((row) => String(row.id)));
+  const legacyRows = ledger.filter((row) =>
+    row?.kind === "shopping" && row.deleted !== true
+    && !knownIds.has(String(row.id))
+    && !inventoryImporting.current.has(String(row.id)));
+  if (!legacyRows.length) return;
+
+  legacyRows.forEach((row) => inventoryImporting.current.add(String(row.id)));
+  void (async () => {
+    const imported = [];
+    for (const row of legacyRows) {
+      const now = Date.now();
+      const importedRow = {
+        id: String(row.id),
+        item_name: String(row.name || row.item_name || "Shopping item"),
+        category: ["Groceries", "Household", "Produce"].includes(row.category) ? row.category : "Groceries",
+        current_quantity: isValidShoppingQty(row.qty) ? Number(row.qty) : 1,
+        pack_count: Number.isSafeInteger(row.pack_count) && row.pack_count > 0
+          ? row.pack_count
+          : Math.max(1, Math.round(Number(row.qty) || 1)),
+        reorder_threshold: 1,
+        unit: row.unit || "unit",
+        notes: String(row.notes || ""),
+        status_tag: row.status_tag === "LOW_STOCK" ? "LOW_STOCK" : "IN_STOCK",
+        is_purchased_today: row.bought ? 1 : 0,
+        purchased_at: Number.isFinite(row.boughtAt) ? row.boughtAt : null,
+        previous_status_tag: row.previousStatusTag || null,
+        updated_at: now,
+      };
+      try {
+        await insertRow("household_inventory", "id", importedRow);
+        imported.push(importedRow);
+      } catch (error) {
+        inventoryImporting.current.delete(String(row.id));
+        console.error("Could not migrate a shopping item to inventory", error);
+        flash(`Shopping item could not be migrated: ${error.message}`);
+      }
+    }
+    if (imported.length) {
+      setInventoryRows((rows) => [
+        ...imported.filter((item) => !rows.some((row) => row.id === item.id)),
+        ...rows,
+      ]);
+    }
+  })();
+}, [inventoryLoaded, inventoryRows, ledger, flash]);
 const startSnack = (text, fn) => setSnack({ text, fn, k: Date.now() });
 const healthMeals = mealRoutines.map((meal) => [MEAL_LABELS[meal.meal_slot] || meal.meal_slot, clockMinutes(meal.base_time) - 480]);
 const {
   adherence: adh, anchors, cForm, consult, consultState, deleteMedication, doses, emg, emgO,
   emptyMedForm, freq, mealCards, medEdit, medForm, medications, rawMedications, medSheet, openMedForm,
-  saveMedication, saveConsultation, setCForm, setConsult, setConsultState, setEmg, setEmgO, setFreq,
+  addQuickMedication: createQuickMedication, saveMedication, saveConsultation, setCForm, setConsult, setConsultState, setEmg, setEmgO, setFreq,
   setMedicationFrequency, setMedEdit, setMedForm, replaceMedications, setMedSheet,
   setShift, setTaken, setSkippedDoses, skippedDoses, skipMedicationDose, setMedications, takeMedicationDose, setVf, setVitO, setVitals, replaceVitals, shift, taken, todayDoses, vf, rawVitals, vitals, vitO,
 } = useHealth({ saved: { ...SAVED, shift: 0 }, selectedDate: selDate, today: todayNow, meals: healthMeals, days: all7, flash, startSnack });
@@ -477,19 +557,17 @@ const {
   setSetup, setup, setupDone, settingsUnlocked, verifyPin,
 } = useSecurity({ savedPin: SAVED.pin, tab, flash });
 const syncStateRef = useRef(false);
-syncStateRef.current = (plat === "android" || plat === "ios") && !locked;
+syncStateRef.current = !locked;
 const canSync = useCallback(() => syncStateRef.current && vault.canAccess(), [vault.canAccess]);
 const {
   open: dOpen, setOpen: setDOpen, connected, busy: dBusy, error: dErr,
   lastSyncedAt: driveLastSyncedAt,
-  linked, autoSync, sync, toggleAuto, disconnect: driveOff,
-  passphrasePrompt: drivePassphrasePrompt, passphraseMode: drivePassphraseMode,
-  passphraseError: drivePassphraseError, submitPassphrase: submitDrivePassphrase,
-  cancelPassphrase: cancelDrivePassphrase, close: closeDriveSheet,
+  linked, autoSync, connectOrSync, identityReady, toggleAuto, disconnect: driveOff,
+  close: closeDriveSheet,
   waitForIdle: waitForDriveIdle,
   cancelForVaultLock: cancelDriveForVaultLock,
 } = useDriveSync({
-  platform: window.Capacitor?.getPlatform?.() || "web",
+  platform: plat,
   canSync,
   flash,
   clock,
@@ -547,17 +625,17 @@ const updateSectionVisibility = (updater) => {
 const showAllSections = () => updateSectionVisibility(showAllSectionCategories);
 const hideAllSections = () => updateSectionVisibility(hideAllSectionCategories);
 const toMin = (s) => { const m = s && s.match(/^(\d{1,2}):(\d{2})$/); if (!m) return null; const h = +m[1], n = +m[2]; return h < 24 && n < 60 ? h * 60 + n : null; };
-const create = ({ code, title, notes = "", date, time, pri, extra = {}, completed = false }) => {
+const create = ({ code, title, notes = "", date, time, pri, extra = {}, completed = false, id: suppliedId }) => {
 const cat = CODES[code];
 const p = pri ? pri[0].toUpperCase() + pri.slice(1).toLowerCase() : "Medium";
 if (time != null) {
-const id = nextTaskId(code);
-setExtras((e) => [...e, { id, cat, title, notes, t: time, flex: false, date: date || selDate, pri: p, ...extra }]);
+const id = suppliedId || nextTaskId(code);
+setExtras((e) => [...e, { id, code, cat, title, notes, t: time, flex: false, date: date || selDate, pri: p, ...extra }]);
 if (completed) setDone((d) => ({ ...d, [id]: date || selDate }));
 flash(completed ? id + " logged as completed" : id + " scheduled" + ((date || selDate) !== todayNow ? " on " + (date || selDate) : " today") + " at " + fmt(time));
 } else {
 const id = nextTaskId("BK");
-setBacklog((b) => [...b, { id, cat, title, notes: notes || (date ? "Due " + date : ""), pri: p, ...extra }]);
+setBacklog((b) => [...b, { id, code, cat, title, notes: notes || (date ? "Due " + date : ""), pri: p, ...extra }]);
 flash(id + " saved to backlog");
 }
 };
@@ -708,7 +786,7 @@ const {
 });
 const mPastWarning = mSched && !mAlreadyDid && isPastSchedule(mDate, mTime);
 const validateNotif = (title, dateIso, minutes) => { if (!String(title).trim()) return "Title is required"; if (String(title).trim().length > 40) return "Title is too long (max 40 characters)"; if (!dateIso) return "Date must be in DD/MM/YYYY format"; if (minutes == null) return "Time must be in 24-hour HH:mm format (e.g. 14:30)"; if (new Date(dateIso + "T00:00:00").getTime() + minutes * 60000 <= Date.now()) return "That date and time is in the past"; return ""; };
-const saveNotif = (title, dateIso, minutes) => { const err = validateNotif(title, dateIso, minutes); if (err) return err; setNotifs((n) => [...n, { id: createDeviceScopedId("N"), title: String(title).trim(), date: dateIso, t: minutes }]); return ""; };
+const saveNotif = (title, dateIso, minutes, metadata = {}) => { const err = validateNotif(title, dateIso, minutes); if (err) return err; setNotifs((n) => [...n, { ...metadata, id: createDeviceScopedId("N"), title: String(title).trim(), date: dateIso, t: minutes }]); return ""; };
 const sysNotify = (title, body) => { const o = { body, icon: "icon-192.png", tag: "zs-" + Date.now() }; const reg = navigator.serviceWorker && navigator.serviceWorker.getRegistration ? navigator.serviceWorker.getRegistration() : Promise.resolve(null); return reg.then((r) => showReminderNotification(r, title, o, window.Notification)); };
 const testNotif = async () => { let msg, ok = false; if (!("Notification" in window)) msg = "This browser doesn't support notifications."; else { let p = Notification.permission; if (p === "default") { p = await Notification.requestPermission(); setPerm(p); } if (p !== "granted") msg = "Notifications are blocked. Allow them in your browser's site settings, then test again."; else { try { await sysNotify("ZenSchedule test", "If you can see this, notifications are working \u2713"); ok = true; msg = "Test notification sent at " + fmt(nowMin) + ". If nothing appeared, check Do Not Disturb and your device's notification settings."; } catch (e) { msg = "Couldn't show the notification: " + (e && e.message ? e.message : "unknown error"); } } } setTestRes({ ok, msg }); flash(ok ? "Test notification sent" : "Test failed"); return { ok, msg }; };
 const parseCmd = (line) => { const [c, ...r] = line.trim().split(/\s+/); return { cmd: (c || "").toLowerCase(), body: r.join(" ") }; };
@@ -726,7 +804,7 @@ useEffect(() => { try { localStorage.setItem("zs_wh", JSON.stringify(workHrs)); 
 const effWH = getWH(isOverridden, workHrs), effSpan = whSpan(effWH);
 const setWhPart = (k, part, val) => { const cur = workHrs[k], h = part === "h" ? +val : Math.floor(cur / 60), mi = part === "m" ? +val : cur % 60, nx = { ...workHrs, [k]: h * 60 + mi }; if (nx.end <= nx.start) { flash("End time must be later than start time."); return; } setWorkHrs(nx); };
 const recentTitles = [...new Set([...extras].reverse().map((t) => t.title))].slice(0, 40);
-const PRI_COL = { High: C.red, Medium: C.am, Low: C.em };
+const PRI_COL = { Critical: C.red, High: C.red, Medium: C.am, Low: C.em };
 const openPri = (t) => { if (isLocked(t.id) && !confirm("Unlock this past completed item and change its priority?")) return; setDone((d) => isLocked(t.id) ? (() => { const n = { ...d }; delete n[t.id]; return n; })() : d); setPriSheet(t.id); };
 const setPri = (id, p) => { const f = (x) => (x.id === id ? { ...x, pri: p } : x); setExtras((e) => e.map(f)); setBacklog((b) => b.map(f)); setPriSheet(null); flash("Priority set to " + p + (sortPri ? " \u00b7 list re-sorted" : "")); };
 const priBadge = (t) => {
@@ -763,7 +841,15 @@ const isPaid = (t) => !!done[t.id] || t.pay === "Paid", fm = (n) => Math.round(n
 const finItems = todayTasks.filter((t) => t.amt != null), sumOf = (a) => a.reduce((x, t) => x + baseAmt(t, baseCur), 0);
 const finTotal = { n: finItems.length, sum: sumOf(finItems), paid: sumOf(finItems.filter(isPaid)), pend: sumOf(finItems.filter((t) => !isPaid(t))) }, finAllPend = sumOf(tasks.filter((t) => t.amt != null && !isPaid(t)));
 const monthKey = todayNow.slice(0, 7);
-const shoppingRows = ledger.filter((row) => row.kind === "shopping");
+const shoppingRows = inventoryRows.map((row) => ({
+  ...row,
+  kind: "shopping",
+  name: row.item_name,
+  qty: row.current_quantity,
+  bought: Number(row.is_purchased_today) === 1,
+  boughtAt: row.purchased_at,
+  previousStatusTag: row.previous_status_tag,
+}));
 const fRows = [...ledger.filter((row) => row.kind !== "shopping" && (row.date || "").startsWith(monthKey)).map((l) => ({ k: l.id, name: l.name, amt: l.amt, inc: l.inc, credit: l.credit, led: true })), ...tasks.filter((t) => t.amt != null && (t.date || "").startsWith(monthKey)).map((t) => ({ k: t.id, name: t.title, amt: baseAmt(t, baseCur), inc: false, credit: !!t.credit }))];
 const { income: totInc, expenses: totExp, creditUsed: txCreditUsed } = ledgerTotals(fRows);
 const net = totInc - totExp;
@@ -916,23 +1002,25 @@ const disableDeviceEncryption = async (passphrase) => {
     vaultMigrationRunning.current = false;
   }
 };
-const restoreJson = (e) => {
+const restoreJson = async (e) => {
   const f = e.target.files && e.target.files[0];
   e.target.value = "";
-  if (!f) return;
-  readBackupFile(f).then(async (tx) => {
-    const o = JSON.parse(tx);
-    if (!o || typeof o !== "object") throw 0;
-    const d = await applyData(o);
+  if (!f) return false;
+  try {
+    const tx = await readBackupFile(f);
+    const data = validateBackupData(JSON.parse(tx));
+    const d = await applyData(data);
     await vaultStorage.save(d);
     flash("Backup restored");
-  }).catch((error) => {
-    if (error === 0 || error instanceof SyntaxError) {
+    return true;
+  } catch (error) {
+    if (error?.code === "INVALID_BACKUP" || error instanceof SyntaxError) {
       flash("That isn't a valid ZenSchedule backup");
     } else {
       flash("Backup could not be restored: " + (error.message || "unknown error"));
     }
-  });
+    return false;
+  }
 };
 const clearAll = () => {
   if (vaultMigrationRunning.current) {
@@ -1233,12 +1321,95 @@ const { exportCsv } = useDataExport({
   taskStatus, flash, setExp,
 });
 const QUICK = [["Take Vitamins", "HC"], ["Lunch", "PT"], ["Pay Bill", "FI"], ["Call Doctor", "HC"], ["Water Plants", "HM"], ["Workout", "FN"]];
-const quickAdd = () => {
-  setQuickAddText("");
+const openShortcodeQuickAdd = () => setQuickAddCommandOpen(true);
+const startQuickAddCommandVoice = (onTranscript) => {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    flash("Voice input isn't supported in this browser. Try Chrome or Safari.");
+    return;
+  }
+  const recognition = new SpeechRecognition();
+  recognition.lang = navigator.language || "en-US";
+  recognition.interimResults = false;
+  recognition.continuous = false;
+  recognition.onresult = (event) => {
+    const transcript = Array.from(event.results).map((result) => result[0].transcript).join(" ").trim();
+    if (transcript) onTranscript(transcript);
+  };
+  recognition.onerror = (event) => {
+    flash(event.error === "not-allowed" || event.error === "service-not-allowed"
+      ? "Voice input permission is blocked."
+      : "Voice input didn't work. Please try again.");
+  };
+  try {
+    recognition.start();
+  } catch (error) {
+    flash("Voice input couldn't start: " + error.message);
+  }
+};
+const openActivityPicker = () => setAddActivityOpen(true);
+const selectActivityCategory = (code) => {
+  setAddActivityOpen(false);
+  if (code === "PS") {
+    setTab("shopping");
+    setShoppingFocus((current) => current + 1);
+    return;
+  }
+  if (code === "FI") {
+    setTab("wallet");
+    setWalletFocusAmount((current) => current + 1);
+    return;
+  }
+  if (code === "HC") {
+    setTab("health");
+    return;
+  }
+  setMCode(code);
+  setMTitle("");
+  setMNotes("");
+  setMMode("form");
+  setManual(true);
+};
+const quickActivityDefaults = (code) => {
+  const defaults = {
+    PT: "Personal task",
+    PS: "Grocery shopping",
+    OT: "Work task",
+    OM: "Team meeting",
+    HC: "Take medication",
+    FN: "Workout",
+    HM: "Home task",
+    FI: "Pay bill",
+    MT: "Maintenance task",
+    EN: "Movie night",
+  };
+  setAddActivityOpen(false);
+  setMCode(code);
+  setMTitle(defaults[code] || "");
+  setMNotes("");
+  setMMode("form");
+  setManual(true);
+};
+const openQuickAddFromActivity = (text) => {
+  setAddActivityOpen(false);
   setQuickAddSchedule(null);
+  setQuickAddText(text);
   setQuickAddOpen(true);
 };
-const anySheetOpen = Boolean(locked || navO || quickAddOpen || cal || secs || ed || deleteChoice || consult || manual || dOpen || medSheet || emgO || vitO || histO || chkO || missedOpen || notifO || priSheet || hgO || micHelp || vp);
+const saveShortcodeQuickAdd = (parsed) => {
+  create({
+    id: parsed.id,
+    code: parsed.code,
+    title: parsed.title,
+    notes: parsed.notes,
+    date: parsed.date,
+    time: parsed.time,
+    pri: parsed.priority,
+    extra: { dur: parsed.duration },
+  });
+  setQuickAddCommandOpen(false);
+};
+const anySheetOpen = Boolean(locked || navO || quickAddOpen || quickAddCommandOpen || addActivityOpen || cal || secs || ed || deleteChoice || consult || manual || dOpen || medSheet || emgO || vitO || histO || chkO || missedOpen || notifO || priSheet || hgO || micHelp || vp);
 const ios = plat === "ios";
 const frame = !REAL;
 useLayoutEffect(() => {
@@ -1248,7 +1419,7 @@ const topBar = { background: C.bg, zIndex: 25, borderBottom: ios ? "0.5px solid 
 const navBar = { zIndex: 25, height: "calc(var(--nh) + var(--sab))", borderTop: ios ? "0.5px solid var(--hair)" : "none", boxShadow: ios ? "none" : "0 -2px 8px rgba(0,0,0,.5)" };
 const vars = { "--sb": frame ? (ios ? "54px" : "30px") : "env(safe-area-inset-top, 0px)", "--hh": "52px", "--nh": ios ? "50px" : "64px", "--sab": frame ? (ios ? "24px" : "14px") : "env(safe-area-inset-bottom, 0px)", "--top": "calc(var(--sb) + var(--hh))" };
 const rootStyle = frame ? { ...vars, width: "var(--app-width)", height: 784, background: C.bg, borderRadius: ios ? 48 : 30, border: (ios ? 8 : 6) + "px solid var(--frame)" } : { ...vars, position: "fixed", inset: 0, background: C.bg };
-const navs = [["agenda", "Today", CalendarClock], ["calendar", "Calendar", CalendarDays], ["health", "Meds", HeartPulse], ["me", "Me", User]];
+const navs = [["agenda", "Today", CalendarClock], ["calendar", "Calendar", CalendarDays], ["health", "Health", HeartPulse], ["me", "Me", User]];
 const hh = String(clock.getHours()).padStart(2, "0") + ":" + String(clock.getMinutes()).padStart(2, "0");
 
 const stripTasksByDate = useMemo(() => {
@@ -1339,6 +1510,26 @@ const autoFitOptions = {
     epoch: Math.floor(new Date(`${todayNow}T00:00:00`).getTime() / 1000) + medication.at * 60,
   })),
 };
+const autoScheduleQuickAdd = (date, duration) => {
+  const fixedTasks = tasks
+    .filter((task) => task.date === date && task.t != null && task.flex !== true && !done[task.id] && !skipped[task.id])
+    .map((task) => {
+      const start = Math.floor(new Date(`${date}T00:00:00`).getTime() / 1000) + task.t * 60;
+      return { is_fixed_time: 1, start_epoch: start, end_epoch: start + (Number(task.dur) || 30) * 60 };
+    });
+  const medEvents = date === todayNow
+    ? todayDoses.map((medication) => ({
+      epoch: Math.floor(new Date(`${date}T00:00:00`).getTime() / 1000) + medication.at * 60,
+    }))
+    : [];
+  const slot = findFirstAvailableSlot(duration, date, { ...autoFitOptions, fixedTasks, medEvents });
+  if (!slot) {
+    flash("No work-hour opening fits this task.");
+    return null;
+  }
+  const start = new Date(slot.start_epoch * 1000);
+  return { date, time: start.getHours() * 60 + start.getMinutes() };
+};
 const todayFreeSlots = effWH.end > effWH.start
   ? getFreeSlots(todayNow, autoFitOptions).filter((slot) => slot.duration_seconds >= 30 * 60).map((slot) => {
     const start = new Date(slot.start_epoch * 1000);
@@ -1347,11 +1538,13 @@ const todayFreeSlots = effWH.end > effWH.start
   : [];
 const todayTimelineTasks = tasks
   .filter((task) => task.date === todayNow && !off[task.cat])
-  .map((task) => ({ ...task, isDone: !!done[task.id] }))
+  .map((task) => ({ ...task, isDone: !!done[task.id], isSkipped: !!skipped[task.id] }))
   .sort((left, right) => (left.t ?? 1500) - (right.t ?? 1500));
 const todayTimelineMeds = (selDate === todayNow ? todayDoses : []).map((medication) => ({
   ...medication,
-  mealRelation: medication.off < 0 ? `Before ${medication.meal}` : medication.off > 0 ? `After ${medication.meal}` : `With ${medication.meal}`,
+  mealRelation: medication.relation === "INDEPENDENT"
+    ? "Independent"
+    : medication.off < 0 ? `Before ${medication.meal}` : medication.off > 0 ? `After ${medication.meal}` : `With ${medication.meal}`,
   taken: !!taken[`${medication.id}|${todayNow}`],
   skipped: !!skippedDoses[`${medication.id}|${todayNow}`],
 }));
@@ -1433,18 +1626,39 @@ const autoScheduleTask = (taskToSchedule) => {
   }
   openQuickAddAt(todayNow, minute);
 };
-const saveMealRoutine = async (slot, baseTime, offset) => {
-  try {
-    await cascadeMealRoutineUpdate(slot, baseTime, offset);
-    setMealRoutines((current) => current.map((meal) => meal.meal_slot === slot
-      ? { ...meal, base_time: baseTime, default_offset_mins: offset, updated_at: Date.now() }
-      : meal));
-    setShift(0);
-    flash("Meal time updated.");
-  } catch (error) {
+const saveMealRoutine = (slot, baseTime, offset) => {
+  const mealSlot = String(slot).toUpperCase();
+  const updatedAt = Date.now();
+  setMealRoutines((current) => current.map((meal) => meal.meal_slot === mealSlot
+    ? { ...meal, base_time: baseTime, default_offset_mins: offset, updated_at: updatedAt }
+    : meal));
+  setMedications((current) => current.map((medicine) => {
+    if (medicine.meal.toUpperCase() !== mealSlot) return medicine;
+    const direction = medicine.off < 0 ? -1 : medicine.off > 0 ? 1 : 0;
+    return { ...medicine, off: direction * offset, updatedAt };
+  }));
+  setShift(0);
+  void cascadeMealRoutineUpdate(mealSlot, baseTime, offset).catch((error) => {
+    console.error("Meal routine persistence failed", error);
     flash("Meal routine could not be saved: " + error.message);
-    return false;
-  }
+  });
+  return true;
+};
+const saveQuickMedication = (medicine) => {
+  const slot = String(medicine.mealSlot || "BREAKFAST").toUpperCase();
+  const routine = mealRoutines.find((meal) => meal.meal_slot === slot);
+  const meal = MEAL_LABELS[slot] || "Breakfast";
+  const defaultOffset = Number(routine?.default_offset_mins) || 0;
+  const relation = medicine.relation || "WITH_MEAL";
+  const direction = relation === "BEFORE_MEAL" ? -1 : relation === "AFTER_MEAL" ? 1 : 0;
+  const off = direction * defaultOffset;
+  const calculatedTime = fmt(clockMinutes(routine?.base_time || "08:00") + off);
+  return createQuickMedication({
+    ...medicine,
+    meal,
+    off,
+    calculatedTime,
+  });
 };
 const onTakeMedication = async (medication) => {
   try {
@@ -1475,106 +1689,358 @@ const onSkipMedication = async (medication) => {
     flash("Medication skip could not be saved: " + error.message);
   }
 };
-const saveWalletEntry = async ({ title, amount, type, dueDate, remindDaysEarly }) => {
-  const id = createUuid();
-  const dueEpoch = dueDate ? Math.floor(new Date(`${dueDate}T00:00:00`).getTime() / 1000) : null;
-  try {
-    await insertRow("financial_ledger", "id", {
-      id,
-      title,
-      amount,
-      flow_type: type,
-      due_epoch: dueEpoch,
-      remind_days_early: remindDaysEarly,
-      is_paid: type === "INCOME" ? 1 : 0,
-      is_archived: 0,
-      updated_at: Date.now(),
-    });
-  } catch (error) {
-    flash("Payment could not be saved: " + error.message);
+const saveWalletEntry = async (payload) => {
+  if (!payload || typeof payload !== "object") {
+    flash("Payment details are missing. Please try again.");
     return false;
   }
-  setLedger((rows) => [...rows, {
+  const title = String(payload.title || "").trim();
+  const amount = Number(payload.amount);
+  const type = payload.flow_type;
+  const hasDueEpoch = payload.due_epoch != null && payload.due_epoch !== "";
+  const suppliedEpoch = Number(payload.due_epoch);
+  const dueEpoch = Number.isSafeInteger(suppliedEpoch) && suppliedEpoch > 0 ? suppliedEpoch : null;
+  const remindDaysEarly = Number(payload.remind_days_early) > 0 ? 3 : 0;
+  if (!title || !Number.isFinite(amount) || amount <= 0) {
+    flash("Enter a title and an amount greater than zero.");
+    return false;
+  }
+  if (!["INCOME", "EXPENSE", "CREDIT_PAYMENT", "BILL"].includes(type)) {
+    flash("Choose a valid payment type.");
+    return false;
+  }
+  const requiresDueDate = ["BILL", "CREDIT_PAYMENT"].includes(type) || remindDaysEarly > 0;
+  if ((requiresDueDate && !dueEpoch) || (hasDueEpoch && !dueEpoch)) {
+    flash("Choose a valid due date for this entry.");
+    return false;
+  }
+  const id = createUuid();
+  const paid = type === "INCOME" || type === "EXPENSE";
+  const entry = {
     id,
-    name: title,
     title,
-    amt: amount,
     amount,
-    inc: type === "INCOME",
-    credit: type === "CREDIT_PAYMENT",
-    flowType: type,
-    dueDate,
+    flow_type: type,
     due_epoch: dueEpoch,
-    remindDaysEarly,
-    paid: type === "INCOME",
-    date: todayNow,
-  }]);
-  flash("Payment saved.");
+    remind_days_early: remindDaysEarly,
+    is_paid: paid ? 1 : 0,
+    is_archived: 0,
+    updated_at: Date.now(),
+  };
+  setLedger((previous) => [entry, ...previous]);
+  try {
+    await insertRow("financial_ledger", "id", entry);
+  } catch (error) {
+    console.error("Could not persist wallet ledger entry", error);
+    setLedger((previous) => previous.filter((row) => row.id !== id));
+    flash("Payment could not be saved: " + error.message);
+    throw error;
+  }
+  if (remindDaysEarly > 0 && dueEpoch) {
+    const dueDate = isoOf(new Date(dueEpoch * 1000));
+    const reminder = remindBill({ id, title, dueDate, remindDaysEarly }, { announce: false });
+    if (reminder.error) flash(`Saved ${title}, but the reminder could not be scheduled: ${reminder.error}`);
+  }
+  const savedLabel = {
+    INCOME: "Income",
+    EXPENSE: "Expense",
+    BILL: "Bill",
+    CREDIT_PAYMENT: "Card Payment",
+  }[type] || "Entry";
+  flash(`Saved ${savedLabel}: ${title}`);
   return true;
 };
-const markBillPaid = async (bill) => {
+const undoBillPaid = async (id, paidBill = ledger.find((row) => row.id === id)) => {
+  const bill = paidBill;
+  if (!bill || !walletEntryIsPaid(bill)) return;
+  const flowType = bill.flow_type || bill.flowType;
+  const paidCredit = flowType === "CREDIT_PAYMENT" ? Number(bill.amount ?? bill.amt) || 0 : 0;
+  const updatedAt = Date.now();
+  setLedger((rows) => rows.map((row) => row.id === id
+    ? { ...row, paid: false, is_paid: 0, paid_at: null, updated_at: updatedAt }
+    : row));
+  if (paidCredit) setCreditPaid((value) => Math.max(0, value - paidCredit));
   try {
-    await updateRow("financial_ledger", "id", bill.id, { is_paid: 1, updated_at: Date.now() });
-    setLedger((rows) => rows.map((row) => row.id === bill.id ? { ...row, paid: true } : row));
-    flash("Bill marked paid.");
+    await updateRow("financial_ledger", "id", id, { is_paid: 0, paid_at: null, updated_at: updatedAt });
   } catch (error) {
-    flash("Bill could not be updated: " + error.message);
+    console.error("Could not undo wallet bill payment", error);
+    setLedger((rows) => rows.map((row) => row.id === id ? bill : row));
+    if (paidCredit) setCreditPaid((value) => value + paidCredit);
+    flash(`Payment could not be restored: ${error.message}`);
   }
 };
-const remindBill = (bill) => {
-  const dueDate = bill.dueDate || todayNow;
+const markBillPaid = async (id) => {
+  const bill = ledger.find((row) => row.id === id);
+  if (!bill) {
+    flash("Bill was not found.");
+    return;
+  }
+  const title = bill.title || bill.name;
+  const flowType = bill.flow_type || bill.flowType;
+  const paidCredit = flowType === "CREDIT_PAYMENT" ? Number(bill.amount ?? bill.amt) || 0 : 0;
+  const paidAt = Date.now();
+  setLedger((rows) => rows.map((row) => row.id === id
+    ? { ...row, paid: true, is_paid: 1, paid_at: paidAt, updated_at: paidAt }
+    : row));
+  if (paidCredit) setCreditPaid((value) => value + paidCredit);
+  try {
+    await updateRow("financial_ledger", "id", id, { is_paid: 1, paid_at: paidAt, updated_at: paidAt });
+  } catch (error) {
+    console.error("Could not mark wallet bill paid", error);
+    setLedger((rows) => rows.map((row) => row.id === id ? bill : row));
+    if (paidCredit) setCreditPaid((value) => Math.max(0, value - paidCredit));
+    flash("Bill could not be updated: " + error.message);
+    return;
+  }
+  startSnack(`Marked “${title}” as paid`, () => undoBillPaid(id, {
+    ...bill,
+    paid: true,
+    is_paid: 1,
+    paid_at: paidAt,
+    updated_at: paidAt,
+  }));
+};
+const deleteWalletLedgerEntry = async (id) => {
+ const entry = ledger.find((row) => row.id === id);
+ if (!entry) {
+   flash("Transaction was not found.");
+   return;
+ }
+ const flowType = entry.flow_type || entry.flowType || entry.type
+   || (entry.inc ? "INCOME" : entry.credit ? "CREDIT_PAYMENT" : "EXPENSE");
+ const wasPaidCreditPayment = flowType === "CREDIT_PAYMENT" && walletEntryIsPaid(entry);
+ const amount = Number(entry.amount ?? entry.amt) || 0;
+ const persistedEntry = {
+   id: entry.id,
+   title: entry.title || entry.name || "Entry",
+   amount,
+   flow_type: flowType,
+   due_epoch: Number(entry.due_epoch) > 0
+     ? Number(entry.due_epoch)
+     : entry.dueDate ? isoDateToEpoch(entry.dueDate) : null,
+   remind_days_early: Number(entry.remind_days_early ?? entry.remindDaysEarly) || 0,
+   is_paid: entry.is_paid != null ? Number(entry.is_paid) : walletEntryIsPaid(entry) ? 1 : 0,
+   is_archived: 0,
+   updated_at: Date.now(),
+ };
+ setLedger((previous) => previous.filter((item) => item.id !== id));
+ if (wasPaidCreditPayment) setCreditPaid((value) => Math.max(0, value - amount));
+ try {
+   await deleteRow("financial_ledger", "id", id);
+ } catch (error) {
+   console.error("Could not delete wallet ledger entry", error);
+   setLedger((previous) => [entry, ...previous]);
+   if (wasPaidCreditPayment) setCreditPaid((value) => value + amount);
+   flash("Transaction could not be deleted: " + error.message);
+   return;
+ }
+ startSnack(`Deleted “${persistedEntry.title}”`, () => {
+   const restoredEntry = { ...persistedEntry, updated_at: Date.now() };
+   insertRow("financial_ledger", "id", restoredEntry)
+     .then(() => {
+       setLedger((previous) => [entry, ...previous]);
+       if (wasPaidCreditPayment) setCreditPaid((value) => value + amount);
+     })
+     .catch((error) => {
+       console.error("Could not restore wallet ledger entry", error);
+       flash("Transaction could not be restored: " + error.message);
+     });
+ });
+};
+const toggleBillReminder = async (bill) => {
+  const title = bill.title || bill.name;
+  const billId = bill.id;
+  const currentDays = Number(bill.remindDaysEarly ?? bill.remind_days_early) || 0;
+  const nextDays = currentDays ? 0 : 3;
+  const reminderTitle = `Bill due: ${title}`;
+  const previousNotifications = notifs.filter((notification) => (
+    notification.sourceId === billId || (!notification.sourceId && notification.title === reminderTitle)
+  ));
+  const updatedAt = Date.now();
+  const updateReminderInState = (days, updated) => setLedger((rows) => rows.map((row) => row.id === billId
+    ? { ...row, remindDaysEarly: days, remind_days_early: days, updated_at: updated }
+    : row));
+
+  updateReminderInState(nextDays, updatedAt);
+  let scheduledReminder = null;
+  if (nextDays) {
+    scheduledReminder = remindBill({ ...bill, id: billId, title, remindDaysEarly: nextDays }, { announce: false });
+    if (scheduledReminder.error) {
+      updateReminderInState(currentDays, Date.now());
+      flash(scheduledReminder.error);
+      return;
+    }
+  } else {
+    setNotifs((rows) => rows.filter((notification) => notification.sourceId
+      ? notification.sourceId !== billId
+      : notification.title !== reminderTitle));
+  }
+  try {
+    await updateRow("financial_ledger", "id", billId, { remind_days_early: nextDays, updated_at: updatedAt });
+  } catch (error) {
+    console.error("Could not update wallet bill reminder", error);
+    updateReminderInState(currentDays, Date.now());
+    if (nextDays) {
+      setNotifs((rows) => rows.filter((notification) => notification.sourceId !== billId));
+    } else {
+      setNotifs((rows) => [...rows, ...previousNotifications.filter((item) => !rows.some((row) => row.id === item.id))]);
+    }
+    flash("Bill reminder could not be updated: " + error.message);
+    return;
+  }
+  if (nextDays) {
+    const dateLabel = new Date(`${scheduledReminder.date}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    flash(`Reminder set for "${title}" on ${dateLabel}`);
+  } else {
+    flash(`Reminder removed for "${title}"`);
+  }
+};
+const remindBill = (bill, { announce = true } = {}) => {
+  const dueDate = bill.dueDate || (bill.due_epoch ? isoOf(new Date(Number(bill.due_epoch) * 1000)) : "") || todayNow;
   const reminder = new Date(`${dueDate}T09:00:00`);
   reminder.setDate(reminder.getDate() - (Number(bill.remindDaysEarly) || 0));
   if (reminder.getTime() <= Date.now()) reminder.setTime(Date.now() + 5 * 60 * 1000);
   const date = isoOf(reminder);
   const minutes = reminder.getHours() * 60 + reminder.getMinutes();
-  const error = saveNotif(`Bill due: ${bill.title || bill.name}`, date, minutes);
-  if (error) flash(error);
-  else flash("Bill reminder set.");
+  const error = saveNotif(
+    `Bill due: ${bill.title || bill.name}`,
+    date,
+    minutes,
+    { sourceId: bill.id, sourceType: "financial_ledger" },
+  );
+  if (error) return { error };
+  if (announce) flash("Bill reminder set.");
+  return { date, minutes };
 };
-const addShoppingItem = (item) => {
-  if (!item.name || !isValidShoppingQty(item.qty)) return;
-  setLedger((rows) => [...rows, {
-    id: createDeviceScopedId("S"),
-    kind: "shopping",
-    name: item.name,
-    qty: item.qty,
-    unit: item.unit,
-    category: item.category,
-    status_tag: item.statusTag,
-    bought: false,
-    boughtAt: null,
-    amount: null,
-    date: todayNow,
-  }]);
-  flash(`${item.name} added to shopping list.`);
+const addShoppingItem = async (item) => {
+  const title = String(item.name || "").trim();
+  if (!title || !isValidShoppingQty(item.qty)) {
+    flash("Enter a shopping item and a quantity greater than zero.");
+    return false;
+  }
+  const now = Date.now();
+  const entry = {
+    id: createDeviceScopedId("inv_"),
+    item_name: title,
+    category: ["Groceries", "Household", "Produce"].includes(item.category) ? item.category : "Groceries",
+    current_quantity: Number(item.qty),
+    pack_count: Number.isSafeInteger(item.packCount) && item.packCount > 0
+      ? item.packCount
+      : Math.max(1, Math.round(Number(item.qty))),
+    reorder_threshold: 1,
+    unit: item.unit || "unit",
+    notes: String(item.notes || ""),
+    status_tag: item.statusTag === "LOW_STOCK" ? "LOW_STOCK" : "IN_STOCK",
+    is_purchased_today: 0,
+    purchased_at: null,
+    previous_status_tag: null,
+    updated_at: now,
+  };
+  setInventoryRows((rows) => [entry, ...rows]);
+  try {
+    await insertRow("household_inventory", "id", entry);
+    flash(`${title} added to shopping list.`);
+    return true;
+  } catch (error) {
+    console.error("Could not save shopping item", error);
+    setInventoryRows((rows) => rows.filter((row) => row.id !== entry.id));
+    flash(`Shopping item could not be saved: ${error.message}`);
+    return false;
+  }
 };
-const syncInventoryQuantity = adjustHouseholdInventory;
-const toggleShoppingItem = (item) => {
-  if (item.bought) {
-    setLedger((rows) => rows.map((row) => row.id === item.id ? { ...row, bought: false, boughtAt: null, status_tag: item.previousStatusTag || "IN_STOCK" } : row));
-    syncInventoryQuantity(item, -1).catch((error) => flash("Home inventory could not be updated: " + error.message));
-    startSnack(`Moved ${item.name} back to To Buy`, () => {
-      setLedger((rows) => rows.map((row) => row.id === item.id ? { ...row, bought: true, boughtAt: Date.now(), status_tag: "PURCHASED" } : row));
-      syncInventoryQuantity(item, 1).catch((error) => flash("Home inventory could not be updated: " + error.message));
-    });
+const undoShoppingPurchase = async (item) => {
+  const paidRow = item;
+  const previousStatus = item.previous_status_tag || item.previousStatusTag || "IN_STOCK";
+  const updatedAt = Date.now();
+  const restored = {
+    is_purchased_today: 0,
+    status_tag: previousStatus,
+    purchased_at: null,
+    previous_status_tag: null,
+    updated_at: updatedAt,
+  };
+  setInventoryRows((rows) => rows.map((row) => row.id === item.id ? { ...row, ...restored } : row));
+  try {
+    await updateRow("household_inventory", "id", item.id, restored);
+  } catch (error) {
+    console.error("Could not undo shopping purchase", error);
+    setInventoryRows((rows) => rows.map((row) => row.id === item.id ? paidRow : row));
+    flash(`Shopping purchase could not be undone: ${error.message}`);
+  }
+};
+const toggleShoppingItem = async (item) => {
+  if (Number(item.is_purchased_today) === 1 || item.bought) {
+    await undoShoppingPurchase(item);
     return;
   }
-  const boughtAt = Date.now();
-  setLedger((rows) => rows.map((row) => row.id === item.id ? { ...row, bought: true, boughtAt, previousStatusTag: row.status_tag || "IN_STOCK", status_tag: "PURCHASED" } : row));
-  syncInventoryQuantity(item, 1).catch((error) => flash("Home inventory could not be updated: " + error.message));
-  startSnack("Moved to Home Inventory · Tag updated to In Stock", () => {
-    setLedger((rows) => rows.map((row) => row.id === item.id ? { ...row, bought: false, boughtAt: null, status_tag: item.status_tag || "IN_STOCK" } : row));
-    syncInventoryQuantity(item, -1).catch((error) => flash("Home inventory could not be updated: " + error.message));
-  });
+  const purchasedAt = Date.now();
+  const previousStatus = item.status_tag || "IN_STOCK";
+  const purchasedRow = {
+    ...item,
+    is_purchased_today: 1,
+    status_tag: "IN_STOCK",
+    purchased_at: purchasedAt,
+    previous_status_tag: previousStatus,
+    updated_at: purchasedAt,
+  };
+  setInventoryRows((rows) => rows.map((row) => row.id === item.id ? purchasedRow : row));
+  startSnack("🛒 1 item marked purchased! Added to pantry inventory.", () => undoShoppingPurchase(purchasedRow));
+  try {
+    await updateRow("household_inventory", "id", item.id, {
+      is_purchased_today: 1,
+      status_tag: "IN_STOCK",
+      purchased_at: purchasedAt,
+      previous_status_tag: previousStatus,
+      updated_at: purchasedAt,
+    });
+  } catch (error) {
+    console.error("Could not mark shopping item purchased", error);
+    setInventoryRows((rows) => rows.map((row) => row.id === item.id ? item : row));
+    setSnack(null);
+    flash(`Shopping item could not be updated: ${error.message}`);
+    return;
+  }
 };
-const deleteShoppingItemById = (item) => {
-  setLedger((rows) => rows.filter((row) => row.id !== item.id && row.sourceId !== item.id));
-  startSnack(`Deleted ${item.name}`, () => setLedger((rows) => [...rows, item]));
+const deleteShoppingItemById = async (item) => {
+  setInventoryRows((rows) => rows.filter((row) => row.id !== item.id));
+  try {
+    await deleteRow("household_inventory", "id", item.id);
+  } catch (error) {
+    console.error("Could not delete shopping item", error);
+    setInventoryRows((rows) => rows.some((row) => row.id === item.id) ? rows : [item, ...rows]);
+    flash(`Shopping item could not be deleted: ${error.message}`);
+  }
 };
-const updateShoppingQuantity = (item, quantity) => {
+const updateShoppingQuantity = async (item, quantity) => {
   if (!isValidShoppingQty(quantity)) return;
-  setLedger((rows) => rows.map((row) => row.id === item.id ? { ...row, qty: quantity, updatedAt: Date.now() } : row));
+  const updatedAt = Date.now();
+  const changes = {
+    current_quantity: Number(quantity),
+    pack_count: Math.max(1, Math.round(Number(quantity))),
+    updated_at: updatedAt,
+  };
+  setInventoryRows((rows) => rows.map((row) => row.id === item.id ? { ...row, ...changes } : row));
+  try {
+    await updateRow("household_inventory", "id", item.id, changes);
+  } catch (error) {
+    console.error("Could not update shopping item quantity", error);
+    setInventoryRows((rows) => rows.map((row) => row.id === item.id ? item : row));
+    flash(`Shopping quantity could not be updated: ${error.message}`);
+  }
+};
+const updateShoppingNote = async (item, value) => {
+  const changes = { notes: String(value || "").trim(), updated_at: Date.now() };
+  const previousNote = String(item.notes || "");
+  setInventoryRows((rows) => rows.map((row) => row.id === item.id ? { ...row, ...changes } : row));
+  try {
+    await updateRow("household_inventory", "id", item.id, changes);
+  } catch (error) {
+    console.error("Could not update shopping item note", error);
+    setInventoryRows((rows) => rows.map((row) => row.id === item.id
+      ? { ...row, notes: previousNote, updated_at: item.updated_at }
+      : row));
+    flash(`Shopping note could not be updated: ${error.message}`);
+  }
 };
 const saveCompletionPreference = async (policy) => {
   try {
@@ -1603,54 +2069,62 @@ const mealRoutineCards = mealRoutines.map((meal) => ({
   offset: meal.default_offset_mins,
   minutes: clockMinutes(meal.base_time),
 }));
+const todayWeekday = (new Date(`${todayNow}T00:00:00`).getDay() + 6) % 7;
 const medicationCards = medications.map((medicine) => {
   const dose = doses.find((item) => item.id === medicine.id);
-  const relation = medicine.off < 0 ? "Before" : medicine.off > 0 ? "After" : "With";
+  const relation = medicine.relation === "INDEPENDENT"
+    ? "Independent"
+    : medicine.off < 0 ? "Before" : medicine.off > 0 ? "After" : "With";
   return {
     ...medicine,
     at: dose?.at ?? anchors[medicine.meal] ?? 480,
     calculatedTime: fmt(dose?.at ?? anchors[medicine.meal] ?? 480),
     mealRelation: `${relation} ${medicine.meal}`,
     pillsLeft: Math.max(0, Number(medicine.total) - Number(medicine.day)),
-    refillThreshold: 5,
+    refillThreshold: Number.isFinite(Number(medicine.refillThreshold)) ? Number(medicine.refillThreshold) : 5,
+    dueToday: !!(freq[medicine.id] || medicine.days)[todayWeekday],
     taken: !!taken[`${medicine.id}|${todayNow}`],
     skipped: !!skippedDoses[`${medicine.id}|${todayNow}`],
   };
 });
+const todayScheduledMedications = medications.filter((medicine) => (freq[medicine.id] || medicine.days)[todayWeekday]);
 const dailyMedicationProgress = {
-  total: selDate === todayNow ? todayDoses.length : 0,
-  taken: selDate === todayNow ? todayDoses.filter((medicine) => taken[`${medicine.id}|${todayNow}`]).length : 0,
+  total: todayScheduledMedications.length,
+  taken: todayScheduledMedications.filter((medicine) => taken[`${medicine.id}|${todayNow}`]).length,
+  skipped: todayScheduledMedications.filter((medicine) => skippedDoses[`${medicine.id}|${todayNow}`]).length,
 };
-const financeTotals = ledgerTotals(ledger);
-const walletCreditDue = Math.max(0, creditOpen + financeTotals.creditUsed - creditPaid);
-const walletCashBalance = financeTotals.income - financeTotals.expenses;
-const walletBills = ledger
-  .filter((row) => row.flowType === "BILL" && row.dueDate && !row.paid)
-  .map((row) => ({ ...row, title: row.title || row.name, amount: row.amount ?? row.amt }))
-  .sort((left, right) => left.dueDate.localeCompare(right.dueDate));
+const walletState = calculateWalletState(ledger, creditOpen, creditPaid);
 const shoppingItems = shoppingRows.map((row) => ({
   ...row,
   category: row.category || "Groceries",
-  status_tag: row.status_tag || (row.bought ? "PURCHASED" : "IN_STOCK"),
+  status_tag: row.status_tag || "IN_STOCK",
 }));
 const meWorkHours = { start: fmt(effWH.start), end: fmt(effWH.end) };
-const syncPill = dBusy ? "Syncing..." : connected ? "Saved to Drive" : "Offline";
+const iCloudStatus = iCloudSaved ? "Saved to iCloud" : "Local only";
+const healthSyncStatus = plat === "ios"
+  ? iCloudSaved ? "All local data saved to iCloud" : "Local only · Back up via iCloud"
+  : connected ? "All local data saved to Google Drive" : "Local only · Back up via Google Drive";
+const appDateLabel = new Date(`${todayNow}T00:00:00`).toLocaleDateString(undefined, {
+  weekday: "long",
+  month: "long",
+  day: "numeric",
+});
+const syncPill = plat === "ios"
+  ? iCloudStatus
+  : dBusy ? "Syncing..." : connected ? "Saved to Drive" : "Offline";
 const TodayScreen = (
   <Today
     data={{
-      date: todayNow,
       tasks: todayTimelineTasks,
       medications: todayTimelineMeds,
       backlog: backlog.filter((item) => !off[item.cat] && !done[item.id] && !skipped[item.id]),
       mealRoutines: mealRoutineCards,
       freeSlots: todayFreeSlots,
-      completion: { done: dDone, total: dTot },
       syncState: syncPill,
     }}
     actions={{
-      onQuickAdd: quickAdd,
+      onQuickAdd: openShortcodeQuickAdd,
       onVoice: startQuickAddVoice,
-      onSettings: () => setTab("settings"),
       onTake: onTakeMedication,
       onSkip: onSkipMedication,
       onComplete: completeTask,
@@ -1677,10 +2151,12 @@ const MedsScreen = (
       medications: medicationCards,
       adherence: adh,
       dailyProgress: dailyMedicationProgress,
+      syncStatus: healthSyncStatus,
+      theme,
     }}
     actions={{
       onSaveMeal: saveMealRoutine,
-      onAddMedication: () => openMedForm(),
+      onSaveQuickMedication: saveQuickMedication,
       onEditMedication: (medicine) => openMedForm(medications.find((item) => item.id === medicine.id)),
       onTake: onTakeMedication,
       onSkip: onSkipMedication,
@@ -1691,13 +2167,24 @@ const WalletScreen = (
   <WalletView
     data={{
       baseCurrency: baseCur,
-      cashBalance: walletCashBalance,
-      netWorth: walletCashBalance - walletCreditDue,
-      creditDue: walletCreditDue,
-      bills: walletBills,
+      cashBalance: walletState.cashBalance,
+      netWorth: walletState.netWorth,
+      creditDue: walletState.creditDue,
+      bills: walletState.bills,
+      recentTransactions: walletState.recentTransactions,
       today: todayNow,
+      syncStatus: plat === "ios" ? iCloudStatus : dBusy ? "Syncing to Drive" : connected ? "Saved to Drive" : "Local only",
+      theme,
+      focusAmount: walletFocusAmount,
     }}
-    actions={{ onAdd: saveWalletEntry, onMarkPaid: markBillPaid, onRemind: remindBill }}
+    actions={{
+      onAdd: saveWalletEntry,
+      onMarkBillPaid: markBillPaid,
+      onUndoBillPaid: undoBillPaid,
+      onToggleBillReminder: toggleBillReminder,
+      onDeleteLedgerEntry: deleteWalletLedgerEntry,
+      onSettings: () => setTab("settings"),
+    }}
   />
 );
 const MeScreen = (
@@ -1706,6 +2193,7 @@ const MeScreen = (
       profile,
       completionPolicy,
       workHours: meWorkHours,
+      plat,
       driveAutoSync: autoSync,
       driveStatus: syncPill,
     }}
@@ -1738,15 +2226,21 @@ return (
 <div className="shrink-0" style={topBar}>
 {frame ? <StatusBar plat={plat} time={hh} /> : <div style={{ height: "var(--sb)" }} />}
 <header className="zs-app-header flex items-center justify-between gap-2 px-4" style={{ height: "var(--hh)" }}>
-<div className="flex items-center gap-2 min-w-0">
-<IconButton icon={Menu} label="Open navigation menu" size={44} onClick={() => setNavO(true)} />
-<h1 className="zs-app-brand whitespace-nowrap" style={{ fontSize: "18px", fontWeight: 700, flex: "0 0 auto" }}>ZenSchedule</h1>
+<div className="min-w-0 flex-1">
+<h1 className="zs-app-brand min-w-0 overflow-hidden whitespace-nowrap" style={{ fontSize: "clamp(13px, 4vw, 16px)", fontWeight: 700 }}>{appDateLabel}</h1>
 </div>
 <div className="flex items-center gap-1 shrink-0">
 <IconButton icon={theme === "light" ? Sun : Moon} label={"Theme: " + theme + ". Tap to change (Dark, Light, OLED Black)"} size={44} onClick={() => setTheme(theme === "dark" ? "light" : theme === "light" ? "oled" : "dark")} />
 <span className="relative inline-flex">
-<IconButton icon={Cloud} label={connected ? "Google Drive Backup connected" : "Google Drive Backup"} size={44} onClick={() => setDOpen(true)} />
-{plat === "android" && connected && <span aria-hidden="true" className="absolute top-1 right-1 w-2 h-2 rounded-full border-2" style={{ background: C.em, borderColor: C.bg }} />}
+<IconButton
+  icon={Cloud}
+  label={plat === "ios"
+    ? `iCloud backup: ${iCloudStatus}`
+    : connected ? "Google Drive Backup connected" : "Google Drive Backup"}
+  size={44}
+  onClick={() => setDOpen(true)}
+/>
+{(plat === "ios" ? iCloudSaved : connected) && <span aria-hidden="true" className="absolute top-1 right-1 w-2 h-2 rounded-full border-2" style={{ background: C.em, borderColor: C.bg }} />}
 </span>
 </div>
 </header>
@@ -1816,7 +2310,19 @@ return (
   : tab === "calendar" ? CalendarScreen
     : tab === "health" ? MedsScreen
       : tab === "me" ? MeScreen
-        : tab === "shopping" ? <ShoppingView data={{ items: shoppingItems }} actions={{ onAdd: addShoppingItem, onToggle: toggleShoppingItem, onQuantity: updateShoppingQuantity, onDelete: deleteShoppingItemById }} />
+        : tab === "shopping" ? <ShoppingView data={{
+          items: shoppingItems,
+          theme,
+          syncStatus: plat === "ios" ? iCloudStatus : connected ? "Saved to Drive" : "Local only",
+          focusQuickAdd: shoppingFocus,
+        }} actions={{
+          onAdd: addShoppingItem,
+          onToggle: toggleShoppingItem,
+          onQuantity: updateShoppingQuantity,
+          onDelete: deleteShoppingItemById,
+          onToast: flash,
+          onUpdateNote: updateShoppingNote,
+        }} />
           : tab === "wallet" ? WalletScreen
             : tab === "dash" ? <DashboardView data={{ C, baseCur, dDone, dTot, dSkipped, dOverdue, net, fm, finAllPend, monthDone, monthSkipped, monthOverdue, effWH, isOverridden, wst, effSpan, hm, dashItems, fmt, priBadge, profile }} actions={{ openHabits: () => setHgO(true), openChecklist: () => setChkO(true), openProfileSettings }} />
               : tab === "charts" ? <ChartsViewComponent data={{ C, PAL, doneRate, budget, totExp, bestStreak, monthKey, pie, expBy, catBy, habits, todayNow, goals }} />
@@ -1831,7 +2337,7 @@ return (
 <span className="flex items-center justify-center" style={ios ? {} : { width: 56, height: 28, borderRadius: 14, background: on ? "var(--blue-tint)" : "transparent", color: on ? C.t1 : C.t3 }}><I size={ios ? 24 : 22} /></span>{l}
 </button>
 ); })}
-<button type="button" aria-label="Quick Add" onClick={quickAdd} className="relative -mt-5 flex flex-1 flex-col items-center gap-0.5 font-medium" style={{ color: C.blue, fontSize: `calc(${ios ? 10 : 12}px * var(--fs-scale))` }}>
+<button type="button" aria-label="Quick Add" onClick={openActivityPicker} className="relative -mt-5 flex flex-1 flex-col items-center gap-0.5 font-medium" style={{ color: C.blue, fontSize: `calc(${ios ? 10 : 12}px * var(--fs-scale))` }}>
   <span className="flex h-12 w-12 items-center justify-center rounded-full shadow-lg" style={{ background: C.blue, color: "#fff" }}><Plus size={24} /></span>
   <span>Quick Add</span>
 </button>
@@ -1850,6 +2356,26 @@ return (
   onClose={() => { setQuickAddOpen(false); setQuickAddSchedule(null); }}
   onSave={saveQuickAdd}
   onVoice={startQuickAddVoice}
+/>
+<QuickAddCommandSheet
+  open={quickAddCommandOpen}
+  existingTasks={[...rawExtras, ...rawBacklog]}
+  selectedDate={selDate}
+  todayDate={todayNow}
+  theme={theme}
+  onClose={() => setQuickAddCommandOpen(false)}
+  onSave={saveShortcodeQuickAdd}
+  onAutoSchedule={autoScheduleQuickAdd}
+  onVoice={startQuickAddCommandVoice}
+/>
+<AddActivitySheet
+  open={addActivityOpen}
+  theme={theme}
+  onSelect={selectActivityCategory}
+  onQuickDefaults={quickActivityDefaults}
+  onQuickAddText={openQuickAddFromActivity}
+  onVoice={startQuickAddCommandVoice}
+  onClose={() => setAddActivityOpen(false)}
 />
 {frame && <span className="absolute left-1/2 -translate-x-1/2 rounded-full" style={{ zIndex: 26, bottom: ios ? 8 : 6, width: ios ? 134 : 108, height: ios ? 5 : 4, background: "var(--t1)", opacity: 0.6 }} />}
 
@@ -1927,6 +2453,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
     setMPay, setMCredit, press,
   }}
 /><DriveBackupSheet
+  plat={plat}
   open={dOpen}
   connected={connected}
   busy={dBusy}
@@ -1934,13 +2461,14 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
   lastSyncedAt={driveLastSyncedAt}
   linked={linked}
   autoSync={autoSync}
-  onSync={() => sync()}
+  identityReady={identityReady}
+  onSync={connectOrSync}
   onToggleAuto={toggleAuto}
-  passphrasePrompt={drivePassphrasePrompt}
-  passphraseMode={drivePassphraseMode}
-  passphraseError={drivePassphraseError}
-  onPassphraseSubmit={submitDrivePassphrase}
-  onCancelPassphrase={cancelDrivePassphrase}
+  saved={snap.current}
+  restoreJson={restoreJson}
+  flash={flash}
+  iCloudStatus={iCloudStatus}
+  onICloudSaved={markICloudBackupSaved}
   onDisconnect={driveOff}
   onClose={closeDriveSheet}
 />
@@ -2037,7 +2565,7 @@ return (<div className="absolute inset-0 z-[65] flex flex-col" style={{ backgrou
       <div className="min-h-0 flex-1 overflow-y-auto">
         {[
           ["OVERVIEW", [["dash", "Dashboard", LayoutDashboard]]],
-          ["PLAN", [["agenda", "Today", CalendarClock], ["calendar", "Calendar", CalendarDays], ["health", "Meds", HeartPulse], ["me", "Me", User], ["shopping", "Shopping", ShoppingCart], ["wallet", "Wallet", Wallet], ["areas", "Areas", LayoutGrid]]],
+          ["PLAN", [["agenda", "Today", CalendarClock], ["calendar", "Calendar", CalendarDays], ["health", "Meds", HeartPulse], ["me", "Me", User], ["shopping", "Shopping", ShoppingCart], ["wallet", "Finance", Wallet], ["areas", "Areas", LayoutGrid]]],
           ["INSIGHTS", [["charts", "Charts", BarChart3], ["reports", "Reports", FileText]]],
           ["SYSTEM", [["settings", "Settings", Settings]]],
         ].map(([group, items]) => (

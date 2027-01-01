@@ -93,6 +93,7 @@ describe("useHealth medication tombstones", () => {
       total: 10,
       day: 10,
       fasting: false,
+      refillThreshold: 5,
       updatedAt: 10,
       deleted: false,
     };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, addMon, parseDateS, streakOf } from "./dates";
+import { addDays, addMon, isoDateToEpoch, parseDateS, streakOf } from "./dates";
 import { parse, parseNotifArgs, nextId } from "./parse";
 import { baseAmt } from "./finance";
 import { byPriority } from "./priority";
@@ -44,6 +44,13 @@ describe("time and dates", () => {
     expect(parseDateS("31/02/2026")).toBeNull();
     expect(parseDateS("", "DMY")).toBeNull();
     expect(parseDateS("2024/02/29", "YMD")).toBe("2024-02-29");
+  });
+
+  it("converts valid ISO calendar dates to positive epoch seconds", () => {
+    expect(isoDateToEpoch("2027-01-04")).toBe(Math.floor(new Date("2027-01-04T00:00:00").getTime() / 1000));
+    expect(isoDateToEpoch("2027-02-29")).toBeNull();
+    expect(isoDateToEpoch("04/01/2027")).toBeNull();
+    expect(isoDateToEpoch("")).toBeNull();
   });
 
   it("adds days and clamps month-end dates", () => {

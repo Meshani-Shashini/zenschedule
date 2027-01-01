@@ -13,6 +13,7 @@ export const adjustHouseholdInventory = async (item, direction) => {
   const quantity = Math.max(0, Number(existing?.current_quantity || 0) + direction * Number(item.qty || 1));
   const values = {
     current_quantity: quantity,
+    pack_count: Math.max(1, Math.round(quantity)),
     unit: item.unit || "pcs",
     status_tag: quantity > 0 ? "IN_STOCK" : "LOW_STOCK",
     is_purchased_today: quantity > 0 ? 1 : 0,

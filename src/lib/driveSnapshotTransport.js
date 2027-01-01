@@ -1,13 +1,20 @@
 const API = "https://www.googleapis.com/";
-export const DRIVE_SNAPSHOT_NAME = "zenschedule_vault.bin";
+export const DRIVE_SNAPSHOT_NAME = "zenschedule_backup.json.gz";
 
 const assertOk = async (response, onAuthError) => {
   if (response.ok) return response;
+  let apiError;
+  try {
+    apiError = (await response.clone().json()).error;
+  } catch {
+    apiError = null;
+  }
+  const apiMessage = typeof apiError === "string" ? apiError : apiError?.message;
+  const code = apiError?.status || apiError?.errors?.[0]?.reason || `HTTP_${response.status}`;
   const error = new Error(
-    response.status === 401 || response.status === 403
-      ? "Google sign-in expired. Connect Google Drive again."
-      : `Google Drive request failed (${response.status}).`,
+    `Google Drive API request failed (${response.status})${apiMessage ? `: ${apiMessage}` : "."}`,
   );
+  error.code = code;
   error.status = response.status;
   if ([401, 403].includes(response.status)) onAuthError?.(error);
   throw error;
@@ -47,19 +54,9 @@ export const createDriveSnapshotTransport = ({
     return (await response.json()).files?.[0] || null;
   };
 
-  const readBytes = async (fileId) => {
-    const response = await assertOk(await fetchImpl(
-      `${API}drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
-      { headers: await headers() },
-    ), onAuthError);
-    return new Uint8Array(await response.arrayBuffer());
-  };
-
-  const upload = async ({ file, bytes: inputBytes, md5, salt, keyCheck }) => {
+  const upload = async ({ file, bytes: inputBytes, md5 }) => {
     const bytes = toBytes(inputBytes);
-    if (!salt || typeof salt !== "string" || !md5 || !keyCheck) {
-      throw new TypeError("Drive snapshot upload requires checksum and encryption metadata.");
-    }
+    if (!md5) throw new TypeError("Drive backup upload requires a checksum.");
     const current = await find();
     if (!file && current) {
       const error = new Error("A Drive snapshot was created on another device. Sync again to review it.");
@@ -71,16 +68,15 @@ export const createDriveSnapshotTransport = ({
       error.code = "DRIVE_SNAPSHOT_CONFLICT";
       throw error;
     }
-    const boundary = "zs-vault-" + crypto.randomUUID();
-    const metadata = { appProperties: { vaultSalt: salt, vaultKeyCheck: keyCheck } };
+    const boundary = "zs-backup-" + crypto.randomUUID();
     const authHeaders = await headers();
-    const responseFields = "&fields=id,md5Checksum,appProperties";
+    const responseFields = "&fields=id,md5Checksum";
     let response;
     if (!current) {
       response = await fetchImpl(`${API}upload/drive/v3/files?uploadType=multipart${responseFields}`, {
         method: "POST",
         headers: { ...authHeaders, "Content-Type": `multipart/related; boundary=${boundary}` },
-        body: multipartBody({ name: DRIVE_SNAPSHOT_NAME, parents: ["appDataFolder"], ...metadata }, bytes, boundary),
+        body: multipartBody({ name: DRIVE_SNAPSHOT_NAME, parents: ["appDataFolder"] }, bytes, boundary),
       });
     } else {
       response = await fetchImpl(
@@ -88,7 +84,7 @@ export const createDriveSnapshotTransport = ({
         {
           method: "PATCH",
           headers: { ...authHeaders, "Content-Type": `multipart/related; boundary=${boundary}` },
-          body: multipartBody(metadata, bytes, boundary),
+          body: multipartBody({}, bytes, boundary),
         },
       );
     }
@@ -104,5 +100,5 @@ export const createDriveSnapshotTransport = ({
     return { uploaded: true, md5 };
   };
 
-  return { find, readBytes, upload };
+  return { find, upload };
 };

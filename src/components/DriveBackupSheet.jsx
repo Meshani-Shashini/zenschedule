@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CloudOff, Lock, LogOut, RefreshCw } from "lucide-react";
+import { CloudOff, LogOut, RefreshCw } from "lucide-react";
 import { AlertTriangle, CheckCircle2, Cloud, X } from "./icons";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
@@ -8,13 +8,17 @@ import { IconButton } from "./IconButton";
 import { ListRow } from "./ListRow";
 import { Sheet } from "./Sheet";
 import { Toggle } from "./Toggle";
+import { ICloudBackup } from "./ICloudBackup";
 
-const DESCRIPTION = "An encrypted SQLite snapshot is stored in the hidden ZenSchedule folder in Google Drive. Only this app can access that folder.";
+const DESCRIPTION = "A compressed SQLite snapshot is stored in the hidden ZenSchedule folder in Google Drive.";
 
 const friendlySyncError = (error) => {
   const message = typeof error === "string" ? error : error?.message || "";
-  if (/recovery secret|snapshot key|decrypt/i.test(message)) {
-    return "The recovery secret could not unlock this backup. Check it and try again.";
+  if (message === "Missing VITE_GOOGLE_CLIENT_ID in .env.local") return message;
+  if (/Google Drive API request failed|Google Drive request failed/i.test(message)) return message;
+  const missingClientId = message.match(/Configure (VITE_GOOGLE_[A-Z]+_CLIENT_ID)/);
+  if (missingClientId) {
+    return `Google Drive sign-in is not configured. Add ${missingClientId[1]} to the build environment and rebuild the mobile app.`;
   }
   if (/network|offline|fetch|internet|connection|timed?\s*out/i.test(message)) {
     return "Check your internet connection and try syncing again.";
@@ -23,7 +27,7 @@ const friendlySyncError = (error) => {
     return "Google sign-in needs attention. Connect your account and try again.";
   }
   if (/vault|locked|hydrating/i.test(message)) return "Unlock ZenSchedule before syncing your backup.";
-  return "The encrypted backup could not be synced. Try again.";
+  return "The backup could not be synced. Try again.";
 };
 
 const relativeSyncTime = (timestamp, now) => {
@@ -48,7 +52,7 @@ export const deriveDriveStatusPresentation = ({
       state: "syncing",
       label: "Syncing…",
       color: "var(--blue)",
-      message: "Creating and uploading an encrypted database snapshot.",
+      message: "Creating and uploading a database snapshot.",
     };
   }
   if (error) {
@@ -64,7 +68,7 @@ export const deriveDriveStatusPresentation = ({
       state: "synced",
       label: `Saved • ${relativeSyncTime(lastSyncedAt, now)}`,
       color: "var(--em)",
-      message: "Your encrypted Drive snapshot is up to date.",
+      message: "Your Drive backup is up to date.",
     };
   }
   if (connected) {
@@ -72,18 +76,19 @@ export const deriveDriveStatusPresentation = ({
       state: "connected",
       label: "Connected",
       color: "var(--em)",
-      message: "Your Google account is ready for its first encrypted snapshot.",
+      message: "Your Google account is ready for its first backup.",
     };
   }
   return {
     state: "disconnected",
     label: "Not connected",
     color: "var(--t2)",
-    message: "Connect Google Drive to create an encrypted snapshot.",
+    message: "Connect Google Drive to back up your data.",
   };
 };
 
 export const DriveBackupSheet = ({
+  plat = "android",
   open,
   connected,
   busy,
@@ -91,20 +96,31 @@ export const DriveBackupSheet = ({
   linked,
   autoSync,
   onSync,
+  identityReady = true,
   onToggleAuto,
   onDisconnect,
   onClose,
-  passphrasePrompt = false,
-  passphraseMode = "unlock",
-  passphraseError = "",
-  onPassphraseSubmit = () => {},
-  onCancelPassphrase = () => {},
   lastSyncedAt = null,
+  saved,
+  restoreJson,
+  flash,
+  iCloudStatus,
+  onICloudSaved,
 }) => {
-  const [secretValue, setSecretValue] = useState("");
-  const [confirmValue, setConfirmValue] = useState("");
   const [disconnectPromptOpen, setDisconnectPromptOpen] = useState(false);
   if (!open) return null;
+  if (plat === "ios") {
+    return (
+      <ICloudBackup
+        saved={saved}
+        status={iCloudStatus}
+        onBackupSaved={onICloudSaved}
+        restoreJson={restoreJson}
+        flash={flash}
+        onClose={onClose}
+      />
+    );
+  }
 
   const presentation = deriveDriveStatusPresentation({
     busy,
@@ -121,20 +137,6 @@ export const DriveBackupSheet = ({
         : presentation.state === "connected"
           ? Cloud
           : CloudOff;
-  const createSecret = passphraseMode === "create";
-  const secretValid = secretValue.length >= 8 && (!createSecret || secretValue === confirmValue);
-  const closeSecretPrompt = () => {
-    setSecretValue("");
-    setConfirmValue("");
-    onCancelPassphrase();
-  };
-  const submitSecret = () => {
-    if (!secretValid || busy) return;
-    const secret = secretValue;
-    setSecretValue("");
-    setConfirmValue("");
-    onPassphraseSubmit(secret);
-  };
   const linkedAccount = typeof linked === "string"
     ? linked
     : linked && typeof linked === "object"
@@ -149,7 +151,7 @@ export const DriveBackupSheet = ({
       >
         <div className="zs-drive-backup-header glass sticky top-0 z-10 flex shrink-0 items-center gap-2 px-4 py-2">
           <span className="zs-drive-header-icon" aria-hidden="true"><Cloud size={20} strokeWidth={1.75} /></span>
-          <h3 className="min-w-0 flex-1 truncate font-semibold">Google Drive backup</h3>
+          <h3 className="min-w-0 flex-1 font-semibold">Google Drive</h3>
           <Badge
             tone={connected ? "success" : "neutral"}
             className={`zs-drive-connection-badge${connected ? " is-connected" : ""}`}
@@ -200,24 +202,20 @@ export const DriveBackupSheet = ({
             variant="primary"
             className="zs-drive-primary-action w-full"
             style={{ "--zs-button-height": "48px" }}
-            disabled={busy}
+            disabled={busy || !identityReady}
             onClick={onSync}
           >
             <span className="inline-flex items-center gap-2">
               <StatusIcon aria-hidden="true" size={20} className={busy ? "animate-spin motion-reduce:animate-none" : ""} />
-              {busy ? "Syncing…" : connected ? "Sync now" : "Connect Google Drive"}
+              {busy
+                ? "Syncing…"
+                : !identityReady
+                  ? "Loading Google sign-in…"
+                  : connected
+                    ? "Sync now"
+                    : "Connect Google Drive"}
             </span>
           </Button>
-
-          <Card className="flex items-start gap-3" style={{ padding: 14 }}>
-            <Lock aria-hidden="true" size={20} style={{ color: "var(--em)", flexShrink: 0 }} />
-            <div>
-              <p style={{ color: "var(--t1)", fontWeight: 600 }}>Always encrypted</p>
-              <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
-                AES-256-GCM encryption protects each database snapshot. Your recovery secret is needed to unlock it on a new device.
-              </p>
-            </div>
-          </Card>
 
           {connected && (
             <ListRow
@@ -230,6 +228,7 @@ export const DriveBackupSheet = ({
           )}
 
           <p className="zs-drive-footer-copy">{DESCRIPTION}</p>
+          <p className="zs-drive-legal-copy">Drive backups are not encrypted. Protect access to your Google account.</p>
           {!connected && (
             <p className="zs-drive-legal-copy">
               By connecting you agree to the{" "}
@@ -283,58 +282,6 @@ export const DriveBackupSheet = ({
         </Sheet>
       )}
 
-      {passphrasePrompt && (
-        <Sheet
-          title={createSecret ? "Create a recovery secret" : "Enter your recovery secret"}
-          onClose={closeSecretPrompt}
-          footer={(
-            <Button variant="primary" className="w-full" disabled={!secretValid || busy} onClick={submitSecret}>
-              {busy ? "Checking…" : createSecret ? "Create encrypted backup" : "Unlock backup"}
-            </Button>
-          )}
-        >
-          <p style={{ color: "var(--t2)", fontSize: "var(--fs-xs)" }}>
-            {createSecret
-              ? "Use at least 8 characters, confirm it, and keep it somewhere safe. ZenSchedule cannot recover a forgotten secret."
-              : "Enter the recovery secret used when this encrypted Drive backup was created."}
-          </p>
-          <label htmlFor="drive-recovery-secret" className="mb-1 block text-xs" style={{ color: "var(--t2)" }}>
-            Recovery secret
-          </label>
-          <input
-            id="drive-recovery-secret"
-            type="password"
-            autoComplete="new-password"
-            minLength={8}
-            value={secretValue}
-            onChange={(event) => setSecretValue(event.target.value)}
-            onKeyDown={(event) => { if (event.key === "Enter" && secretValid) submitSecret(); }}
-            className="w-full rounded-xl px-3 py-2.5 text-sm outline-none"
-            style={{ background: "var(--deep)", color: "var(--t1)" }}
-          />
-          {createSecret && (
-            <>
-              <label htmlFor="drive-recovery-secret-confirm" className="mb-1 mt-3 block text-xs" style={{ color: "var(--t2)" }}>
-                Confirm recovery secret
-              </label>
-              <input
-                id="drive-recovery-secret-confirm"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                value={confirmValue}
-                onChange={(event) => setConfirmValue(event.target.value)}
-                className="w-full rounded-xl px-3 py-2.5 text-sm outline-none"
-                style={{ background: "var(--deep)", color: "var(--t1)" }}
-              />
-              {confirmValue && confirmValue !== secretValue && (
-                <p role="alert" style={{ color: "var(--red)", fontSize: "var(--fs-xs)" }}>Recovery secrets do not match.</p>
-              )}
-            </>
-          )}
-          {passphraseError && <p role="alert" style={{ color: "var(--red)", fontSize: "var(--fs-xs)" }}>{passphraseError}</p>}
-        </Sheet>
-      )}
     </div>
   );
 };

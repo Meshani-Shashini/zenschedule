@@ -83,10 +83,14 @@ CREATE TABLE IF NOT EXISTS household_inventory (
   item_name TEXT NOT NULL,
   category TEXT NOT NULL DEFAULT 'Groceries',
   current_quantity REAL NOT NULL DEFAULT 0,
+  pack_count INTEGER NOT NULL DEFAULT 1,
   reorder_threshold REAL NOT NULL DEFAULT 1,
   unit TEXT NOT NULL DEFAULT 'units',
+  notes TEXT NOT NULL DEFAULT '',
   status_tag TEXT NOT NULL DEFAULT 'IN_STOCK' CHECK(status_tag IN ('LOW_STOCK','IN_STOCK','PURCHASED')),
   is_purchased_today INTEGER NOT NULL DEFAULT 0,
+  purchased_at INTEGER,
+  previous_status_tag TEXT,
   updated_at INTEGER NOT NULL
 );
 
@@ -98,6 +102,7 @@ CREATE TABLE IF NOT EXISTS financial_ledger (
   due_epoch INTEGER,
   remind_days_early INTEGER NOT NULL DEFAULT 3,
   is_paid INTEGER NOT NULL DEFAULT 0,
+  paid_at INTEGER,
   is_archived INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
 );
@@ -133,6 +138,8 @@ export const initDb = async () => {
     connection = CapacitorSQLite;
     await CapacitorSQLite.execute({ database: DB_NAME, transaction: false, statements: "PRAGMA foreign_keys = ON;" });
     await CapacitorSQLite.execute({ database: DB_NAME, transaction: true, statements: SCHEMA });
+    await ensureFinancialLedgerPaidAtColumn();
+    await ensureHouseholdInventoryColumns();
     ready = true;
     await seedDefaults();
     await migrateLegacyStorage();
@@ -152,6 +159,30 @@ const runReady = async (statement, values = []) =>
 const queryReady = async (statement, values = []) => {
   const result = await connection.query({ database: DB_NAME, statement, values });
   return result.values || [];
+};
+
+const ensureFinancialLedgerPaidAtColumn = async () => {
+  const columns = await queryReady("PRAGMA table_info(financial_ledger)");
+  if (!columns.some((column) => column.name === "paid_at")) {
+    await runReady("ALTER TABLE financial_ledger ADD COLUMN paid_at INTEGER");
+  }
+};
+
+const ensureHouseholdInventoryColumns = async () => {
+  const columns = await queryReady("PRAGMA table_info(household_inventory)");
+  if (!columns.some((column) => column.name === "pack_count")) {
+    await runReady("ALTER TABLE household_inventory ADD COLUMN pack_count INTEGER NOT NULL DEFAULT 1");
+    await runReady("UPDATE household_inventory SET pack_count = CAST(ROUND(CASE WHEN current_quantity > 0 THEN current_quantity ELSE 1 END) AS INTEGER)");
+  }
+  if (!columns.some((column) => column.name === "notes")) {
+    await runReady("ALTER TABLE household_inventory ADD COLUMN notes TEXT NOT NULL DEFAULT ''");
+  }
+  if (!columns.some((column) => column.name === "purchased_at")) {
+    await runReady("ALTER TABLE household_inventory ADD COLUMN purchased_at INTEGER");
+  }
+  if (!columns.some((column) => column.name === "previous_status_tag")) {
+    await runReady("ALTER TABLE household_inventory ADD COLUMN previous_status_tag TEXT");
+  }
 };
 
 export const execute = async (statements, transaction = true) => {
@@ -324,8 +355,12 @@ export const migrateLegacyStorage = async () => {
       item_name: String(item.title || item.name || "Item"),
       category: String(item.category || "Groceries"),
       current_quantity: Number.isFinite(item.qty) ? item.qty : 0,
+      pack_count: Number.isSafeInteger(item.pack_count) && item.pack_count > 0
+        ? item.pack_count
+        : Math.max(1, Math.round(Number(item.qty) || 1)),
       reorder_threshold: 1,
       unit: String(item.unit || "units"),
+      notes: String(item.notes || ""),
       status_tag: "IN_STOCK",
       is_purchased_today: 0,
       updated_at: now,
@@ -341,6 +376,7 @@ export const migrateLegacyStorage = async () => {
       due_epoch: Number.isFinite(entry.due) ? entry.due : null,
       remind_days_early: 3,
       is_paid: entry.paid ? 1 : 0,
+      paid_at: Number.isFinite(entry.paid_at) ? entry.paid_at : null,
       is_archived: 0,
       updated_at: now,
     });

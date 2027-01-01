@@ -7,8 +7,8 @@ export const TaskPrioritySheet = ({ item, theme, priorityColors, priorityBackgro
   return (
     <Sheet title="Set priority" onClose={onClose}>
       <p className="text-sm truncate">{item.title}</p>
-      <div className="grid grid-cols-3 gap-2">
-        {["High", "Medium", "Low"].map((value) => <button
+      <div className="grid grid-cols-4 gap-2">
+        {["Critical", "High", "Medium", "Low"].map((value) => <button
           key={value}
           onClick={() => onSelect(item.id, value)}
           aria-pressed={priority === value}
@@ -19,7 +19,7 @@ export const TaskPrioritySheet = ({ item, theme, priorityColors, priorityBackgro
           }}
         >{value}{priority === value ? " \u2713" : ""}</button>)}
       </div>
-      <p className="text-xs" style={{ color: "var(--t2)" }}>Higher priority tasks appear first: High, then Medium, then Low.</p>
+      <p className="text-xs" style={{ color: "var(--t2)" }}>Higher priority tasks appear first: Critical, High, Medium, then Low.</p>
     </Sheet>
   );
 };

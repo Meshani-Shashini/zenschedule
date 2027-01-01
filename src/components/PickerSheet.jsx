@@ -168,6 +168,7 @@ export const TimePicker = ({
   label = "Time",
   value,
   onChange,
+  onAutoSchedule,
   disabled = false,
   className = "",
   triggerContent,
@@ -228,17 +229,30 @@ export const TimePicker = ({
         title={`Choose ${label.toLowerCase()}`}
         onClose={() => setOpen(false)}
         footer={
-          <div className="flex gap-2">
-            <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button
-              className="min-w-0 flex-1"
-              onClick={() => {
-                onChange(draft);
-                setOpen(false);
-              }}
-            >
-              OK
-            </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onAutoSchedule && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setOpen(false);
+                  onAutoSchedule();
+                }}
+              >
+                Auto-Schedule
+              </Button>
+            )}
+            <div className="ml-auto flex gap-2">
+              <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button
+                className="min-w-0 flex-1"
+                onClick={() => {
+                  onChange(draft);
+                  setOpen(false);
+                }}
+              >
+                OK
+              </Button>
+            </div>
           </div>
         }
       >

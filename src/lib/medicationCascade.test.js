@@ -40,6 +40,18 @@ describe("meal routine cascade and dose stock", () => {
     expect(syncNativeMedicationReminders).toHaveBeenCalledWith([{ id: "before" }, { id: "after" }]);
   });
 
+  it("does not wait for native reminder synchronization to finish", async () => {
+    query.mockResolvedValueOnce([{ meal_slot: "LUNCH" }])
+      .mockResolvedValueOnce([{ id: "med-1", meal_relation: "BEFORE_MEAL" }])
+      .mockResolvedValueOnce([{ id: "med-1" }]);
+    syncNativeMedicationReminders.mockReturnValue(new Promise(() => {}));
+
+    await expect(cascadeMealRoutineUpdate("LUNCH", "13:30", 45)).resolves.toMatchObject({
+      mealSlot: "LUNCH",
+      medications: [{ id: "med-1", calculated_time: "12:45" }],
+    });
+  });
+
   it("decrements pills and adds one refill task when stock reaches the threshold", async () => {
     query.mockResolvedValueOnce([{
       id: "med-1",

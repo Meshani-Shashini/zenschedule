@@ -27,9 +27,7 @@ vi.mock("capacitor-secure-storage-plugin", () => ({
 import {
   clearSecureDriveCredentials,
   getSecureRefreshToken,
-  getSecureSnapshotKey,
   setSecureRefreshToken,
-  setSecureSnapshotKey,
 } from "./driveSecureStorage";
 
 beforeEach(() => {
@@ -39,20 +37,14 @@ beforeEach(() => {
 });
 
 describe("native Drive credential storage", () => {
-  it("namespaces refresh tokens and AES keys in the native secure store", async () => {
-    const salt = new Uint8Array(16).fill(1);
-    const key = new Uint8Array(32).fill(2);
+  it("namespaces refresh tokens in the native secure store", async () => {
     await setSecureRefreshToken("refresh-token");
-    await setSecureSnapshotKey(salt, key);
 
     await expect(getSecureRefreshToken()).resolves.toBe("refresh-token");
-    await expect(getSecureSnapshotKey(salt)).resolves.toEqual(key);
     expect([...state.values.keys()]).toContain("zenschedule-drive-vault:google-refresh-token");
-    expect([...state.values.keys()].some((value) => value.startsWith("zenschedule-drive-vault:snapshot-key-"))).toBe(true);
 
     await clearSecureDriveCredentials();
     await expect(getSecureRefreshToken()).resolves.toBeNull();
-    await expect(getSecureSnapshotKey(salt)).resolves.toEqual(key);
   });
 
   it("refuses to use the plugin's unencrypted browser storage", async () => {

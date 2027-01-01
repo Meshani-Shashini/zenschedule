@@ -12,6 +12,7 @@ import {
   migrateShoppingLedger,
   removeLinkedExpense,
   sortShoppingItems,
+  parseShoppingInput,
 } from "./shopping";
 
 describe("shopping helpers", () => {
@@ -20,6 +21,32 @@ describe("shopping helpers", () => {
     expect(formatQty(2.5, "L")).toBe("2.5 L");
     expect(formatQty(1.25, "pcs")).toBe("1.25 pcs");
     expect(formatQty(1000, "g")).toBe("1000 g");
+  });
+
+  it("parses quick-add quantities, categories, and low-stock labels", () => {
+    expect(parseShoppingInput("Milk 2L low stock")).toEqual({
+      name: "Milk",
+      qty: 2,
+      unit: "L",
+      category: "Groceries",
+      statusTag: "LOW_STOCK",
+    });
+    expect(parseShoppingInput("Water 500ml")).toMatchObject({ name: "Water", qty: 500, unit: "ml" });
+    expect(parseShoppingInput("Cups 12pk household")).toMatchObject({
+      name: "Cups",
+      qty: 12,
+      unit: "pack",
+      category: "Household",
+    });
+    expect(parseShoppingInput("Rice 4 pcs")).toMatchObject({ name: "Rice", qty: 4, unit: "pcs" });
+    expect(parseShoppingInput("Flour 1 kg produce")).toMatchObject({
+      name: "Flour",
+      qty: 1,
+      unit: "kg",
+      category: "Produce",
+    });
+    expect(parseShoppingInput("Eggs")).toMatchObject({ name: "Eggs", qty: 1, unit: "unit", statusTag: "IN_STOCK" });
+    expect(parseShoppingInput("Soap low")).toMatchObject({ name: "Soap", statusTag: "LOW_STOCK" });
   });
 
   it.each([
